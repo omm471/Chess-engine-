@@ -1,19 +1,43 @@
 /* ============================================================================
-   static/mod_share_vault.js (v430 - Full PGN Move History Replay & Clean Vault)
-   - Fixed Move History: Fully parses PGN into gameHistory for step-by-step replay (< > |< >|)
-   - Complete Resume: Resumes match with all past moves intact
-   - Specific Card PGN Saver: Saves the exact match's PGN from vault card
-   - Offline Safe: Falls back to localStorage cache if network is unavailable
-   - Native In-App Custom Confirm Dialog (Android WebView compatible)
-   - Zero Click Hijacking on Engine Downloads
+   static/mod_share_vault.js (v431 - 32-bit PC & Older Browser Safe Vault)
+   - Fixed older 32-bit browser CSS compatibility (replaced inset:0 with top/right/bottom/left)
+   - Safe Clipboard Fallback when navigator.clipboard is unavailable (Pale Moon / Mypal / HTTP)
+   - Full PGN Move History Replay & Clean Device-Scoped Vault
+   - Direct PC PGN Saver (saves to saved_pgn_matches/ or Browser Downloads)
    ============================================================================ */
 
-// Active database ID is restored after the device helpers below initialize.
 window.isSavingToCloud = false;
 window.pendingCloudSave = null;
 window.vaultMatchesById = {};
 
-// A device ID is an installation/profile identifier, not an authentication token.
+function vaultSafeCopy(text, successMsg) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(function() {
+            showAndroidToast(successMsg);
+        }).catch(function() {
+            vaultFallbackCopy(text, successMsg);
+        });
+    } else {
+        vaultFallbackCopy(text, successMsg);
+    }
+}
+
+function vaultFallbackCopy(text, successMsg) {
+    try {
+        let ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showAndroidToast(successMsg);
+    } catch (e) {
+        prompt("Copy text:", text);
+    }
+}
+
 let archiveRuntimeDeviceId = null;
 function getOrCreateDeviceId() {
     if (archiveRuntimeDeviceId) return archiveRuntimeDeviceId;
@@ -23,12 +47,11 @@ function getOrCreateDeviceId() {
         if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
             let bytes = new Uint8Array(16);
             window.crypto.getRandomValues(bytes);
-            id = 'dev_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+            id = 'dev_' + Array.from(bytes, b => ('0' + b.toString(16)).slice(-2)).join('');
         } else {
             id = 'dev_' + Math.random().toString(36).slice(2) + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2);
         }
         try { localStorage.setItem('chess_device_id', id); } catch (e) {
-            // Storage-disabled browsers get a unique page-lifetime ID, never a shared fallback.
             console.warn('Archive device identity cannot persist while browser storage is disabled.');
         }
     }
@@ -61,8 +84,6 @@ function readDeviceVaultCache() {
     let own = filterVaultMatchesForDevice(rows);
     let unowned = Array.isArray(rows) ? rows.filter(m => !m || m.device_id !== getOrCreateDeviceId()) : [rows];
     if (unowned.length) {
-        // Never guess ownership of a cache previously populated by an unfiltered server.
-        // Keep ambiguous data in a non-rendered quarantine instead of destroying history.
         try {
             let backup = JSON.parse(localStorage.getItem('chess_vault_legacy_quarantine_v1') || '[]');
             if (!Array.isArray(backup)) backup = [backup];
@@ -75,7 +96,6 @@ function readDeviceVaultCache() {
     return own;
 }
 
-// A successful list refresh must not discard this device's unsent offline games.
 function cacheDeviceVaultResponse(matches) {
     let remote = filterVaultMatchesForDevice(matches);
     let pending = readDeviceVaultCache().filter(m => m._vault_pending_sync || String(m.id || '').startsWith('offline_'));
@@ -93,7 +113,6 @@ function getDeviceOwnedActiveMatchId() {
             localStorage.setItem('chess_current_db_device_id', devId);
             return id;
         }
-        // Do not attach a potentially leaked legacy DB ID to a newly saved game.
         localStorage.removeItem('chess_current_db_id');
         localStorage.removeItem('chess_current_db_device_id');
     } catch (e) {}
@@ -103,8 +122,6 @@ function getDeviceOwnedActiveMatchId() {
 getOrCreateDeviceId();
 readDeviceVaultCache();
 
-// Covers legacy archive callers in mod_extras.js too, without changing that file.
-// Only same-origin archive endpoints are touched; engine/download requests are not.
 $.ajaxPrefilter(function(options) {
     let url;
     try { url = new URL(options.url, window.location.href); } catch (e) { return; }
@@ -143,7 +160,7 @@ function getUserDeviceFormattedDate() {
 }
 
 // ============================================================================
-// NATIVE ANDROID BOTTOM TOAST (NO CENTER POPUPS!)
+// BOTTOM TOAST NOTIFICATION
 // ============================================================================
 function showAndroidToast(message) {
     if (window.AndroidBridge && window.AndroidBridge.savePgnNative) return;
@@ -163,14 +180,14 @@ function showAndroidToast(message) {
         padding: 10px 20px !important;
         border-radius: 28px !important;
         border: 1px solid #3e404a !important;
-        box-shadow: 0 10px 28px rgba(0,0,0,0.7) !important;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.6) !important;
         font-size: 13px !important;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
         font-weight: 500 !important;
         z-index: 99999999 !important;
         pointer-events: none !important;
         opacity: 0 !important;
-        transition: opacity 0.22s ease-out, transform 0.22s ease-out !important;
+        transition: opacity 0.2s ease-out, transform 0.2s ease-out !important;
         max-width: 86vw !important;
         text-align: center !important;
         white-space: nowrap !important;
@@ -188,7 +205,7 @@ function showAndroidToast(message) {
     setTimeout(() => {
         toast.style.opacity = '0';
         toast.style.transform = 'translateX(-50%) translateY(16px)';
-        setTimeout(() => toast.remove(), 260);
+        setTimeout(() => toast.remove(), 220);
     }, 2600);
 }
 
@@ -227,7 +244,7 @@ window.buildBrandedPGN = function() {
     let startFen = (typeof gameHistory !== 'undefined' && gameHistory[0]) ? gameHistory[0].fen : (typeof game !== 'undefined' ? game.fen() : "");
     let headers = [
         `[Event "Chess AI Pro Match"]`,
-        `[Site "Chess AI Pro • Android PRoot"]`,
+        `[Site "Chess AI Pro • Offline PC"]`,
         `[Date "${dateStr}"]`,
         `[White "${wName}"]`,
         `[Black "${bName}"]`,
@@ -242,7 +259,7 @@ window.buildBrandedPGN = function() {
 };
 
 // ============================================================================
-// 1. DIRECT DEVICE STORAGE SINGLE PGN SAVER
+// 1. DIRECT PC / DEVICE STORAGE SINGLE PGN SAVER
 // ============================================================================
 window.saveSingleMatchPGN = function() {
     let pgnText = window.buildBrandedPGN ? window.buildBrandedPGN() : (typeof game !== 'undefined' ? game.pgn() : "");
@@ -267,14 +284,14 @@ window.saveSingleMatchPGN = function() {
 
     $.post('/save_to_device_storage', { pgn: pgnText, filename: fileName }, function(res) {
         if (res && res.status === 'success') {
-            showAndroidToast(`💾 Saved to ChessAIPro folder (${fileName})`);
+            showAndroidToast(`💾 Saved: ${fileName}`);
         } else {
             triggerBrowserFileDownload(pgnText, fileName);
-            showAndroidToast(`💾 Saved to Downloads folder (${fileName})`);
+            showAndroidToast(`💾 Downloaded: ${fileName}`);
         }
     }).fail(function() {
         triggerBrowserFileDownload(pgnText, fileName);
-        showAndroidToast(`💾 Saved to Downloads folder (${fileName})`);
+        showAndroidToast(`💾 Downloaded: ${fileName}`);
     });
 };
 
@@ -302,14 +319,14 @@ window.saveVaultMatchPGN = function(id) {
 
     $.post('/save_to_device_storage', { pgn: pgnText, filename: fileName }, function(res) {
         if (res && res.status === 'success') {
-            showAndroidToast(`💾 Saved to ChessAIPro folder (${fileName})`);
+            showAndroidToast(`💾 Saved: ${fileName}`);
         } else {
             triggerBrowserFileDownload(pgnText, fileName);
-            showAndroidToast(`💾 Saved to Downloads folder (${fileName})`);
+            showAndroidToast(`💾 Downloaded: ${fileName}`);
         }
     }).fail(function() {
         triggerBrowserFileDownload(pgnText, fileName);
-        showAndroidToast(`💾 Saved to Downloads folder (${fileName})`);
+        showAndroidToast(`💾 Downloaded: ${fileName}`);
     });
 };
 
@@ -369,11 +386,11 @@ window.exportAllMatchesMultiPGN = function() {
                 showAndroidToast(`📚 Master PGN saved (${pgnCollection.length} matches)`);
             } else {
                 triggerBrowserFileDownload(fullMasterPgn, fileName);
-                showAndroidToast(`📚 Master PGN saved (${pgnCollection.length} matches)`);
+                showAndroidToast(`📚 Master PGN downloaded (${pgnCollection.length} matches)`);
             }
         }).fail(function() {
             triggerBrowserFileDownload(fullMasterPgn, fileName);
-            showAndroidToast(`📚 Master PGN saved (${pgnCollection.length} matches)`);
+            showAndroidToast(`📚 Master PGN downloaded (${pgnCollection.length} matches)`);
         });
     }).fail(function() {
         let cur = window.buildBrandedPGN ? window.buildBrandedPGN() : "";
@@ -409,9 +426,6 @@ function triggerBrowserFileDownload(text, filename) {
     }
 }
 
-// ============================================================================
-// SPECIFIC PGN DOWNLOAD LISTENER (NEVER HIJACKS ENGINE DOWNLOADS)
-// ============================================================================
 $(document).on('click', '#btn-download-pgn, #modal-download-pgn-btn, [id*="download-pgn"], button:contains("Download Current Match PGN"), button:contains("💾 Download Current Match PGN")', function(e) {
     e.preventDefault();
     e.stopPropagation();
@@ -431,12 +445,7 @@ window.copyBrandedPGN = function() {
     let box = (typeof safeEl === 'function') ? safeEl('branded-pgn-box') : document.getElementById('branded-pgn-box');
     if (!box) return;
     box.select();
-    navigator.clipboard.writeText(box.value).then(() => {
-        showAndroidToast("📋 PGN copied to clipboard");
-    }).catch(() => {
-        document.execCommand('copy');
-        showAndroidToast("📋 PGN copied to clipboard");
-    });
+    vaultSafeCopy(box.value, "📋 PGN copied to clipboard");
 };
 
 window.shareBrandedGameNative = function() {
@@ -450,11 +459,7 @@ window.shareBrandedGameNative = function() {
 
 window.copyCurrentFEN = function() {
     let fen = (typeof historyIndex !== 'undefined' && historyIndex >= 0 && typeof gameHistory !== 'undefined' && gameHistory[historyIndex]) ? gameHistory[historyIndex].fen : (typeof game !== 'undefined' ? game.fen() : "");
-    navigator.clipboard.writeText(fen).then(() => {
-        showAndroidToast("📋 FEN copied to clipboard");
-    }).catch(() => {
-        prompt("Copy FEN:", fen);
-    });
+    vaultSafeCopy(fen, "📋 FEN copied to clipboard");
 };
 
 window.openMatchVaultModal = function() {
@@ -466,7 +471,7 @@ window.openMatchVaultModal = function() {
 };
 
 // ============================================================================
-// ANDROID-SAFE IN-APP CONFIRMATION DIALOG (FOR DELETING HISTORY ONLY)
+// IN-APP CONFIRMATION DIALOG (OLDER 32-BIT BROWSER SAFE: NO inset:0)
 // ============================================================================
 function showInAppConfirmDialog(title, message, onConfirm) {
     let existing = document.getElementById('vault-custom-confirm-modal');
@@ -474,9 +479,9 @@ function showInAppConfirmDialog(title, message, onConfirm) {
 
     let overlay = document.createElement('div');
     overlay.id = 'vault-custom-confirm-modal';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:99999999;display:flex;align-items:center;justify-content:center;padding:18px;';
+    overlay.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,0.85);z-index:99999999;display:flex;align-items:center;justify-content:center;padding:18px;';
     overlay.innerHTML = `
-        <div style="background:#1b1c20;border:1px solid #da3633;border-radius:12px;padding:22px;max-width:320px;width:100%;text-align:center;box-shadow:0 12px 36px rgba(0,0,0,0.9);">
+        <div style="background:#1b1c20;border:1px solid #da3633;border-radius:12px;padding:22px;max-width:320px;width:100%;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,0.85);">
             <div style="font-size:16px;font-weight:bold;color:#ff6b6b;margin-bottom:8px;">${title}</div>
             <div style="font-size:13px;color:#ccc;margin-bottom:20px;line-height:1.5;">${message}</div>
             <div style="display:flex;gap:10px;justify-content:center;">
@@ -521,7 +526,7 @@ function setupVaultThreeDotMenu() {
             <button id="vault-threedot-btn" onclick="window.toggleVaultDropdown(event)" style="background:#2a2b2e; color:#eee; border:1px solid #444; border-radius:6px; width:40px; height:40px; font-size:20px; cursor:pointer; font-weight:bold; display:flex; align-items:center; justify-content:center;">
                 ⋮
             </button>
-            <div id="vault-dropdown-menu" style="display:none; position:absolute; right:0; top:46px; background:#1c1d21; border:1px solid #da3633; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.9); z-index:999999; min-width:220px; overflow:hidden;">
+            <div id="vault-dropdown-menu" style="display:none; position:absolute; right:0; top:46px; background:#1c1d21; border:1px solid #da3633; border-radius:8px; box-shadow:0 6px 16px rgba(0,0,0,0.85); z-index:999999; min-width:220px; overflow:hidden;">
                 <div onclick="window.triggerDeleteAllHistoryAction()" style="color:#ff6b6b; padding:12px 16px; font-size:13px; font-weight:bold; cursor:pointer; display:flex; align-items:center; gap:8px;" onmouseover="this.style.background='#2d1517'" onmouseout="this.style.background='transparent'">
                     🗑 Delete All Game History
                 </div>
@@ -673,15 +678,11 @@ window.viewVaultMatchReport = function(encodedPgn) {
 window.copySingleVaultPgn = function(encodedPgn) {
     let rawPgn = decodeURIComponent(encodedPgn || "");
     if (!rawPgn) return;
-    navigator.clipboard.writeText(rawPgn).then(() => {
-        showAndroidToast("📋 PGN copied to clipboard");
-    }).catch(() => {
-        prompt("Copy Match PGN:", rawPgn);
-    });
+    vaultSafeCopy(rawPgn, "📋 PGN copied to clipboard");
 };
 
 // ============================================================================
-// LOAD MATCH WITH FULL MOVE HISTORY (REPLAY & RESUME 100% FIXED)
+// LOAD MATCH WITH FULL MOVE HISTORY
 // ============================================================================
 window.loadVaultMatch = function(id, fen, isResume, whiteName, blackName) {
     let match = (window.vaultMatchesById && window.vaultMatchesById[id]) ? window.vaultMatchesById[id] : null;
