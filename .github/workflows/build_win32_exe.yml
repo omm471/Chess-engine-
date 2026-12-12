@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       stockfish_tag:
-        description: 'Stockfish GitHub Release Tag (e.g. sf_15.1, sf_15, or sf_11)'
+        description: 'Stockfish GitHub Tag (sf_15.1 = Stockfish 15.1 NNUE, sf_15 = Stockfish 15, sf_11 = Classical)'
         required: true
         default: 'sf_15.1'
         type: string
@@ -25,6 +25,60 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW32 (32-bit Compiler for Windows 7 / Pentium)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: false
+          install: >-
+            mingw-w64-i686-gcc
+            make
+            tar
+            curl
+            wget
+
+      - name: Compile 32-bit Static Stockfish 15.1 from Official Source (Pentium / Win7 Safe)
+        shell: msys2 {0}
+        env:
+          SF_TAG: ${{ github.event.inputs.stockfish_tag || 'sf_15.1' }}
+        run: |
+          set -e
+          mkdir -p engines
+          TAG="${SF_TAG:-sf_15.1}"
+
+          if [ ! -f "engines/stockfish.exe" ]; then
+            echo "=== Downloading official Stockfish ($TAG) source from GitHub ==="
+            rm -rf /tmp/sf_src.tar.gz /tmp/sf_extract
+            curl -L --fail --retry 3 -o /tmp/sf_src.tar.gz "https://github.com/official-stockfish/Stockfish/archive/refs/tags/${TAG}.tar.gz"
+            mkdir -p /tmp/sf_extract
+            tar -xzf /tmp/sf_src.tar.gz -C /tmp/sf_extract
+            SRC_DIR=$(find /tmp/sf_extract -maxdepth 2 -type d -name "src" | head -n 1)
+            if [ -z "$SRC_DIR" ]; then
+              echo "ERROR: src directory not found in $TAG archive"
+              exit 1
+            fi
+
+            cd "$SRC_DIR"
+            # GCC 13/14 header compatibility
+            sed -i '1i #include <cstdint>' types.h || true
+
+            # Download NNUE network file required by Stockfish 15 / 15.1 (ignored on sf_11)
+            if grep -q "nn-" evaluate.h 2>/dev/null || grep -q "net:" Makefile 2>/dev/null; then
+              echo "Fetching embedded NNUE network file via make net..."
+              make net
+            fi
+
+            # Use -O2 -fno-strict-aliasing to prevent MinGW32 GCC 14 -O3 3-byte string ("uci") miscompilation
+            echo "Compiling 32-bit static binary (ARCH=x86-32-old)..."
+            make -j$(nproc) build ARCH=x86-32-old COMP=mingw EXTRACXXFLAGS="-O2 -fno-strict-aliasing"
+            strip stockfish.exe || true
+            cp -f stockfish.exe "$OLDPWD/engines/stockfish.exe"
+            cd "$OLDPWD"
+          else
+            echo "Using repository engines/stockfish.exe"
+          fi
+          ls -lh engines/stockfish.exe
 
       - name: Install Python 3.7.9 (32-bit x86 for Windows 7 Compatibility)
         shell: powershell
@@ -57,71 +111,6 @@ jobs:
             "PyQt5==5.15.2" `
             "PyQtWebEngine==5.15.2" `
             "pyinstaller==5.13.2"
-
-      - name: Download Official 32-bit Windows Stockfish Binary (SF 15 / 15.1 / 11)
-        shell: powershell
-        env:
-          SF_TAG: ${{ github.event.inputs.stockfish_tag || 'sf_15.1' }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path "engines" | Out-Null
-          $targetSf = Join-Path (Get-Location).Path "engines\stockfish.exe"
-          if (-not (Test-Path $targetSf)) {
-            $tag = if ($env:SF_TAG) { $env:SF_TAG.Trim() } else { "sf_15.1" }
-            Write-Host "Fetching official Stockfish release metadata for tag: $tag ..."
-            $headers = @{ "User-Agent" = "JohnnyChess-Builder" }
-            $assetUrl = $null
-            $assetName = $null
-
-            foreach ($tryTag in @($tag, "sf_15.1", "sf_15", "sf_11")) {
-              try {
-                $apiUrl = "https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/$tryTag"
-                $rel = Invoke-RestMethod -Uri $apiUrl -Headers $headers -TimeoutSec 30
-                $zipAsset = $rel.assets | Where-Object {
-                  $_.name -match "\.zip$" -and ($_.name -match "win" -or $_.name -match "windows") -and ($_.name -match "32")
-                } | Select-Object -First 1
-                if ($zipAsset) {
-                  $assetUrl = $zipAsset.browser_download_url
-                  $assetName = $zipAsset.name
-                  Write-Host "Matched official 32-bit Windows asset: $assetName ($tryTag)"
-                  break
-                }
-              } catch {
-                Write-Host "Tag $tryTag query skipped: $($_.Exception.Message)"
-              }
-            }
-
-            if (-not $assetUrl) {
-              $assetUrl = "https://github.com/official-stockfish/Stockfish/releases/download/sf_11/stockfish-11-win.zip"
-              $assetName = "stockfish-11-win.zip"
-            }
-
-            $sfZip = Join-Path $env:TEMP $assetName
-            Write-Host "Downloading $assetUrl ..."
-            Invoke-WebRequest -Uri $assetUrl -OutFile $sfZip -UseBasicParsing -TimeoutSec 120
-            if (-not (Test-Path $sfZip) -or ((Get-Item $sfZip).Length -lt 500000)) {
-              throw "CRITICAL: Downloaded Stockfish archive is missing or too small!"
-            }
-
-            $extractDir = Join-Path $env:TEMP "sf_official_extract"
-            if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
-            Expand-Archive -Path $sfZip -DestinationPath $extractDir -Force
-
-            # Prefer general-32 / x86-32 / 32bit binary compatible with older Pentium & Win7 32-bit
-            $allExes = Get-ChildItem -Path $extractDir -Recurse -Filter "*.exe"
-            $exe = $allExes | Where-Object { $_.Name -match "general-32" } | Select-Object -First 1
-            if (-not $exe) { $exe = $allExes | Where-Object { $_.Name -match "x86-32|32bit|win32" } | Select-Object -First 1 }
-            if (-not $exe) { $exe = $allExes | Select-Object -First 1 }
-            if (-not $exe) {
-              throw "CRITICAL: No .exe found inside $assetName!"
-            }
-
-            Copy-Item -Path $exe.FullName -Destination $targetSf -Force
-            Write-Host "Installed 32-bit Stockfish binary: $($exe.Name)"
-          } else {
-            Write-Host "Using repository engines\stockfish.exe"
-          }
-          Get-Item $targetSf | Select-Object Name, Length
 
       - name: Verify 32-bit Stockfish UCI Handshake & Move Search via python-chess
         shell: powershell
