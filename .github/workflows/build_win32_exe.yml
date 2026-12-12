@@ -78,18 +78,18 @@ jobs:
           cp stockfish.exe "$GITHUB_WORKSPACE/engines/stockfish.exe"
           ls -lh "$GITHUB_WORKSPACE/engines/stockfish.exe"
 
-      - name: Setup Python 3.8.10 (32-bit x86 for Windows 7)
+      - name: Setup Python 3.7.9 (32-bit x86 - Unpatched Windows 7 Safe)
         uses: actions/setup-python@v5
         with:
-          python-version: '3.8.10'
+          python-version: '3.7.9'
           architecture: 'x86'
 
-      - name: Install Python Dependencies & Win7-Safe PyInstaller
+      - name: Install Python 3.7 Dependencies & Win7-Safe PyInstaller
         run: |
-          python -m pip install --upgrade pip
-          pip install flask python-chess waitress pyinstaller==5.13.2
+          python -m pip install --upgrade "pip<24.1"
+          pip install "flask==2.2.5" "werkzeug==2.2.3" "chess==1.9.4" "waitress==2.1.2" "pyinstaller==5.13.2"
 
-      - name: Build JohnnyChess.exe (Python + UI + Compiled 32-bit Stockfish)
+      - name: Build JohnnyChess.exe (Python 3.7 + UI + Compiled 32-bit Stockfish)
         shell: pwsh
         run: |
           $mode = "${{ inputs.build_mode }}"
