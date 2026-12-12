@@ -20,6 +20,62 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Setup MSYS2 MinGW32 (To Compile 32-bit Stockfish for Pentium / Win7)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: false
+          install: >-
+            mingw-w64-i686-gcc
+            make
+            unzip
+            curl
+
+      - name: Compile 32-bit Static Stockfish 11 from Official Source (Pentium / Win7 Safe)
+        shell: msys2 {0}
+        run: |
+          set -e
+          mkdir -p engines
+          if [ ! -f "engines/stockfish.exe" ]; then
+            echo "Downloading official Stockfish 11 source code from GitHub..."
+            curl -L --fail --retry 3 -o /tmp/sf_11.tar.gz "https://github.com/official-stockfish/Stockfish/archive/refs/tags/sf_11.tar.gz"
+            rm -rf /tmp/sf11_src
+            mkdir -p /tmp/sf11_src
+            tar -xzf /tmp/sf_11.tar.gz -C /tmp/sf11_src
+            SRC_DIR=$(find /tmp/sf11_src -maxdepth 2 -type d -name "src" | head -n 1)
+            echo "Building 32-bit classical Stockfish (ARCH=x86-32-old) in $SRC_DIR ..."
+            cd "$SRC_DIR"
+            # Ensure GCC 13/14 header compatibility
+            sed -i '1i #include <cstdint>' types.h
+            make -j$(nproc) build ARCH=x86-32-old COMP=mingw || make -j$(nproc) build ARCH=x86-32 COMP=mingw CXX=g++
+            strip stockfish.exe || true
+            cp -f stockfish.exe "$OLDPWD/engines/stockfish.exe"
+            cd "$OLDPWD"
+          else
+            echo "Using repository engines/stockfish.exe"
+          fi
+          ls -lh engines/stockfish.exe
+
+      - name: Verify Compiled 32-bit Stockfish Responds to UCI
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sf = Join-Path (Get-Location).Path "engines\stockfish.exe"
+          if (-not (Test-Path $sf)) {
+            throw "CRITICAL: engines\stockfish.exe is missing!"
+          }
+          $sz = (Get-Item $sf).Length
+          Write-Host "Found engines\stockfish.exe ($sz bytes)"
+          if ($sz -lt 200000) {
+            throw "CRITICAL: engines\stockfish.exe is too small ($sz bytes)!"
+          }
+          $uciOut = "uci`nquit`n" | & $sf
+          Write-Host ($uciOut -join "`n")
+          if (-not (($uciOut -join "`n") -match "uciok")) {
+            throw "CRITICAL: stockfish.exe failed UCI handshake!"
+          }
+          Write-Host "Stockfish 32-bit UCI check PASSED!"
+
       - name: Install Python 3.7.9 (32-bit x86 for Windows 7 Compatibility)
         shell: powershell
         run: |
@@ -31,7 +87,7 @@ jobs:
           Start-Process -Wait -FilePath "$env:TEMP\python-3.7.9-x86.exe" -ArgumentList "/quiet InstallAllUsers=1 PrependPath=0 Include_test=0 Include_pip=1 TargetDir=C:\Py37x86"
           & "C:\Py37x86\python.exe" -c "import sys, platform; print(sys.version, platform.architecture())"
 
-      - name: Install 32-bit Python 3.7 Compatible Dependencies
+      - name: Install 32-bit Python 3.7 Dependencies (Including Pure Native PyQt5 WebEngine)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -47,61 +103,20 @@ jobs:
             "waitress==2.1.2" `
             "python-chess==1.999" `
             "pillow==9.5.0" `
+            "PyQt5-sip==12.8.1" `
+            "PyQt5==5.15.2" `
+            "PyQtWebEngine==5.15.2" `
             "pyinstaller==5.13.2"
 
-      - name: Verify Python 3.7 Syntax & Classifier Self-Test
+      - name: Verify Python 3.7 Syntax, PyQt5 WebEngine & Classifier Self-Test
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           $PY = "C:\Py37x86\python.exe"
           & $PY -m py_compile app.py chess_classifier.py
           if (Test-Path "desktop_app.py") { & $PY -m py_compile desktop_app.py }
+          & $PY -c "from PyQt5.QtWebEngineWidgets import QWebEngineView; print('PyQt5 WebEngine OK')"
           & $PY chess_classifier.py
-
-      - name: Ensure 32-bit Stockfish Engine Binary (Pentium / Win7 Safe)
-        shell: powershell
-        run: |
-          $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path "engines" | Out-Null
-          $targetSf = Join-Path (Get-Location).Path "engines\stockfish.exe"
-          if (-not (Test-Path $targetSf)) {
-            Write-Host "engines\stockfish.exe not found in repo - downloading Stockfish 11 (32-bit classical)..."
-            $sfZip = Join-Path $env:TEMP "stockfish_11_win.zip"
-            $urls = @(
-              "https://github.com/official-stockfish/Stockfish/releases/download/sf_11/stockfish-11-win.zip",
-              "https://stockfishchess.org/files/stockfish_11_win.zip"
-            )
-            $downloaded = $false
-            foreach ($u in $urls) {
-              try {
-                Invoke-WebRequest -Uri $u -OutFile $sfZip -UseBasicParsing -TimeoutSec 60
-                if ((Test-Path $sfZip) -and ((Get-Item $sfZip).Length -gt 500000)) {
-                  $downloaded = $true
-                  break
-                }
-              } catch {
-                Write-Host "Mirror failed ($u)"
-              }
-            }
-            if ($downloaded) {
-              $extractDir = Join-Path $env:TEMP "sf11_extract"
-              if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
-              Expand-Archive -Path $sfZip -DestinationPath $extractDir -Force
-              $exe = Get-ChildItem -Path $extractDir -Recurse -Filter "*32bit.exe" | Select-Object -First 1
-              if (-not $exe) {
-                $exe = Get-ChildItem -Path $extractDir -Recurse -Filter "*.exe" | Select-Object -First 1
-              }
-              if ($exe) {
-                Copy-Item -Path $exe.FullName -Destination $targetSf -Force
-                Write-Host "Installed 32-bit Stockfish from $($exe.Name)"
-              }
-            } else {
-              Write-Host "::warning::Could not auto-download Stockfish 11; place 32-bit stockfish.exe in engines/ manually."
-            }
-          } else {
-            Write-Host "Using repository engines\stockfish.exe"
-          }
-          Get-ChildItem -Path "engines"
 
       - name: Generate Crisp Native App Icon (johnny_chess.ico)
         shell: powershell
@@ -124,7 +139,7 @@ jobs:
           Set-Content -Path "make_icon.py" -Value $lines -Encoding UTF8
           & $PY make_icon.py
 
-      - name: Build Unified 32-bit JohnnyChess.exe (Zero CMD Window, Identical Modern UI)
+      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -144,7 +159,14 @@ jobs:
             "--hidden-import", "chess",
             "--hidden-import", "chess.engine",
             "--hidden-import", "chess.pgn",
-            "--hidden-import", "winreg"
+            "--hidden-import", "winreg",
+            "--hidden-import", "PyQt5.sip",
+            "--hidden-import", "PyQt5.QtCore",
+            "--hidden-import", "PyQt5.QtGui",
+            "--hidden-import", "PyQt5.QtWidgets",
+            "--hidden-import", "PyQt5.QtNetwork",
+            "--hidden-import", "PyQt5.QtWebEngineCore",
+            "--hidden-import", "PyQt5.QtWebEngineWidgets"
           )
           if (Test-Path "eco_openings_full.json") {
             $argsList += @("--add-data", "eco_openings_full.json;.")
@@ -156,8 +178,9 @@ jobs:
           & $PY @argsList
 
           New-Item -ItemType Directory -Force -Path "dist\JohnnyChess\engines" | Out-Null
-          if (Test-Path "engines") {
-            Copy-Item -Path "engines\*" -Destination "dist\JohnnyChess\engines\" -Recurse -Force -ErrorAction SilentlyContinue
+          Copy-Item -Path "engines\*" -Destination "dist\JohnnyChess\engines\" -Recurse -Force
+          if (-not (Test-Path "dist\JohnnyChess\engines\stockfish.exe")) {
+            throw "CRITICAL: dist\JohnnyChess\engines\stockfish.exe missing after copy!"
           }
           if (Test-Path "eco_openings_full.json") {
             Copy-Item -Path "eco_openings_full.json" -Destination "dist\JohnnyChess\" -Force
@@ -166,6 +189,8 @@ jobs:
             Copy-Item -Path "chessthemes.zip" -Destination "dist\JohnnyChess\" -Force
           }
           Copy-Item -Path "johnny_chess.ico" -Destination "dist\JohnnyChess\" -Force
+          Write-Host "Verified bundled engines in dist\JohnnyChess\engines:"
+          Get-ChildItem -Path "dist\JohnnyChess\engines"
 
       - name: Build NSIS Dual-Shortcut Windows Installer (JohnnyChess_Dual_Setup.exe)
         shell: powershell
@@ -193,7 +218,7 @@ jobs:
             '!define MUI_UNICON "johnny_chess.ico"',
             '!define MUI_ABORTWARNING',
             '!define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess.exe"',
-            '!define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess (Pure Native App Window)"',
+            '!define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess (Pure Native App)"',
             '',
             '!insertmacro MUI_PAGE_WELCOME',
             '!insertmacro MUI_PAGE_DIRECTORY',
@@ -205,7 +230,7 @@ jobs:
             '',
             '!insertmacro MUI_LANGUAGE "English"',
             '',
-            'Section "Johnny Chess (Core + Dual Launchers)" SEC_CORE',
+            'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit)" SEC_CORE',
             '  SetOutPath "$INSTDIR"',
             '  File /r "dist\JohnnyChess\*.*"',
             '  WriteRegStr HKCU "Software\JohnnyChess" "Install_Dir" "$INSTDIR"',
@@ -217,7 +242,7 @@ jobs:
             '  CreateShortcut "$DESKTOP\Johnny Chess.lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
             '  CreateShortcut "$DESKTOP\Johnny Chess (Firefox Web).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox" "$INSTDIR\johnny_chess.ico" 0',
             '  CreateDirectory "$SMPROGRAMS\Johnny Chess"',
-            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Native App).lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Pure Native).lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
             '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Firefox Web).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox" "$INSTDIR\johnny_chess.ico" 0',
             '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Uninstall Johnny Chess.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\johnny_chess.ico" 0',
             'SectionEnd',
