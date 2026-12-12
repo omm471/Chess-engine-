@@ -1,14 +1,44 @@
 /* ============================================================================
-   static/mod_extras.js (v99 - Step 4)
-   - Engine vs Engine (EvE) Setup & Engine Selector Population
-   - Real Multi-Depth Engine Game Report Scan (with Engine & Depth Chooser)
-   - Dynamic Saved Games Archive Replay + Accurate FIDE Rating System
+   static/mod_extras.js (v100 - 32-bit / 1GB RAM Pentium PC Optimized)
+   - Safe 1GB RAM Hardware Defaults: 1 Thread, 32 MB Hash, NNUE OFF (Max 256MB / 4T)
+   - Pentium-Friendly Deep Report Scan (Default Depth 10 + UI yield between moves)
+   - Older 32-bit Browser Safe Clipboard & Fullscreen Helpers
+   - Preserves Canonical Local Elo Engine from mod_core.js
+   - Does NOT overwrite resumed active match on startup
    ============================================================================ */
 
 var movieReplayTimer = null;
 var replaySpeedMultiplier = 1;
 var availableEnginesList = [];
 var activeReportScanToken = 0;
+
+function safeCopyTextPC(text, onDone) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(function() {
+            if (onDone) onDone();
+        }).catch(function() {
+            fallbackCopyTextareaPC(text, onDone);
+        });
+    } else {
+        fallbackCopyTextareaPC(text, onDone);
+    }
+}
+
+function fallbackCopyTextareaPC(text, onDone) {
+    try {
+        let ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (onDone) onDone();
+    } catch (e) {
+        prompt("Copy text:", text);
+    }
+}
 
 window.toggleSidebarDrawer = function(forceState) {
     let drawer = document.getElementById("chess-sidebar-drawer");
@@ -47,7 +77,7 @@ window.populateSetupEngineSelectors = function() {
 };
 
 function parseEngineOptionValue(valStr) {
-    if (!valStr) return { path: "", preset: "sf19", name: "Stockfish 19" };
+    if (!valStr) return { path: "", preset: "sf15", name: "Stockfish 15" };
     let parts = valStr.split('|||');
     return {
         path: parts[0] || "",
@@ -68,8 +98,10 @@ window.applySetupAndStart = function() {
     let wBotName = (safeEl('setup-white-bot-name') || {}).value || getSavedBotName(currentWhiteElo);
     let bBotName = (safeEl('setup-bot-name') || {}).value || getSavedBotName(currentBlackElo);
 
-    engineThinkTime = parseFloat((safeEl('setup-think-time') || {}).value || 0.8);
-    engineMaxDepth = parseInt((safeEl('setup-depth-slider') || {}).value || 20);
+    engineThinkTime = parseFloat((safeEl('setup-think-time') || {}).value || 0.5);
+    engineMaxDepth = parseInt((safeEl('setup-depth-slider') || {}).value || 12);
+    window.engineThinkTime = engineThinkTime;
+    window.engineMaxDepth = engineMaxDepth;
 
     let tVal = (safeEl('setup-time') || {}).value || '10|0';
     if (tVal === '0|0') {
@@ -119,10 +151,12 @@ window.applySetupAndStart = function() {
         safeText('top-player-label', 'Black');
         safeText('top-player-name', `${blackEngineCfg.name} [D${engineMaxDepth}]`);
     } else {
+        let p1 = ((safeEl('setup-pvp-white') || {}).value || `${userNm} 1`).trim();
+        let p2 = ((safeEl('setup-pvp-black') || {}).value || 'Player 2').trim();
         playerColor = 'w';
         currentBoardOrientation = 'w';
-        safeText('bottom-player-label', 'White'); safeText('bottom-player-name', `${userNm} 1`);
-        safeText('top-player-label', 'Black'); safeText('top-player-name', `Player 2`);
+        safeText('bottom-player-label', 'White'); safeText('bottom-player-name', p1 || 'Player 1');
+        safeText('top-player-label', 'Black'); safeText('top-player-name', p2 || 'Player 2');
     }
 
     closeModal('setup-modal');
@@ -130,7 +164,7 @@ window.applySetupAndStart = function() {
 };
 
 // ============================================================================
-// REAL MULTI-DEPTH ENGINE GAME REPORT & BLUNDER SCANNER
+// REAL MULTI-DEPTH ENGINE GAME REPORT & BLUNDER SCANNER (1GB RAM SAFE)
 // ============================================================================
 function computeGradeFromAcpl(acpl) {
     if (acpl <= 18) return "Excellent (A+)";
@@ -164,7 +198,6 @@ function renderReportMetricsFromHistory() {
         let prevCp = (prev && prev.cp !== undefined) ? prev.cp : 0;
         let currCp = (curr.cp !== undefined) ? curr.cp : prevCp;
 
-        // Centipawn loss from the moving side's perspective
         let loss = (side === 'w') ? Math.max(0, prevCp - currCp) : Math.max(0, currCp - prevCp);
         loss = Math.min(800, loss);
 
@@ -302,7 +335,9 @@ window.runDeepKundliScan = function(forceFullScan = true) {
     }
 
     let selEng = parseEngineOptionValue((safeEl('report-engine-select') || {}).value);
-    let selDepth = parseInt((safeEl('report-depth-select') || {}).value || '14');
+    // Cap default depth to 10-12 on Pentium so scan completes smoothly
+    let rawDepth = parseInt((safeEl('report-depth-select') || {}).value || '10');
+    let selDepth = Math.min(14, Math.max(6, rawDepth));
     let scanToken = ++activeReportScanToken;
 
     let wrap = safeEl('kundli-progress-wrap');
@@ -326,10 +361,9 @@ window.runDeepKundliScan = function(forceFullScan = true) {
         if (fill) fill.style.width = pct + '%';
         safeText('kundli-progress-text', `Scanning Move ${idx}/${totalPositions - 1} with ${selEng.name} (Depth ${selDepth})...`);
 
-        // Skip re-evaluating if position already has bestMoveSan and user didn't force full re-scan
         if (!forceFullScan && idx > 0 && rec.cp !== undefined && rec.bestMoveSan) {
             idx++;
-            setTimeout(scanNextPosition, 10);
+            setTimeout(scanNextPosition, 15);
             return;
         }
 
@@ -339,7 +373,7 @@ window.runDeepKundliScan = function(forceFullScan = true) {
             data: {
                 fen: rec.fen,
                 depth: selDepth,
-                time: Math.min(0.65, Math.max(0.12, selDepth * 0.022)),
+                time: Math.min(0.32, Math.max(0.10, selDepth * 0.02)),
                 engine_path: selEng.path,
                 engine_preset: selEng.preset
             },
@@ -356,11 +390,12 @@ window.runDeepKundliScan = function(forceFullScan = true) {
                 }
                 renderReportMetricsFromHistory();
                 idx++;
-                scanNextPosition();
+                // Short yield so 1GB RAM browser UI never freezes
+                setTimeout(scanNextPosition, 35);
             },
             error: function() {
                 idx++;
-                scanNextPosition();
+                setTimeout(scanNextPosition, 35);
             }
         });
     }
@@ -369,7 +404,7 @@ window.runDeepKundliScan = function(forceFullScan = true) {
 };
 
 // ============================================================================
-// DYNAMIC CLASSIC SAVED GAMES ARCHIVE (With Full PGN Move History Reconstruction)
+// DYNAMIC CLASSIC SAVED GAMES ARCHIVE
 // ============================================================================
 window.loadArchivedGameIntoBoard = function(pgnStr, fenStr, whiteName, blackName) {
     stopAllActiveMatchProcesses();
@@ -470,7 +505,7 @@ window.refreshMatchVaultList = function() {
             });
 
             card.find('.archive-btn-pgn').on('click', () => {
-                navigator.clipboard.writeText(m.pgn || m.fen || "").then(() => alert("PGN copied to clipboard!"));
+                safeCopyTextPC(m.pgn || m.fen || "", function() { alert("PGN copied to clipboard!"); });
             });
 
             card.find('.archive-btn-del').on('click', () => {
@@ -551,7 +586,9 @@ window.requestHint = function() {
         return;
     }
     $('#status').text("Engine calculating best solution move...");
-    $.post('/eval', { fen: targetFen, depth: Math.max(16, engineMaxDepth), time: 0.35 }, function(data) {
+    // Capped at depth 12 / 0.25s for snappy response on Intel Pentium
+    let hintDepth = Math.min(12, Math.max(8, engineMaxDepth || 10));
+    $.post('/eval', { fen: targetFen, depth: hintDepth, time: 0.25 }, function(data) {
         if (data && data.best_uci && data.best_uci.length >= 4) {
             let f = data.best_uci.substring(0, 2), t = data.best_uci.substring(2, 4);
             if (window.drawMoveArrow) window.drawMoveArrow(f, t, 'rgba(129, 182, 76, 0.88)');
@@ -583,11 +620,24 @@ window.offerDrawToBot = function() {
 };
 
 window.toggleFocusMode = function() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
-    } else {
-        document.exitFullscreen().catch(() => {});
+    try {
+        if (!document.fullscreenElement) {
+            if (document.documentElement.requestFullscreen) {
+                let p = document.documentElement.requestFullscreen();
+                if (p && typeof p.catch === 'function') p.catch(function() {});
+            }
+            document.body.classList.add('focus-fullscreen-mode');
+        } else {
+            if (document.exitFullscreen) {
+                let p = document.exitFullscreen();
+                if (p && typeof p.catch === 'function') p.catch(function() {});
+            }
+            document.body.classList.remove('focus-fullscreen-mode');
+        }
+    } catch (e) {
+        document.body.classList.toggle('focus-fullscreen-mode');
     }
+    if (window.syncOptionalPanelsVisibility) window.syncOptionalPanelsVisibility();
 };
 
 window.toggleMovieReplay = function() {
@@ -615,19 +665,20 @@ window.cycleReplaySpeed = function() {
     safeText('btn-replay-speed', replaySpeedMultiplier + 'x');
 };
 
+// Safe 1GB RAM Hardware Settings Loader (defaults: 1 Thread, 32 MB Hash, NNUE OFF)
 window.refreshEngineListInSettings = function() {
     $.get('/list_engines', function(data) {
         if (!data) return;
         availableEnginesList = data.engines || [];
-        safeText('active-engine-realname', data.real_name || 'Stockfish 19');
+        safeText('active-engine-realname', data.real_name || 'Stockfish 15');
         safeText('active-engine-proto', data.protocol || 'UCI');
-        let threads = data.threads || 4;
-        let hash = Math.min(4096, data.hash || 256);
-        let nnue = data.use_nnue !== false;
+        let threads = Math.min(4, Math.max(1, parseInt(data.threads || 1)));
+        let hash = Math.min(256, Math.max(16, parseInt(data.hash || 32)));
+        let nnue = Boolean(data.use_nnue === true);
         if (safeEl('engine-threads')) safeEl('engine-threads').value = String(threads);
         if (safeEl('engine-hash')) safeEl('engine-hash').value = String(hash);
         if (safeEl('setting-use-nnue')) safeEl('setting-use-nnue').checked = nnue;
-        updateHardwarePillsUI(data.real_name || 'Stockfish 19', threads, hash, nnue);
+        updateHardwarePillsUI(data.real_name || 'Stockfish 15', threads, hash, nnue);
 
         let listEl = $('#engine-radio-list');
         listEl.empty();
@@ -652,14 +703,14 @@ window.refreshEngineListInSettings = function() {
 
 function updateHardwarePillsUI(name, threads, hash, nnue) {
     let shortName = (name || 'Stockfish').split('(')[0].trim();
-    safeText('live-hw-status', `${threads} Cores • ${hash} MB Hash • NNUE ${nnue ? 'ON' : 'OFF'}`);
+    safeText('live-hw-status', `${threads} Core${threads > 1 ? 's' : ''} • ${hash} MB Hash • NNUE ${nnue ? 'ON' : 'OFF'}`);
     safeText('top-engine-pill', `${shortName} • ${threads}C/${hash}MB`);
 }
 
 window.applyLiveEngineHardware = function() {
-    let threads = parseInt((safeEl('engine-threads') || {}).value || 4);
-    let hash = Math.min(4096, parseInt((safeEl('engine-hash') || {}).value || 256));
-    let nnue = safeEl('setting-use-nnue') ? safeEl('setting-use-nnue').checked : true;
+    let threads = Math.min(4, Math.max(1, parseInt((safeEl('engine-threads') || {}).value || 1)));
+    let hash = Math.min(256, Math.max(16, parseInt((safeEl('engine-hash') || {}).value || 32)));
+    let nnue = safeEl('setting-use-nnue') ? Boolean(safeEl('setting-use-nnue').checked) : false;
     localStorage.setItem('pro_chess_hw_threads', String(threads));
     localStorage.setItem('pro_chess_hw_hash', String(hash));
     $.post('/update_engine', { threads: threads, hash: hash, use_nnue: nnue }, function(res) {
@@ -682,7 +733,7 @@ window.saveSettings = function() {
 };
 
 window.installExtraEnginesOneClick = function() {
-    safeText('engine-import-hint', 'Installing extra engines... please wait...');
+    safeText('engine-import-hint', 'Checking extra engines...');
     $.post('/install_extra_engines', {}, function(res) {
         safeText('engine-import-hint', res.message || 'Done!');
         refreshEngineListInSettings();
@@ -691,7 +742,7 @@ window.installExtraEnginesOneClick = function() {
 };
 
 function updateCareerBannerUI() {
-    let elo = parseInt(localStorage.getItem('career_elo') || '1200');
+    let elo = parseInt(localStorage.getItem('chess_player_elo') || localStorage.getItem('career_elo') || '1200');
     let w = parseInt(localStorage.getItem('career_w') || '0');
     let l = parseInt(localStorage.getItem('career_l') || '0');
     let d = parseInt(localStorage.getItem('career_d') || '0');
@@ -700,7 +751,12 @@ function updateCareerBannerUI() {
 }
 
 window.resetCareerRating = function() {
+    if (typeof window.openRatingPickerModal === 'function') {
+        window.openRatingPickerModal();
+        return;
+    }
     if (!confirm("Reset your career rating back to 1200 ELO?")) return;
+    localStorage.setItem('chess_player_elo', '1200');
     localStorage.setItem('career_elo', '1200');
     localStorage.setItem('career_w', '0');
     localStorage.setItem('career_l', '0');
@@ -708,40 +764,19 @@ window.resetCareerRating = function() {
     updateCareerBannerUI();
 };
 
+// Delegate to canonical rating engine from mod_core.js if available
 window.updateCareerRatingOnGameEnd = function(forcedWinner) {
-    if (gameMode !== 'pvb') {
-        if (window.syncEloBadgeVisibility) window.syncEloBadgeVisibility();
-        return;
+    if (window.chessCareerRatingEngine && typeof window.chessCareerRatingEngine.updateCareerRatingOnGameEnd === 'function') {
+        let res = window.chessCareerRatingEngine.updateCareerRatingOnGameEnd(forcedWinner);
+        if (gameMode === 'pvb' && (forcedWinner === 'w' || forcedWinner === 'b' || forcedWinner === 'draw')) {
+            let key = forcedWinner === 'draw' ? 'career_d' : (forcedWinner === playerColor ? 'career_w' : 'career_l');
+            localStorage.setItem(key, String(parseInt(localStorage.getItem(key) || '0') + 1));
+            if (res && res.rating) localStorage.setItem('career_elo', String(res.rating));
+        }
+        updateCareerBannerUI();
+        return res;
     }
-    let playerElo = parseInt(localStorage.getItem('career_elo') || '1200');
-    let botElo = parseInt(String(currentBlackElo || '1500').replace('+', '')) || 1500;
-    let w = parseInt(localStorage.getItem('career_w') || '0');
-    let l = parseInt(localStorage.getItem('career_l') || '0');
-    let d = parseInt(localStorage.getItem('career_d') || '0');
-
-    let actualScore = 0.5;
-    if (forcedWinner === 'w' || forcedWinner === 'b') {
-        if (forcedWinner === playerColor) { actualScore = 1.0; w++; }
-        else { actualScore = 0.0; l++; }
-    } else {
-        actualScore = 0.5; d++;
-    }
-
-    let expectedScore = 1.0 / (1.0 + Math.pow(10, (botElo - playerElo) / 400.0));
-    let K = 32;
-    let delta = Math.round(K * (actualScore - expectedScore));
-    if (actualScore === 1.0 && delta < 4) delta = 4;
-    if (actualScore === 0.0 && delta > -4) delta = -4;
-
-    let newElo = Math.max(200, playerElo + delta);
-    localStorage.setItem('career_elo', String(newElo));
-    localStorage.setItem('career_w', String(w));
-    localStorage.setItem('career_l', String(l));
-    localStorage.setItem('career_d', String(d));
-
-    let sign = delta >= 0 ? `+${delta}` : `${delta}`;
-    safeText('modal-elo-change-banner', `Rating: ${newElo} ELO (${sign} vs ${botElo} Bot)`);
-    updateCareerBannerUI();
+    return null;
 };
 
 const TACTICAL_PUZZLES = [
@@ -786,12 +821,19 @@ window.startEndgameDrill = function() {
 };
 
 $(document).ready(function() {
-    if (parseInt(localStorage.getItem('pro_chess_hw_hash') || '256') > 4096) {
-        localStorage.setItem('pro_chess_hw_hash', '256');
+    // Clamp old high mobile RAM values down to safe 1GB PC range
+    if (parseInt(localStorage.getItem('pro_chess_hw_hash') || '32') > 256) {
+        localStorage.setItem('pro_chess_hw_hash', '32');
+    }
+    if (parseInt(localStorage.getItem('pro_chess_hw_threads') || '1') > 4) {
+        localStorage.setItem('pro_chess_hw_threads', '1');
     }
     safeDisplay('btn-board-hint', showHintButton ? 'inline-block' : 'none');
     updateCareerBannerUI();
     refreshEngineListInSettings();
     populateSetupEngineSelectors();
-    startGame(false);
+    // Only call startGame if there is no active match being resumed by mod_core.js
+    if (!localStorage.getItem('chess_active_match') && gameHistory.length <= 1) {
+        startGame(false);
+    }
 });
