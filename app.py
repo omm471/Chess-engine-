@@ -16,7 +16,10 @@ try:
 except ImportError:
     import json
 
-OFFLINE_MODE = True  # <-- Yahan add karo
+# ============================================================================
+# 32-BIT / 1GB RAM PC OPTIMIZATION SETTINGS
+# ============================================================================
+OFFLINE_MODE = True  # True = zero internet lag, 100% local offline mode
 
 try:
     import requests
@@ -24,7 +27,7 @@ except ImportError:
     requests = None
 
 if OFFLINE_MODE:
-    requests = None  # <-- Isse Supabase cloud sync disable ho jayega
+    requests = None  # Disable Supabase cloud sync in offline mode
 
 import chess
 import chess.engine
@@ -34,7 +37,24 @@ app = Flask(__name__)
 engine_lock = threading.Lock()
 
 # ============================================================================
-# SUPABASE CLOUD DATABASE CONFIGURATION (LIVE 2-WAY SYNC)
+# BASE PATHS (CROSS-PLATFORM: WINDOWS 32-BIT & LINUX 32-BIT)
+# ============================================================================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, 'static')
+BOARDS_DIR = os.path.join(STATIC_DIR, 'boards')
+JS_DIR = os.path.join(STATIC_DIR, 'js')
+ENGINES_DIR = os.path.join(BASE_DIR, 'engines')
+
+os.makedirs(BOARDS_DIR, exist_ok=True)
+os.makedirs(JS_DIR, exist_ok=True)
+os.makedirs(ENGINES_DIR, exist_ok=True)
+
+LOCAL_MATCHES_FILE = os.path.join(BASE_DIR, 'saved_matches_local.json')
+OPENINGS_CACHE_FILE = os.path.join(BASE_DIR, 'eco_openings_full.json')
+HW_CONFIG_FILE = os.path.join(BASE_DIR, 'engine_hw_config.json')
+
+# ============================================================================
+# SUPABASE CLOUD DATABASE CONFIGURATION (ACTIVE ONLY WHEN OFFLINE_MODE=False)
 # ============================================================================
 SUPABASE_URL = "https://fgywwlynrzwmjjiezqbj.supabase.co"
 SUPABASE_KEY = "sb_publishable_L1C1cD_0p6L9qg0k4qHCZQ_UkJy_cGe"
@@ -45,16 +65,9 @@ SUPABASE_HEADERS = {
     "Content-Type": "application/json"
 }
 
-LOCAL_MATCHES_FILE = os.path.abspath('saved_matches_local.json')
-
 # ============================================================================
 # BULLETPROOF OFFLINE BOARD THEMES EXTRACTOR
 # ============================================================================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-STATIC_DIR = os.path.join(BASE_DIR, 'static')
-BOARDS_DIR = os.path.join(STATIC_DIR, 'boards')
-os.makedirs(BOARDS_DIR, exist_ok=True)
-
 possible_zips = [
     os.path.join(STATIC_DIR, 'chessthemes.zip'),
     os.path.join(BASE_DIR, 'chessthemes.zip'),
@@ -82,7 +95,7 @@ if needs_extraction:
                     target_file = os.path.join(BOARDS_DIR, fname.lower())
                     with zf.open(member) as src, open(target_file, 'wb') as dst:
                         shutil.copyfileobj(src, dst)
-            print("[✔] Board Themes extracted and flattened successfully.", flush=True)
+            print("[OK] Board Themes extracted and flattened successfully.", flush=True)
         except Exception as e:
             print("[!] Theme extraction error:", e, flush=True)
 
@@ -111,9 +124,6 @@ if os.path.exists(BOARDS_DIR):
                         pass
                     break
 
-JS_DIR = os.path.join(os.path.abspath('static'), 'js')
-os.makedirs(JS_DIR, exist_ok=True)
-
 deps = {
     "jquery.min.js": "https://code.jquery.com/jquery-3.5.1.min.js",
     "chess.min.js": "https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"
@@ -125,34 +135,63 @@ if not OFFLINE_MODE:
         if not os.path.exists(fpath):
             try:
                 urllib.request.urlretrieve(url, fpath)
-                print(f"[✔] Downloaded dependency: {fname}", flush=True)
+                print(f"[OK] Downloaded dependency: {fname}", flush=True)
             except Exception as e:
                 print(f"[!] Could not download {fname}:", e, flush=True)
 
-
-ENGINES_DIR = os.path.abspath('engines')
-os.makedirs(ENGINES_DIR, exist_ok=True)
-OPENINGS_CACHE_FILE = os.path.abspath('eco_openings_full.json')
-HW_CONFIG_FILE = os.path.abspath('engine_hw_config.json')
-
-SOUND_DIR = os.path.abspath('sound')
-for search_base in [os.getcwd(), '/root', '/data/data/com.termux/files/home']:
-    if not os.path.exists(search_base):
-        continue
-    for root_dir, dirs, files in os.walk(search_base):
-        low_files = [f.lower() for f in files]
-        if any(k in low_files for k in ['move-self.mp3', 'capture.mp3', 'game-end.mp3']):
-            SOUND_DIR = root_dir
-            break
-    if os.path.exists(os.path.join(SOUND_DIR, 'move-self.mp3')):
+# ============================================================================
+# FAST SOUND DIRECTORY & CROSS-PLATFORM 32-BIT ENGINE DETECTION
+# ============================================================================
+SOUND_DIR = os.path.join(STATIC_DIR, 'sounds')
+for cand_sound_dir in [
+    os.path.join(STATIC_DIR, 'sounds'),
+    os.path.join(STATIC_DIR, 'sound'),
+    os.path.join(BASE_DIR, 'sounds'),
+    os.path.join(BASE_DIR, 'sound')
+]:
+    if os.path.exists(cand_sound_dir):
+        SOUND_DIR = cand_sound_dir
         break
 
-DEFAULT_ENGINE_PATH = shutil.which("stockfish") or "/usr/games/stockfish"
-if not os.path.exists(DEFAULT_ENGINE_PATH):
-    for path in ["/usr/bin/stockfish", "/usr/local/bin/stockfish", "stockfish"]:
-        if shutil.which(path) or os.path.exists(path):
-            DEFAULT_ENGINE_PATH = path
-            break
+IGNORED_ENGINE_EXTS = ('.txt', '.md', '.json', '.zip', '.7z', '.gz', '.tar', '.py', '.sh', '.bat')
+
+
+def find_default_engine():
+    # 1. Exact standard names inside project's engines/ folder
+    for name in ("stockfish.exe", "stockfish"):
+        cand = os.path.join(ENGINES_DIR, name)
+        if os.path.isfile(cand):
+            return cand
+
+    # 2. Any stockfish binary inside engines/ (e.g., stockfish-windows-x86-32.exe, stockfish_15_x32.exe)
+    if os.path.isdir(ENGINES_DIR):
+        for fname in sorted(os.listdir(ENGINES_DIR)):
+            low = fname.lower()
+            if low.endswith(IGNORED_ENGINE_EXTS):
+                continue
+            fpath = os.path.join(ENGINES_DIR, fname)
+            if os.path.isfile(fpath) and "stockfish" in low:
+                return fpath
+        # Fallback to any single executable binary inside engines/
+        for fname in sorted(os.listdir(ENGINES_DIR)):
+            low = fname.lower()
+            if low.endswith(IGNORED_ENGINE_EXTS):
+                continue
+            fpath = os.path.join(ENGINES_DIR, fname)
+            if os.path.isfile(fpath):
+                return fpath
+
+    # 3. System PATH & standard Linux/Termux paths
+    sys_sf = shutil.which("stockfish")
+    if sys_sf and os.path.exists(sys_sf):
+        return sys_sf
+    for path in ["/usr/games/stockfish", "/usr/bin/stockfish", "/usr/local/bin/stockfish"]:
+        if os.path.exists(path):
+            return path
+    return ""
+
+
+DEFAULT_ENGINE_PATH = find_default_engine()
 
 PRESET_NAMES = {
     "sf19": "Stockfish 19 (Next-Gen NNUE)",
@@ -163,14 +202,18 @@ PRESET_NAMES = {
     "sf14": "Stockfish 14 (Sharp)"
 }
 
+# Safe 1GB RAM / 32-bit Pentium defaults
+MAX_SAFE_HASH = 256
+MAX_SAFE_THREADS = 4
+
 engine_state = {
     "path": DEFAULT_ENGINE_PATH,
     "protocol": "uci",
-    "real_name": "Stockfish 19 (Next-Gen NNUE)",
-    "preset": "sf19",
+    "real_name": "Stockfish 15 (Classical)",
+    "preset": "sf15",
     "hash": 32,
     "threads": 1,
-    "use_nnue": false,
+    "use_nnue": False,
     "last_nps": 0,
     "last_depth": 0,
     "last_seldepth": 0
@@ -178,20 +221,27 @@ engine_state = {
 
 if os.path.exists(HW_CONFIG_FILE):
     try:
-        with open(HW_CONFIG_FILE, 'r') as f:
+        with open(HW_CONFIG_FILE, 'r', encoding='utf-8') as f:
             saved_hw = json.load(f)
-            engine_state["hash"] = min(4096, max(16, int(saved_hw.get("hash", 512))))
-            engine_state["threads"] = min(32, max(1, int(saved_hw.get("threads", 8))))
-            engine_state["use_nnue"] = bool(saved_hw.get("use_nnue", True))
-            if saved_hw.get("path") and os.path.exists(saved_hw.get("path")):
-                engine_state["path"] = saved_hw.get("path")
-            engine_state["preset"] = saved_hw.get("preset", "sf19")
+            engine_state["hash"] = min(MAX_SAFE_HASH, max(16, int(saved_hw.get("hash", 32))))
+            engine_state["threads"] = min(MAX_SAFE_THREADS, max(1, int(saved_hw.get("threads", 1))))
+            engine_state["use_nnue"] = bool(saved_hw.get("use_nnue", False))
+            saved_path = saved_hw.get("path", "")
+            if saved_path:
+                if os.path.isfile(saved_path):
+                    engine_state["path"] = saved_path
+                else:
+                    rel_saved = os.path.join(BASE_DIR, saved_path)
+                    if os.path.isfile(rel_saved):
+                        engine_state["path"] = rel_saved
+            engine_state["preset"] = saved_hw.get("preset", "sf15")
     except Exception:
         pass
 
+
 def save_hw_config():
     try:
-        with open(HW_CONFIG_FILE, 'w') as f:
+        with open(HW_CONFIG_FILE, 'w', encoding='utf-8') as f:
             json.dump({
                 "path": engine_state["path"],
                 "preset": engine_state["preset"],
@@ -202,49 +252,77 @@ def save_hw_config():
     except Exception:
         pass
 
+
 def open_any_chess_engine(bin_path):
-    try: 
-        os.chmod(bin_path, 0o755)
-    except Exception: 
-        pass
+    if not bin_path or not os.path.exists(bin_path):
+        raise RuntimeError(f"Engine binary not found: {bin_path}")
+    if os.name != 'nt':
+        try:
+            os.chmod(bin_path, 0o755)
+        except Exception:
+            pass
     low_name = os.path.basename(bin_path).lower()
     prefer_xboard = any(k in low_name for k in ["phalanx", "fairymax", "xphalanx", "crafty", "gnuchess"])
     if not prefer_xboard:
-        try: 
+        try:
             return chess.engine.SimpleEngine.popen_uci(bin_path, timeout=8.0), "uci"
-        except Exception: 
+        except Exception:
             pass
-        try: 
+        try:
             return chess.engine.SimpleEngine.popen_xboard(bin_path, timeout=8.0), "xboard"
-        except Exception as e: 
+        except Exception as e:
             raise RuntimeError(f"Cannot load binary: {e}")
     else:
-        try: 
+        try:
             return chess.engine.SimpleEngine.popen_xboard(bin_path, timeout=8.0), "xboard"
-        except Exception: 
+        except Exception:
             pass
-        try: 
+        try:
             return chess.engine.SimpleEngine.popen_uci(bin_path, timeout=8.0), "uci"
-        except Exception as e: 
+        except Exception as e:
             raise RuntimeError(f"Cannot load binary: {e}")
 
-try:
-    engine, proto = open_any_chess_engine(engine_state["path"])
-except Exception:
-    engine_state["path"] = DEFAULT_ENGINE_PATH
-    engine, proto = open_any_chess_engine(DEFAULT_ENGINE_PATH)
 
-engine_state["protocol"] = proto
-engine_state["real_name"] = PRESET_NAMES.get(engine_state["preset"], engine.id.get("name", "Stockfish 19"))
+engine = None
+proto = "uci"
+
+try:
+    if engine_state["path"]:
+        engine, proto = open_any_chess_engine(engine_state["path"])
+    elif DEFAULT_ENGINE_PATH:
+        engine_state["path"] = DEFAULT_ENGINE_PATH
+        engine, proto = open_any_chess_engine(DEFAULT_ENGINE_PATH)
+except Exception as e:
+    try:
+        if DEFAULT_ENGINE_PATH and DEFAULT_ENGINE_PATH != engine_state["path"]:
+            engine_state["path"] = DEFAULT_ENGINE_PATH
+            engine, proto = open_any_chess_engine(DEFAULT_ENGINE_PATH)
+        else:
+            print(f"[!] Engine load warning: {e}", flush=True)
+    except Exception as e2:
+        print(f"[!] Engine load warning: {e2}", flush=True)
+
+if engine is not None:
+    engine_state["protocol"] = proto
+    engine_state["real_name"] = PRESET_NAMES.get(engine_state["preset"], engine.id.get("name", "Stockfish"))
+    print(f"[OK] Engine loaded: {engine_state['real_name']} ({engine_state['path']})", flush=True)
+else:
+    engine_state["real_name"] = "No Engine Found (Put 32-bit stockfish.exe in engines/)"
+    print("[!] WARNING: Koi Stockfish binary nahi mila!", flush=True)
+    print(f"[!] Apna 32-bit stockfish.exe is folder mein rakhein: {ENGINES_DIR}", flush=True)
+
 
 def apply_hardware_settings_to_engine():
     applied = {}
+    if engine is None:
+        save_hw_config()
+        return applied
     try:
         opts = engine.options
         for t_key in ["Threads", "Number of Threads", "cores"]:
             if t_key in opts:
                 t_opt = opts[t_key]
-                max_t = getattr(t_opt, 'max', 32) or 32
+                max_t = min(MAX_SAFE_THREADS, getattr(t_opt, 'max', MAX_SAFE_THREADS) or MAX_SAFE_THREADS)
                 t_val = max(1, min(max_t, int(engine_state["threads"])))
                 engine.configure({t_key: t_val})
                 applied["Threads"] = t_val
@@ -252,7 +330,7 @@ def apply_hardware_settings_to_engine():
                 break
         if "Hash" in opts:
             h_opt = opts["Hash"]
-            max_h = min(4096, getattr(h_opt, 'max', 4096) or 4096)
+            max_h = min(MAX_SAFE_HASH, getattr(h_opt, 'max', MAX_SAFE_HASH) or MAX_SAFE_HASH)
             h_val = max(16, min(max_h, int(engine_state["hash"])))
             engine.configure({"Hash": h_val})
             applied["Hash"] = h_val
@@ -265,32 +343,48 @@ def apply_hardware_settings_to_engine():
     save_hw_config()
     return applied
 
+
 with engine_lock:
     apply_hardware_settings_to_engine()
 
+
 def ensure_Engine_Loaded(req_path, req_preset):
-    global engine
+    global engine, DEFAULT_ENGINE_PATH
+    if not DEFAULT_ENGINE_PATH or not os.path.exists(DEFAULT_ENGINE_PATH):
+        DEFAULT_ENGINE_PATH = find_default_engine()
+
     target_path = req_path.strip() if req_path else ""
+    if target_path and not os.path.exists(target_path):
+        rel_target = os.path.join(BASE_DIR, target_path)
+        if os.path.exists(rel_target):
+            target_path = rel_target
     if not target_path or not os.path.exists(target_path):
         target_path = DEFAULT_ENGINE_PATH
-    if target_path != engine_state["path"]:
+
+    if target_path and (engine is None or target_path != engine_state["path"]):
         try:
-            new_eng, proto = open_any_chess_engine(target_path)
-            try: 
-                engine.quit()
-            except Exception: 
-                pass
+            new_eng, new_proto = open_any_chess_engine(target_path)
+            if engine is not None:
+                try:
+                    engine.quit()
+                except Exception:
+                    pass
             engine = new_eng
             engine_state["path"] = target_path
-            engine_state["protocol"] = proto
+            engine_state["protocol"] = new_proto
             apply_hardware_settings_to_engine()
         except Exception:
             pass
-    if req_preset:
-        engine_state["preset"] = req_preset
-        engine_state["real_name"] = PRESET_NAMES.get(req_preset, engine.id.get("name", os.path.basename(engine_state["path"])))
-    else:
-        engine_state["real_name"] = engine.id.get("name", os.path.basename(engine_state["path"]))
+
+    if engine is not None:
+        if req_preset:
+            engine_state["preset"] = req_preset
+            engine_state["real_name"] = PRESET_NAMES.get(
+                req_preset, engine.id.get("name", os.path.basename(engine_state["path"]))
+            )
+        else:
+            engine_state["real_name"] = engine.id.get("name", os.path.basename(engine_state["path"]))
+
 
 ELO_CONFIG = {
     "400":  {"skill": 0,  "uci_elo": 400,  "depth": 1,  "multipv": 5, "weights": [10, 20, 25, 25, 20], "random_blunder": 0.40},
@@ -306,6 +400,7 @@ ELO_CONFIG = {
     "2800": {"skill": 20, "uci_elo": 3100, "depth": 26, "multipv": 1, "weights": [100],                "random_blunder": 0.0}
 }
 
+
 def score_to_cp_and_winpct(sc):
     if sc.is_mate():
         m = sc.mate()
@@ -319,9 +414,11 @@ def score_to_cp_and_winpct(sc):
         text = f"{cp_val / 100.0:+.1f}"
     return cp_val, round(win_pct, 1), text
 
+
 @app.route('/')
 def index():
     return render_template('index.html')
+
 
 @app.route('/static/boards/<path:filename>')
 def serve_board_theme_file(filename):
@@ -336,14 +433,10 @@ def serve_board_theme_file(filename):
                 return send_from_directory(BOARDS_DIR, f)
     return send_from_directory(BOARDS_DIR, filename)
 
-# ============================================================================
-# DEVICE-SCOPED ARCHIVE (existing Supabase + JSON storage, no engine changes)
-# Supabase one-time migration (run as database owner, not with the public API key):
-# ALTER TABLE public.matches ADD COLUMN IF NOT EXISTS device_id text;
-# CREATE INDEX IF NOT EXISTS matches_device_id_idx ON public.matches(device_id);
-# Unowned legacy rows are retained, never automatically claimed by a new device.
-# ============================================================================
 
+# ============================================================================
+# DEVICE-SCOPED ARCHIVE (LOCAL JSON + OPTIONAL SUPABASE SYNC)
+# ============================================================================
 vault_storage_lock = threading.RLock()
 
 
@@ -368,9 +461,6 @@ def get_local_matches():
 
 
 def save_local_matches(matches_list):
-    # Atomic replacement prevents torn JSON; callers hold the same RLock for RMW.
-    # Keep the previous 60-row retention per device, not 60 rows across all phones.
-    # Legacy/unowned entries are kept intact, outside the per-device retention cap.
     with vault_storage_lock:
         counts, kept = {}, []
         for item in matches_list:
@@ -401,7 +491,6 @@ def owned_archive_rows(rows, device_id):
 
 
 def archive_schema_missing(response):
-    # No unsafe global-query fallback when a deployed Supabase schema is old.
     try:
         error = response.json()
         text = str(error).lower()
@@ -424,7 +513,6 @@ def device_archive_matches(device_id):
             pass
     local = owned_archive_rows(get_local_matches(), device_id)
     combined, seen_ids, seen_pgns = [], set(), set()
-    # A recent offline local update takes precedence over an older cloud mirror.
     for match in local + cloud:
         mid = str(match.get('id', ''))
         pgn = (match.get('pgn') or '').strip()
@@ -463,7 +551,6 @@ def save_match():
             return jsonify({'status': 'error', 'message': 'Local archive could not be read.'}), 500
         existing = next((m for m in owned_archive_rows(local, device_id)
                          if str(m.get('id')) == match_id), None) if match_id else None
-        # An ID found under another owner (including an unowned legacy row) is not claimable.
         if match_id and existing is None and any(isinstance(m, dict) and str(m.get('id')) == match_id for m in local):
             return jsonify({'status': 'error', 'message': 'Match not found for this device.'}), 404
         assigned_id = match_id or ('local_' + uuid.uuid4().hex)
@@ -487,8 +574,6 @@ def save_match():
                     elif existing is None:
                         return jsonify({'status': 'error', 'message': 'Match ownership could not be verified.'}), 503
                 else:
-                    # Never update the global "latest in-progress" game. Only an explicit
-                    # owned ID can update a session; fresh saves create a separate record.
                     res = requests.post(f'{SUPABASE_URL}/rest/v1/matches', headers=headers,
                                         json=match_payload, timeout=5)
                     if res.status_code in (200, 201):
@@ -502,7 +587,6 @@ def save_match():
         elif numeric_id and existing is None:
             return jsonify({'status': 'error', 'message': 'Match ownership could not be verified.'}), 503
         match_payload['id'] = assigned_id
-        # Replace only this owner's matching local session, retaining every other device.
         local = [m for m in local if not (isinstance(m, dict) and m.get('device_id') == device_id
                  and str(m.get('id')) in {match_id, assigned_id})]
         local.insert(0, match_payload)
@@ -534,7 +618,7 @@ def delete_device_cloud_matches(device_id, match_id=None):
     params = {'device_id': 'eq.' + device_id}
     if match_id is not None:
         if not match_id.isdigit():
-            return True  # local-only IDs have never been inserted as cloud primary keys
+            return True
         params['id'] = 'eq.' + match_id
     try:
         res = requests.delete(f'{SUPABASE_URL}/rest/v1/matches', headers=SUPABASE_HEADERS,
@@ -594,10 +678,11 @@ def export_all_pgn():
     all_pgns = [r.get('pgn', '').strip() for r in matches if r.get('pgn', '').strip()]
     return jsonify({'status': 'success', 'count': len(all_pgns), 'multi_pgn': '\n\n\n'.join(all_pgns)})
 
+
 @app.route('/sound/<path:filename>')
 def serve_sound(filename):
     direct = os.path.join(SOUND_DIR, filename)
-    if os.path.exists(direct): 
+    if os.path.exists(direct):
         return send_from_directory(SOUND_DIR, filename)
     if os.path.exists(SOUND_DIR):
         files = os.listdir(SOUND_DIR)
@@ -616,9 +701,10 @@ def serve_sound(filename):
         }
         for cand in aliases.get(base_req, [base_req]):
             for f in files:
-                if cand in f.lower(): 
+                if cand in f.lower():
                     return send_from_directory(SOUND_DIR, f)
     return ('', 204)
+
 
 @app.route('/eco_book', methods=['GET'])
 def get_eco_book():
@@ -627,9 +713,10 @@ def get_eco_book():
             with open(OPENINGS_CACHE_FILE, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             return jsonify({"count": len(data), "openings": data})
-        except Exception: 
+        except Exception:
             pass
     return jsonify({"count": 0, "openings": []})
+
 
 @app.route('/ai_move', methods=['POST'])
 def ai_move():
@@ -642,31 +729,34 @@ def ai_move():
 
     config = ELO_CONFIG.get(level, ELO_CONFIG["2500"])
     board = chess.Board(fen)
-    if board.is_game_over(): 
+    if board.is_game_over():
         return jsonify({'move': None})
 
     chosen_move, best_eval_move, prev_cp = None, None, None
 
     with engine_lock:
         try:
-            if req_engine_path or req_engine_preset:
+            if req_engine_path or req_engine_preset or engine is None:
                 ensure_Engine_Loaded(req_engine_path, req_engine_preset)
+
+            if engine is None:
+                return jsonify({'move': None, 'error': 'Engine not loaded. Put 32-bit stockfish.exe in engines/ folder.'})
 
             is_uci = (engine_state["protocol"] == "uci")
             opts = engine.options if is_uci else {}
 
             if is_uci:
                 cfg = {}
-                if "Skill Level" in opts: 
+                if "Skill Level" in opts:
                     cfg["Skill Level"] = config["skill"]
                 if "UCI_LimitStrength" in opts and "UCI_Elo" in opts:
                     cfg["UCI_LimitStrength"] = (int(level) < 2300)
                     if int(level) < 2300:
                         cfg["UCI_Elo"] = max(1320, min(2850, config["uci_elo"]))
                 if cfg:
-                    try: 
+                    try:
                         engine.configure(cfg)
-                    except Exception: 
+                    except Exception:
                         pass
 
             eff_depth = min(config["depth"], user_depth) if int(level) < 2300 else max(user_depth, config["depth"])
@@ -676,11 +766,11 @@ def ai_move():
             if not is_uci or int(level) >= 2000:
                 if is_uci:
                     info = engine.analyse(board, chess.engine.Limit(time=eff_time, depth=eff_depth))
-                    if isinstance(info, list): 
+                    if isinstance(info, list):
                         info = info[0]
-                    if "nps" in info: 
+                    if "nps" in info:
                         engine_state["last_nps"] = info["nps"]
-                    if "depth" in info: 
+                    if "depth" in info:
                         engine_state["last_depth"] = info["depth"]
                     if "pv" in info and len(info["pv"]) > 0:
                         chosen_move = info["pv"][0]
@@ -692,14 +782,18 @@ def ai_move():
                     chosen_move = res.move
                     best_eval_move = res.move
             else:
-                info = engine.analyse(board, chess.engine.Limit(time=eff_time, depth=eff_depth), multipv=mpv if ("MultiPV" in opts and mpv > 1) else 1)
-                if isinstance(info, dict): 
+                info = engine.analyse(
+                    board,
+                    chess.engine.Limit(time=eff_time, depth=eff_depth),
+                    multipv=mpv if ("MultiPV" in opts and mpv > 1) else 1
+                )
+                if isinstance(info, dict):
                     info = [info]
                 if info and len(info) > 0:
                     top_info = info[0]
-                    if "nps" in top_info: 
+                    if "nps" in top_info:
                         engine_state["last_nps"] = top_info["nps"]
-                    if "depth" in top_info: 
+                    if "depth" in top_info:
                         engine_state["last_depth"] = top_info["depth"]
                     if "pv" in top_info and len(top_info["pv"]) > 0:
                         best_eval_move = top_info["pv"][0]
@@ -720,38 +814,40 @@ def ai_move():
 
             if is_uci:
                 if "Skill Level" in opts:
-                    try: 
+                    try:
                         engine.configure({"Skill Level": 20})
-                    except Exception: 
+                    except Exception:
                         pass
                 if "UCI_LimitStrength" in opts:
-                    try: 
+                    try:
                         engine.configure({"UCI_LimitStrength": False})
-                    except Exception: 
+                    except Exception:
                         pass
         except Exception:
             try:
-                res = engine.play(board, chess.engine.Limit(time=0.3))
-                chosen_move = res.move
+                if engine is not None:
+                    res = engine.play(board, chess.engine.Limit(time=0.3))
+                    chosen_move = res.move
             except Exception:
-                if list(board.legal_moves): 
+                if list(board.legal_moves):
                     chosen_move = list(board.legal_moves)[0]
 
     if chosen_move:
         best_uci = best_eval_move.uci() if best_eval_move else chosen_move.uci()
         best_san = board.san(best_eval_move) if best_eval_move else board.san(chosen_move)
         resp = {
-            'move': chosen_move.uci(), 
-            'best_uci': best_uci, 
+            'move': chosen_move.uci(),
+            'best_uci': best_uci,
             'best_san': best_san,
-            'engine': engine_state["real_name"], 
-            'nps': engine_state["last_nps"], 
+            'engine': engine_state["real_name"],
+            'nps': engine_state["last_nps"],
             'depth': engine_state["last_depth"]
         }
-        if prev_cp is not None: 
+        if prev_cp is not None:
             resp['prev_cp'] = prev_cp
         return jsonify(resp)
     return jsonify({'move': None})
+
 
 @app.route('/eval', methods=['POST'])
 def evaluate_position():
@@ -764,22 +860,35 @@ def evaluate_position():
         board = chess.Board(fen)
         if board.is_checkmate():
             cp_val = -10000 if board.turn == chess.WHITE else 10000
-            return jsonify({'score': 0.0 if board.turn == chess.WHITE else 100.0, 'text': '-M0' if board.turn == chess.WHITE else 'M0', 'cp': cp_val, 'best_uci': '', 'best_san': '', 'depth': req_depth, 'nps': engine_state["last_nps"], 'engine': engine_state["real_name"]})
+            return jsonify({
+                'score': 0.0 if board.turn == chess.WHITE else 100.0,
+                'text': '-M0' if board.turn == chess.WHITE else 'M0',
+                'cp': cp_val, 'best_uci': '', 'best_san': '',
+                'depth': req_depth, 'nps': engine_state["last_nps"],
+                'engine': engine_state["real_name"]
+            })
         if board.is_game_over():
-            return jsonify({'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '', 'depth': req_depth, 'nps': engine_state["last_nps"], 'engine': engine_state["real_name"]})
+            return jsonify({
+                'score': 50.0, 'text': '0.0', 'cp': 0,
+                'best_uci': '', 'best_san': '',
+                'depth': req_depth, 'nps': engine_state["last_nps"],
+                'engine': engine_state["real_name"]
+            })
 
         with engine_lock:
-            if req_engine_path or req_engine_preset: 
+            if req_engine_path or req_engine_preset or engine is None:
                 ensure_Engine_Loaded(req_engine_path, req_engine_preset)
-            if engine_state["protocol"] != "uci": 
-                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf19")
+            if engine is None:
+                return jsonify({'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '', 'depth': 0, 'nps': 0})
+            if engine_state["protocol"] != "uci":
+                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
             info = engine.analyse(board, chess.engine.Limit(time=req_time, depth=req_depth))
 
-        if isinstance(info, list): 
+        if isinstance(info, list):
             info = info[0]
-        if "nps" in info: 
+        if "nps" in info:
             engine_state["last_nps"] = info["nps"]
-        if "depth" in info: 
+        if "depth" in info:
             engine_state["last_depth"] = info["depth"]
 
         best_uci, best_san = "", ""
@@ -790,17 +899,18 @@ def evaluate_position():
 
         cp_val, score_pct, text = score_to_cp_and_winpct(info["score"].white())
         return jsonify({
-            'score': score_pct, 
-            'text': text, 
+            'score': score_pct,
+            'text': text,
             'cp': cp_val,
-            'best_uci': best_uci, 
+            'best_uci': best_uci,
             'best_san': best_san,
-            'nps': engine_state["last_nps"], 
+            'nps': engine_state["last_nps"],
             'depth': engine_state["last_depth"],
             'engine': engine_state["real_name"]
         })
     except Exception:
         return jsonify({'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '', 'depth': 0, 'nps': 0})
+
 
 @app.route('/multipv', methods=['POST'])
 def multipv():
@@ -809,53 +919,63 @@ def multipv():
     req_time = float(request.form.get('time', 0.20))
     try:
         board = chess.Board(fen)
-        if board.is_game_over(): 
+        if board.is_game_over():
             return jsonify({"lines": []})
         with engine_lock:
-            if engine_state["protocol"] != "uci": 
-                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf19")
+            if engine is None:
+                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
+            if engine is None:
+                return jsonify({"lines": []})
+            if engine_state["protocol"] != "uci":
+                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
             supports_mpv = "MultiPV" in engine.options
-            info = engine.analyse(board, chess.engine.Limit(time=req_time, depth=req_depth), multipv=3 if supports_mpv else 1)
+            info = engine.analyse(
+                board,
+                chess.engine.Limit(time=req_time, depth=req_depth),
+                multipv=3 if supports_mpv else 1
+            )
         lines = []
-        if isinstance(info, dict): 
+        if isinstance(info, dict):
             info = [info]
         for item in info:
-            if "nps" in item: 
+            if "nps" in item:
                 engine_state["last_nps"] = item["nps"]
-            if "depth" in item: 
+            if "depth" in item:
                 engine_state["last_depth"] = item["depth"]
             if "pv" in item and len(item["pv"]) > 0:
                 move = item["pv"][0]
                 cp_val, win_pct, score_txt = score_to_cp_and_winpct(item["score"].white())
                 lines.append({"uci": move.uci(), "san": board.san(move), "score": score_txt, "cp": cp_val, "win_pct": win_pct})
         return jsonify({
-            "lines": lines, 
+            "lines": lines,
             "engine": engine_state["real_name"],
-            "nps": engine_state["last_nps"], 
+            "nps": engine_state["last_nps"],
             "depth": engine_state["last_depth"]
         })
     except Exception:
         return jsonify({"lines": []})
 
+
 @app.route('/update_engine', methods=['POST'])
 def update_engine():
-    if 'hash' in request.form: 
-        engine_state["hash"] = min(4096, max(16, int(request.form.get('hash', 512))))
-    if 'threads' in request.form: 
-        engine_state["threads"] = min(32, max(1, int(request.form.get('threads', 8))))
-    if 'use_nnue' in request.form: 
+    if 'hash' in request.form:
+        engine_state["hash"] = min(MAX_SAFE_HASH, max(16, int(request.form.get('hash', 32))))
+    if 'threads' in request.form:
+        engine_state["threads"] = min(MAX_SAFE_THREADS, max(1, int(request.form.get('threads', 1))))
+    if 'use_nnue' in request.form:
         engine_state["use_nnue"] = (str(request.form.get('use_nnue')).lower() in ['true', 'on', '1'])
     with engine_lock:
         applied = apply_hardware_settings_to_engine()
         return jsonify({
-            "status": "success", 
+            "status": "success",
             "engine_name": engine_state["real_name"],
-            "protocol": engine_state["protocol"].upper(), 
+            "protocol": engine_state["protocol"].upper(),
             "applied": applied,
-            "hash": engine_state["hash"], 
-            "threads": engine_state["threads"], 
+            "hash": engine_state["hash"],
+            "threads": engine_state["threads"],
             "use_nnue": engine_state["use_nnue"]
         })
+
 
 @app.route('/list_engines', methods=['GET'])
 def list_engines():
@@ -867,13 +987,16 @@ def list_engines():
         {"id": "sf15", "name": "Stockfish 15 (Classical)", "desc": "Solid Positional Engine", "path": DEFAULT_ENGINE_PATH, "proto": "UCI", "preset": "sf15"},
         {"id": "sf14", "name": "Stockfish 14 (Sharp)", "desc": "Fast Attacking Engine", "path": DEFAULT_ENGINE_PATH, "proto": "UCI", "preset": "sf14"}
     ]
-    scan_paths = [ENGINES_DIR, "/usr/games", "/usr/bin", "/usr/local/bin"]
+    scan_paths = [ENGINES_DIR]
+    if os.name != 'nt':
+        scan_paths.extend(["/usr/games", "/usr/bin", "/usr/local/bin"])
+
     seen = {DEFAULT_ENGINE_PATH}
     for sdir in scan_paths:
         if os.path.exists(sdir):
             for fname in sorted(os.listdir(sdir)):
                 low = fname.lower()
-                if low in ["xphalanx", "gamazons"]: 
+                if low in ["xphalanx", "gamazons"] or low.endswith(IGNORED_ENGINE_EXTS):
                     continue
                 if sdir == ENGINES_DIR or any(k in low for k in ["stockfish", "fairy", "toga", "phalanx", "fruit"]):
                     fpath = os.path.join(sdir, fname)
@@ -882,36 +1005,52 @@ def list_engines():
                         p_type = "XBoard" if any(x in low for x in ["phalanx", "fairymax"]) else "UCI"
                         found.append({"id": fname, "name": f"{fname.capitalize()}", "desc": f"{fpath} ({p_type})", "path": fpath, "proto": p_type, "preset": fname})
     return jsonify({
-        "engines": found, 
-        "current": engine_state["path"], 
+        "engines": found,
+        "current": engine_state["path"],
         "preset": engine_state["preset"],
-        "real_name": engine_state["real_name"], 
+        "real_name": engine_state["real_name"],
         "protocol": engine_state["protocol"].upper(),
-        "hash": engine_state["hash"], 
-        "threads": engine_state["threads"], 
+        "hash": engine_state["hash"],
+        "threads": engine_state["threads"],
         "use_nnue": engine_state["use_nnue"]
     })
+
 
 @app.route('/switch_engine', methods=['POST'])
 def switch_engine():
     new_path = request.form.get('path', '').strip() or DEFAULT_ENGINE_PATH
     preset = request.form.get('preset', '').strip()
-    if not os.path.exists(new_path):
-        resolved = shutil.which(new_path)
-        if resolved: 
-            new_path = resolved
-        else: 
-            return jsonify({"status": "error", "message": f"Path not found: {new_path}"})
+    if new_path and not os.path.exists(new_path):
+        rel_path = os.path.join(BASE_DIR, new_path)
+        if os.path.exists(rel_path):
+            new_path = rel_path
+        else:
+            resolved = shutil.which(new_path)
+            if resolved:
+                new_path = resolved
+            else:
+                return jsonify({"status": "error", "message": f"Path not found: {new_path}"})
     with engine_lock:
         try:
             ensure_Engine_Loaded(new_path, preset)
             save_hw_config()
-            return jsonify({"status": "success", "current": engine_state["path"], "real_name": engine_state["real_name"], "protocol": engine_state["protocol"].upper()})
+            return jsonify({
+                "status": "success",
+                "current": engine_state["path"],
+                "real_name": engine_state["real_name"],
+                "protocol": engine_state["protocol"].upper()
+            })
         except Exception as e:
             return jsonify({"status": "error", "message": str(e)})
 
+
 @app.route('/install_extra_engines', methods=['POST'])
 def install_extra_engines():
+    if os.name == 'nt':
+        return jsonify({
+            "status": "error",
+            "message": "Windows par extra 32-bit engines download karke engines/ folder mein rakhein."
+        })
     try:
         subprocess.run(["apt-get", "update"], timeout=30)
         subprocess.run(["apt-get", "install", "-y", "fairy-stockfish", "toga2", "phalanx", "fruit"], timeout=90)
@@ -919,8 +1058,9 @@ def install_extra_engines():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
+
 # ============================================================================
-# DIRECT DEVICE INTERNAL STORAGE PGN SAVER
+# DIRECT DEVICE / PC PGN SAVER
 # ============================================================================
 @app.route('/save_to_device_storage', methods=['POST'])
 def save_to_device_storage():
@@ -933,24 +1073,24 @@ def save_to_device_storage():
     if not file_name:
         file_name = f"Match_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pgn"
 
-    possible_dirs = [
-        "/storage/emulated/0/ChessAIPro",
-        "/sdcard/ChessAIPro",
-        os.path.expanduser("~/storage/shared/ChessAIPro")
-    ]
-
     target_dir = None
-    for d in possible_dirs:
-        try:
-            os.makedirs(d, exist_ok=True)
-            if os.path.exists(d) and os.access(d, os.W_OK):
-                target_dir = d
-                break
-        except Exception:
-            continue
+    if os.name != 'nt':
+        possible_dirs = [
+            "/storage/emulated/0/ChessAIPro",
+            "/sdcard/ChessAIPro",
+            os.path.expanduser("~/storage/shared/ChessAIPro")
+        ]
+        for d in possible_dirs:
+            try:
+                os.makedirs(d, exist_ok=True)
+                if os.path.exists(d) and os.access(d, os.W_OK):
+                    target_dir = d
+                    break
+            except Exception:
+                continue
 
     if not target_dir:
-        target_dir = os.path.abspath('saved_pgn_matches')
+        target_dir = os.path.join(BASE_DIR, 'saved_pgn_matches')
         os.makedirs(target_dir, exist_ok=True)
 
     file_path = os.path.join(target_dir, file_name)
@@ -974,7 +1114,7 @@ if __name__ == '__main__':
         logging.getLogger('waitress.queue').setLevel(logging.ERROR)
         logging.getLogger('waitress').setLevel(logging.ERROR)
         from waitress import serve
-        print("[✔] Production WSGI Server (Waitress) active!", flush=True)
+        print("[OK] Production WSGI Server (Waitress) active!", flush=True)
         print("* Running on http://127.0.0.1:5000", flush=True)
         serve(app, host='0.0.0.0', port=5000, threads=2, channel_timeout=120)
     except ImportError:
