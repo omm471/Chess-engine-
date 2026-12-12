@@ -1,15 +1,18 @@
 """
-Johnny Chess — Full Multi-Algorithm Move Classifier (v3)
-Combines the real open-source algorithms from:
-  1. Chess.com / Dash1971 open-brilly-finder : Mute Exchange (SEE >= 2), Active Piece Offer,
-     Counter-Attack Ignored-Threat Sacrifices (e.g. Rf8!! ignoring attacked Knight),
-     Forced-Mate Sacrifice Override (e.g. Qf3+!! / Qg8+!!), Check-Block Exchange Guard,
-     Pawn-Promotion Guard & Rating Generosity
-  2. wdeloo/Brilliant-Chess & WintrCat       : Full 11-class classification + Crisp SVG Icons
-  3. Chessis ("chess.ez")                    : Genius move detection (Shallow-vs-Deep horizon swing)
-  4. Lichess (lila)                          : Exact Expected Points (Win%) & Volatility-Weighted Accuracy
+Johnny Chess — Full Multi-Algorithm Move Classifier & Coach Reasoning Engine (v4)
+Combines:
+  1. Chess.com + Dash1971 open-brilly-finder : Pin/X-Ray-Aware SEE, Active Sacrifices,
+     Counter-Attack Ignored-Threat Sacrifices (18... Rf8!!), Tactical Fork/Mate Refutation
+     Sacrifices (22... Bg3!!, 32... Qf3+!!), Check-Block Guard (27... Rf6), Pawn-Promo Guard
+  2. Full Tactical Motif & Coach Reasoning   : Forks, Royal Forks, Absolute & Relative Pins,
+     Skewers, Discovered Attacks/Checks, Double Checks, Tempo Gains, Free Piece/Pawn Captures,
+     Castling/King Safety, Avoids Checkmate, Sacrifice Refutation Simulator ("If White takes
+     with fxg3, Qxg3+ forks the king and rook" / "If White takes with gxf3, Rxh2# is checkmate")
+  3. Chessis ("chess.ez") + WintrCat         : Horizon Depth-Jump (Genius), Sharp/Great (!),
+     Miss (x), Forced (->), Full 11-Class Review
+  4. Lichess (lila)                          : Expected Points (Win%) + Volatility-Weighted Accuracy
 
-Python 3.7+ compatible | 1GB RAM / 32-bit PC safe (<1ms per move)
+Python 3.7+ compatible | 1GB RAM / 32-bit PC safe (<2ms per move)
 """
 
 import math
@@ -22,6 +25,15 @@ PIECE_VALUES = {
     chess.ROOK: 5,
     chess.QUEEN: 9,
     chess.KING: 100,
+}
+
+PIECE_NAMES = {
+    chess.PAWN: "pawn",
+    chess.KNIGHT: "knight",
+    chess.BISHOP: "bishop",
+    chess.ROOK: "rook",
+    chess.QUEEN: "queen",
+    chess.KING: "king",
 }
 
 BADGE_META = {
@@ -46,12 +58,12 @@ BADGE_META = {
         "svg": '<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff"><polygon points="12,2.5 14.9,8.7 21.7,9.5 16.6,14.2 18,20.9 12,17.5 6,20.9 7.4,14.2 2.3,9.5 9.1,8.7"/></svg>'
     },
     "excellent": {
-        "key": "excellent", "label": "Excellent", "symbol": "✓", "color": "#81b64c", "text": "#ffffff",
-        "svg": '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6.5"/></svg>'
+        "key": "excellent", "label": "Excellent", "symbol": "👍", "color": "#81b64c", "text": "#ffffff",
+        "svg": '<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff"><path d="M2 20h4V10H2v10zm20-9c0-1.1-.9-2-2-2h-6.3l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.17 2 7.59 7.59C7.22 7.95 7 8.45 7 9v9c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l2.02-4.72c.09-.23.14-.47.14-.73v-2.33z"/></svg>'
     },
     "good": {
-        "key": "good", "label": "Good", "symbol": "○", "color": "#96af8b", "text": "#ffffff",
-        "svg": '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 13 9.5 17.5 19 7.5"/></svg>'
+        "key": "good", "label": "Good", "symbol": "✓", "color": "#96af8b", "text": "#ffffff",
+        "svg": '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6.5"/></svg>'
     },
     "forced": {
         "key": "forced", "label": "Forced", "symbol": "➡", "color": "#7b8a74", "text": "#ffffff",
@@ -89,16 +101,21 @@ CORE_BOOK_FALLBACK = [
     ["B12", "Caro-Kann: Advance Variation", "e4 c6 d4 d5 e5 Bf5"],
     ["B20", "Sicilian Defense", "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3"],
     ["B21", "Sicilian: Smith-Morra Gambit", "e4 c5 d4 cxd4 c3 dxc3 Nxc3"],
+    ["B23", "Sicilian: Closed", "e4 c5 Nc3 Nc6"],
     ["B30", "Sicilian: Old Sicilian", "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4"],
     ["B33", "Sicilian Defense: Lasker-Pelikan Variation", "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6 Bg5 a6 Na3"],
+    ["B50", "Sicilian: Bowdler Attack", "e4 c5 Bc4 e6 Nc3 Nc6"],
     ["C00", "French Defense", "e4 e6 d4 d5"],
     ["C02", "French Defense: Advance Variation", "e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3"],
     ["C20", "King's Pawn: Open Game", "e4 e5"],
+    ["C21", "Center Game", "e4 e5 d4 exd4"],
     ["C41", "Philidor Defense", "e4 e5 Nf3 d6 d4"],
     ["C42", "Petrov's Defense", "e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4"],
+    ["C44", "Scotch Game", "e4 e5 Nf3 Nc6 d4 exd4 Nxd4"],
     ["C50", "Italian Game", "e4 e5 Nf3 Nc6 Bc4 Bc5"],
     ["C55", "Two Knights Defense", "e4 e5 Nf3 Nc6 Bc4 Nf6"],
     ["C60", "Ruy Lopez", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1"],
+    ["D00", "Queen's Pawn: Mason Variation", "d4 d5 Bf4"],
     ["D02", "London System", "d4 d5 Bf4 Nf6 e3 c5 c3"],
     ["D06", "Queen's Gambit", "d4 d5 c4 e6 Nc3 Nf6"],
     ["D20", "Queen's Gambit Accepted", "d4 d5 c4 dxc4"],
@@ -107,6 +124,9 @@ CORE_BOOK_FALLBACK = [
 ]
 
 
+# ============================================================================
+# EXPECTED POINTS (WIN%) & LICHESS VOLATILITY-WEIGHTED ACCURACY
+# ============================================================================
 def cp_to_win_prob(cp_white):
     if cp_white is None:
         return 50.0
@@ -212,7 +232,7 @@ def build_opening_fen_index(openings_list):
 
 
 # ============================================================================
-# STATIC EXCHANGE EVALUATION (SEE) + FULL SACRIFICE DETECTOR (v3)
+# PIN & X-RAY AWARE STATIC EXCHANGE EVALUATION (SEE)
 # ============================================================================
 def _least_valuable_legal_attacker(board, square, side):
     best_sq = None
@@ -232,6 +252,11 @@ def _least_valuable_legal_attacker(board, square, side):
 
 
 def static_exchange_eval(board_after_move, target_square):
+    """
+    Full legal-move SEE (naturally respects absolute pins AND reveals x-ray battery
+    attackers/defenders as each capturing piece is pushed on `sim`).
+    Returns net material gain in pawn points for `board_after_move.turn`.
+    """
     target_piece = board_after_move.piece_at(target_square)
     if target_piece is None or target_piece.color == board_after_move.turn:
         return 0
@@ -271,36 +296,278 @@ def _count_material(board, color):
     return total
 
 
-def _move_creates_counter_threat(board_after, move, mover_color):
-    """True if `move` gives check or directly attacks an enemy Queen/Rook/high-value piece."""
+# ============================================================================
+# TACTICAL MOTIF & CONCEPT DETECTOR (FORK, PIN, SKEWER, DISCOVERY, TEMPO, REFUTATION)
+# ============================================================================
+_ROOK_DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+_BISHOP_DIRS = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+
+
+def _ray_scan_from(board, sq, dr, df):
+    """Yield (square, piece) along a ray starting from `sq` in direction (dr, df)."""
+    r = chess.square_rank(sq) + dr
+    f = chess.square_file(sq) + df
+    while 0 <= r < 8 and 0 <= f < 8:
+        s = chess.square(f, r)
+        p = board.piece_at(s)
+        if p is not None:
+            yield s, p
+        r += dr
+        f += df
+
+
+def _detect_fork_at_square(board_after, attacker_sq, mover_color):
+    """
+    Detect if the piece at `attacker_sq` (belonging to `mover_color`) forks 2+ valuable
+    enemy pieces (King, Queen, Rook, or undefended/higher-value minor pieces).
+    Returns dict or None: {"type": "royal_fork"|"fork", "targets": [("king","g1"), ("rook","f4")]}
+    """
+    piece = board_after.piece_at(attacker_sq)
+    if piece is None or piece.color != mover_color:
+        return None
+    opp = not mover_color
+    my_val = PIECE_VALUES.get(piece.piece_type, 1)
+
+    targets = []
+    for sq in board_after.attacks(attacker_sq):
+        tp = board_after.piece_at(sq)
+        if tp is None or tp.color != opp:
+            continue
+        t_val = PIECE_VALUES.get(tp.piece_type, 0)
+        if tp.piece_type == chess.PAWN:
+            continue
+        # Valuable fork target if: King, higher value than attacker, or undefended N/B/R/Q
+        is_defended = board_after.is_attacked_by(opp, sq)
+        if tp.piece_type == chess.KING or t_val > my_val or (not is_defended and t_val >= 3):
+            targets.append((t_val, PIECE_NAMES[tp.piece_type], chess.square_name(sq)))
+
+    if len(targets) >= 2:
+        targets.sort(key=lambda x: x[0], reverse=True)
+        top2 = [(t[1], t[2]) for t in targets[:2]]
+        has_k = any(t[0] == 100 for t in targets)
+        has_q = any(t[0] == 9 for t in targets)
+        ftype = "royal_fork" if (has_k and has_q) else "fork"
+        return {"type": ftype, "targets": top2}
+    return None
+
+
+def _detect_pins_and_skewers(board_after, slider_sq, mover_color):
+    """Detect Absolute Pin (to King), Relative Pin (to Q/R), and Skewer created by slider at `slider_sq`."""
+    piece = board_after.piece_at(slider_sq)
+    if piece is None or piece.color != mover_color:
+        return []
+    if piece.piece_type == chess.ROOK:
+        dirs = _ROOK_DIRS
+    elif piece.piece_type == chess.BISHOP:
+        dirs = _BISHOP_DIRS
+    elif piece.piece_type == chess.QUEEN:
+        dirs = _ROOK_DIRS + _BISHOP_DIRS
+    else:
+        return []
+
+    opp = not mover_color
+    found = []
+    for dr, df in dirs:
+        hit = []
+        for s, p in _ray_scan_from(board_after, slider_sq, dr, df):
+            hit.append((s, p))
+            if len(hit) == 2:
+                break
+        if len(hit) < 2:
+            continue
+        (s1, p1), (s2, p2) = hit[0], hit[1]
+        if p1.color != opp or p2.color != opp:
+            continue
+        v1 = PIECE_VALUES.get(p1.piece_type, 0)
+        v2 = PIECE_VALUES.get(p2.piece_type, 0)
+        if p2.piece_type == chess.KING and p1.piece_type != chess.PAWN:
+            found.append({
+                "type": "absolute_pin",
+                "text": "Pins the %s on %s to the king" % (PIECE_NAMES[p1.piece_type], chess.square_name(s1))
+            })
+        elif v2 >= 5 and v2 > v1 and p1.piece_type != chess.PAWN:
+            found.append({
+                "type": "relative_pin",
+                "text": "Pins the %s on %s to the %s on %s" % (
+                    PIECE_NAMES[p1.piece_type], chess.square_name(s1),
+                    PIECE_NAMES[p2.piece_type], chess.square_name(s2)
+                )
+            })
+        elif v1 >= 5 and v2 >= 3 and v1 > v2:
+            found.append({
+                "type": "skewer",
+                "text": "Skewers the %s on %s and %s on %s" % (
+                    PIECE_NAMES[p1.piece_type], chess.square_name(s1),
+                    PIECE_NAMES[p2.piece_type], chess.square_name(s2)
+                )
+            })
+    return found
+
+
+def _detect_discovered_attack(board_before, board_after, move, mover_color):
+    """Detect if vacating `move.from_square` uncovered a friendly slider attack on enemy King/Queen/Rook."""
+    opp = not mover_color
+    opp_king_sq = board_after.king(opp)
     if board_after.is_check():
-        return True
-    opp_color = not mover_color
-    atk_squares = board_after.attacks(move.to_square)
-    for sq in atk_squares:
-        p = board_after.piece_at(sq)
-        if p and p.color == opp_color and p.piece_type in (chess.QUEEN, chess.ROOK):
-            return True
-    return False
+        checkers = board_after.checkers()
+        if len(checkers) >= 2:
+            return {"type": "double_check", "text": "Delivers a devastating double check"}
+        if checkers and (move.to_square not in checkers):
+            return {"type": "discovered_check", "text": "Unleashes a discovered check"}
+
+    # Check non-check discovered attacks on enemy Queen or Rook
+    for pt in (chess.QUEEN, chess.ROOK, chess.BISHOP):
+        for s_sq in board_after.pieces(pt, mover_color):
+            if s_sq == move.to_square:
+                continue
+            new_atks = board_after.attacks(s_sq) - board_before.attacks(s_sq)
+            for t_sq in new_atks:
+                tp = board_after.piece_at(t_sq)
+                if tp and tp.color == opp and tp.piece_type in (chess.QUEEN, chess.ROOK):
+                    if t_sq != opp_king_sq:
+                        return {
+                            "type": "discovered_attack",
+                            "text": "Discovered attack on the %s on %s" % (PIECE_NAMES[tp.piece_type], chess.square_name(t_sq))
+                        }
+    return None
+
+
+def _detect_tempo_attack(board_after, move, mover_color):
+    """Detect if `move` directly attacks an enemy Queen or Rook (or higher-value piece) for tempo."""
+    opp = not mover_color
+    moved = board_after.piece_at(move.to_square)
+    if moved is None:
+        return None
+    my_val = PIECE_VALUES.get(moved.piece_type, 1)
+    best_t = None
+    for t_sq in board_after.attacks(move.to_square):
+        tp = board_after.piece_at(t_sq)
+        if tp is None or tp.color != opp:
+            continue
+        t_val = PIECE_VALUES.get(tp.piece_type, 0)
+        if tp.piece_type in (chess.QUEEN, chess.ROOK) and (t_val > my_val or not board_after.is_attacked_by(opp, t_sq)):
+            if best_t is None or t_val > best_t[0]:
+                best_t = (t_val, PIECE_NAMES[tp.piece_type], chess.square_name(t_sq))
+    if best_t:
+        return {
+            "type": "tempo",
+            "target_val": best_t[0],
+            "target_name": best_t[1],
+            "target_sq": best_t[2],
+            "text": "Attacks the %s on %s, gaining a tempo" % (best_t[1], best_t[2])
+        }
+    return None
+
+
+def simulate_sacrifice_refutation(board_after, sac_square, mover_color):
+    """
+    Simulate the opponent accepting our sacrifice on `sac_square` (e.g., 23. fxg3 after 22... Bg3!!,
+    or 33. gxf3 after 32... Qf3+!!, or 19. cxd4 after 18... Rf8!!).
+    Check our strongest immediate tactical refutation:
+      1. Checkmate in 1 (`If White takes with gxf3, Rxh2# is checkmate`)
+      2. Fork of King + Rook/Queen (`If White takes with fxg3, Qxg3+ forks the king and rook`)
+      3. Winning Enemy Queen or Rook cleanly (`If White takes with cxd4, Rxf7 wins the queen`)
+    Returns dict or None: {"kind": "mate"|"fork"|"win_queen"|"win_rook", "text": "..."}
+    """
+    opp = not mover_color
+    opp_name = "White" if opp == chess.WHITE else "Black"
+
+    # Find cheapest legal capture by opponent on `sac_square`
+    cap_mv = None
+    best_v = 999
+    for mv in board_after.legal_moves:
+        if mv.to_square != sac_square:
+            continue
+        p = board_after.piece_at(mv.from_square)
+        if p and p.color == opp:
+            v = PIECE_VALUES.get(p.piece_type, 99)
+            if v < best_v:
+                best_v = v
+                cap_mv = mv
+
+    if cap_mv is None:
+        return None
+
+    cap_san = board_after.san(cap_mv)
+    b_taken = board_after.copy(stack=False)
+    b_taken.push(cap_mv)
+
+    # Scan our immediate tactical replies
+    best_ref = None
+    for reply in b_taken.legal_moves:
+        reply_san = b_taken.san(reply)
+        cap_target = b_taken.piece_at(reply.to_square)
+        cap_val = PIECE_VALUES.get(cap_target.piece_type, 0) if cap_target else 0
+
+        b_rep = b_taken.copy(stack=False)
+        b_rep.push(reply)
+
+        # 1. Immediate Checkmate! (e.g. gxf3 Rxh2#)
+        if b_rep.is_checkmate():
+            return {
+                "kind": "mate",
+                "text": "If %s takes with %s, %s is checkmate" % (opp_name, cap_san, reply_san)
+            }
+
+        # 2. Winning Check + Fork of King & Queen/Rook! (e.g. fxg3 Qxg3+ forks king and rook!)
+        if b_rep.is_check():
+            fk = _detect_fork_at_square(b_rep, reply.to_square, mover_color)
+            if fk is not None:
+                t1, t2 = fk["targets"][0], fk["targets"][1]
+                # Ensure our forking piece isn't simply lost for free on the fork square!
+                see_reply = static_exchange_eval(b_rep, reply.to_square)
+                moved_p = b_rep.piece_at(reply.to_square)
+                moved_v = PIECE_VALUES.get(moved_p.piece_type, 0) if moved_p else 0
+                if see_reply < moved_v:
+                    cand = {
+                        "kind": "fork",
+                        "priority": 90,
+                        "text": "If %s takes with %s, %s forks the %s and %s" % (
+                            opp_name, cap_san, reply_san, t1[0], t2[0]
+                        )
+                    }
+                    if best_ref is None or cand["priority"] > best_ref["priority"]:
+                        best_ref = cand
+
+        # 3. Wins Enemy Queen cleanly (e.g. 19. cxd4 Rxf7!)
+        if cap_val >= 9:
+            see_reply = static_exchange_eval(b_rep, reply.to_square)
+            if cap_val - see_reply >= 4:
+                cand = {
+                    "kind": "win_queen",
+                    "priority": 95,
+                    "text": "If %s takes with %s, %s wins the queen" % (opp_name, cap_san, reply_san)
+                }
+                if best_ref is None or cand["priority"] > best_ref["priority"]:
+                    best_ref = cand
+
+        # 4. Wins Enemy Rook cleanly
+        if cap_val >= 5:
+            see_reply = static_exchange_eval(b_rep, reply.to_square)
+            if cap_val - see_reply >= 3:
+                cand = {
+                    "kind": "win_rook",
+                    "priority": 70,
+                    "text": "If %s takes with %s, %s wins the rook" % (opp_name, cap_san, reply_san)
+                }
+                if best_ref is None or cand["priority"] > best_ref["priority"]:
+                    best_ref = cand
+
+    return best_ref
 
 
 def detect_piece_sacrifice(board_before, move):
     """
-    Full Mute Exchange + Counter-Attack Sacrifice detector (v3):
-      1. ACTIVE SACRIFICE: Moving N/B/R/Q onto a square where opponent wins >= 2 material (SEE - captured >= 2).
-         (Note: Pawn promotions into recaptured squares are excluded because orig_piece is PAWN.)
-         (Note: Mate-in-1 moves naturally have SEE=0 because opponent has 0 legal moves!)
-      2. COUNTER-ATTACK / IGNORED-THREAT SACRIFICE: Leaving another N/B/R/Q en prise (SEE - captured >= 2)
-         — INCLUDING when it was JUST attacked on the previous move (e.g. 18. c3 Rf8!! ignoring cxd4
-         to counter-attack White's Queen on f7!).
+    Full Mute Exchange + Counter-Attack Sacrifice + Refutation detector (v4).
     """
     mover_color = board_before.turn
     orig_piece = board_before.piece_at(move.from_square)
     if orig_piece is None:
         return {
             "is_sacrifice": False, "sac_type": "none", "is_active": False,
-            "net_offer": 0, "sac_piece": "", "creates_threat": False,
-            "was_in_check": False, "gives_check": False,
+            "net_offer": 0, "sac_piece": "", "sac_square": None,
+            "creates_threat": False, "was_in_check": False, "gives_check": False,
+            "refutation": None,
         }
 
     captured_piece = board_before.piece_at(move.to_square)
@@ -312,22 +579,26 @@ def detect_piece_sacrifice(board_before, move):
     board_after = board_before.copy(stack=False)
     board_after.push(move)
     gives_check = board_after.is_check()
-    creates_threat = _move_creates_counter_threat(board_after, move, mover_color)
+    tempo = _detect_tempo_attack(board_after, move, mover_color)
+    creates_threat = gives_check or (tempo is not None)
 
     # 1. ACTIVE SACRIFICE (Moved N/B/R/Q itself offered into danger)
     if orig_piece.piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
         see_on_dest = static_exchange_eval(board_after, move.to_square)
         net_sac = see_on_dest - captured_val
         if net_sac >= 2:
+            ref = simulate_sacrifice_refutation(board_after, move.to_square, mover_color)
             return {
                 "is_sacrifice": True,
                 "sac_type": "active",
                 "is_active": True,
                 "net_offer": net_sac,
                 "sac_piece": orig_piece.symbol().upper(),
+                "sac_square": move.to_square,
                 "creates_threat": creates_threat,
                 "was_in_check": was_in_check,
                 "gives_check": gives_check,
+                "refutation": ref,
             }
 
     # 2. PASSIVE / COUNTER-ATTACK SACRIFICE (Leaving another N/B/R/Q en prise)
@@ -354,17 +625,19 @@ def detect_piece_sacrifice(board_before, move):
                 except Exception:
                     see_before = 0
 
-            # Newly exposed piece (see_before < 2) OR Counter-attack ignoring a threat!
             sac_type = "newly_exposed" if see_before < 2 else "counter_attack"
+            ref = simulate_sacrifice_refutation(board_after, sq, mover_color)
             cand = {
                 "is_sacrifice": True,
                 "sac_type": sac_type,
                 "is_active": False,
                 "net_offer": net_offer,
                 "sac_piece": chess.piece_symbol(pt).upper(),
+                "sac_square": sq,
                 "creates_threat": creates_threat,
                 "was_in_check": was_in_check,
                 "gives_check": gives_check,
+                "refutation": ref,
             }
             if best_leave is None or cand["net_offer"] > best_leave["net_offer"]:
                 best_leave = cand
@@ -374,13 +647,139 @@ def detect_piece_sacrifice(board_before, move):
 
     return {
         "is_sacrifice": False, "sac_type": "none", "is_active": False,
-        "net_offer": 0, "sac_piece": "", "creates_threat": creates_threat,
-        "was_in_check": was_in_check, "gives_check": gives_check,
+        "net_offer": 0, "sac_piece": "", "sac_square": None,
+        "creates_threat": creates_threat, "was_in_check": was_in_check,
+        "gives_check": gives_check, "refutation": None,
     }
 
 
+def build_coach_reasoning(board_before, board_after, move, sac, key, best_san, wp_before, wp_after, wp_second, cp_after_pov, second_cp_pov):
+    """
+    Build rich, Chessis/Chess.com-style Coach explanation sentences using real chess concepts:
+      - Castles for king safety
+      - Wins a free pawn/piece on <sq>
+      - Blocks the check with the <piece>
+      - Avoids checkmate
+      - Attacks the <queen/rook> on <sq>, gaining a tempo
+      - Forks / Pins / Skewers / Discovered check / Double check
+      - Sacrifice refutation ("If White takes with fxg3, Qxg3+ forks the king and rook")
+      - Forced mate in N
+      - Better was <best_san> (on inaccuracies/mistakes/blunders)
+    """
+    mover_color = board_before.turn
+    orig_piece = board_before.piece_at(move.from_square)
+    cap_piece = board_before.piece_at(move.to_square)
+    dest_name = chess.square_name(move.to_square)
+
+    motifs = []
+    parts = []
+
+    # Forced mate count
+    if board_after.is_checkmate():
+        motifs.append("checkmate")
+        parts.append("Checkmate!")
+    elif cp_after_pov >= 8400.0:
+        mate_in = max(1, int(round((10000.0 - cp_after_pov) / 100.0)))
+        motifs.append("forced_mate")
+        parts.append("Forced mate in %d" % mate_in)
+
+    # Bad moves: explain what was better
+    if key in ("inaccuracy", "mistake", "miss", "blunder"):
+        if key == "miss":
+            parts.append("Missed a winning tactical punishment")
+        elif key == "blunder":
+            parts.append("Major blunder losing critical advantage")
+        elif key == "mistake":
+            parts.append("Mistake costing clear advantage")
+        else:
+            parts.append("Small inaccuracy")
+        if best_san:
+            parts.append("Better was %s" % best_san)
+        return ". ".join(parts), motifs
+
+    # Only-good-move / Avoids checkmate prefix
+    if second_cp_pov is not None and second_cp_pov <= -8000.0 and cp_after_pov > -500.0:
+        motifs.append("avoids_checkmate")
+        parts.append("Avoids checkmate")
+    elif wp_second is not None and (wp_before - wp_second) >= 12.0 and key in ("brilliant", "great", "best"):
+        motifs.append("only_good_move")
+        parts.append("Only good move")
+
+    # Castling
+    if board_before.is_castling(move):
+        motifs.append("king_safety")
+        parts.append("Castles for king safety")
+
+    # Blocking a check
+    if board_before.is_check() and orig_piece and orig_piece.piece_type != chess.KING and not cap_piece:
+        motifs.append("check_block")
+        parts.append("Blocks the check with the %s" % PIECE_NAMES[orig_piece.piece_type])
+
+    # Winning a free piece / pawn
+    if cap_piece is not None or board_before.is_en_passant(move):
+        cap_name = "pawn" if board_before.is_en_passant(move) else PIECE_NAMES[cap_piece.piece_type]
+        cap_val = 1 if board_before.is_en_passant(move) else PIECE_VALUES.get(cap_piece.piece_type, 1)
+        see_loss = static_exchange_eval(board_after, move.to_square)
+        if see_loss == 0:
+            motifs.append("free_capture")
+            parts.append("Wins a free %s on %s" % (cap_name, dest_name))
+        elif cap_val - see_loss >= 2:
+            motifs.append("material_gain")
+            parts.append("Wins material on %s" % dest_name)
+
+    # Discovered check / Double check / Discovered attack
+    disc = _detect_discovered_attack(board_before, board_after, move, mover_color)
+    if disc:
+        motifs.append(disc["type"])
+        parts.append(disc["text"])
+
+    # Direct Fork
+    fk = _detect_fork_at_square(board_after, move.to_square, mover_color)
+    if fk:
+        motifs.append(fk["type"])
+        t1, t2 = fk["targets"][0], fk["targets"][1]
+        parts.append("Forks the %s on %s and %s on %s" % (t1[0], t1[1], t2[0], t2[1]))
+
+    # Pins & Skewers
+    pins = _detect_pins_and_skewers(board_after, move.to_square, mover_color)
+    if pins:
+        motifs.append(pins[0]["type"])
+        parts.append(pins[0]["text"])
+
+    # Tempo Attack on Queen / Rook
+    tempo = _detect_tempo_attack(board_after, move, mover_color)
+    if tempo and not fk:
+        motifs.append("tempo")
+        parts.append(tempo["text"])
+
+    # Sacrifice Refutation Explanation (e.g., "If White takes with fxg3, Qxg3+ forks the king and rook")
+    if sac and sac.get("is_sacrifice") and sac.get("refutation"):
+        motifs.append("sacrifice_refutation")
+        parts.append(sac["refutation"]["text"])
+
+    if not parts:
+        if key == "brilliant":
+            parts.append("Brilliant %s sacrifice keeping a winning attack" % (sac.get("sac_piece") or "piece"))
+        elif key == "great":
+            parts.append("Critical sharp move holding the advantage")
+        elif key == "best":
+            parts.append("Best engine move")
+        elif key == "excellent":
+            parts.append("Strong accurate move")
+        else:
+            parts.append("Solid developing move")
+
+    # Join cleanly without repetitive punctuation
+    cleaned = []
+    for p in parts:
+        p_s = p.strip().rstrip(".")
+        if p_s and p_s not in cleaned:
+            cleaned.append(p_s)
+    return ". ".join(cleaned), motifs
+
+
 # ============================================================================
-# MASTER MULTI-ALGORITHM CLASSIFIER (CHESS.COM + CHESSIS + LICHESS v3)
+# MASTER MULTI-ALGORITHM CLASSIFIER (v4)
 # ============================================================================
 def classify_move_chesscom(
     board_before,
@@ -405,25 +804,44 @@ def classify_move_chesscom(
     wp_after = pov_win_prob(cp_after_white, mover_is_white)
     cp_before_pov = pov_cp(cp_before_white, mover_is_white)
     cp_after_pov = pov_cp(cp_after_white, mover_is_white)
+    second_cp_pov = pov_cp(second_best_cp_white, mover_is_white) if second_best_cp_white is not None else None
     win_drop = max(0.0, wp_before - wp_after)
+    cpl_loss = max(0.0, cp_before_pov - cp_after_pov)
     move_acc = lichess_move_accuracy(wp_before, wp_after)
 
-    def _pack(key, reason, extra=None):
+    best_san = ""
+    if best_move_uci:
+        try:
+            best_san = board_before.san(chess.Move.from_uci(best_move_uci))
+        except Exception:
+            best_san = ""
+
+    def _pack(key, sac_obj=None, custom_reason=None, extra=None):
         res = dict(BADGE_META[key])
         res["win_drop"] = round(win_drop, 1)
         res["move_acc"] = move_acc
-        res["reason"] = reason
+        if custom_reason is not None:
+            res["reason"] = custom_reason
+            res["motifs"] = []
+        else:
+            r_txt, r_motifs = build_coach_reasoning(
+                board_before, board_after, move, sac_obj, key, best_san,
+                wp_before, wp_after, wp_second, cp_after_pov, second_cp_pov
+            )
+            res["reason"] = r_txt
+            res["motifs"] = r_motifs
         if extra:
             res.update(extra)
         return res
 
     # 1. BOOK CHECK FIRST (Transposition-safe FEN lookup — never overwritten!)
+    wp_second = pov_win_prob(second_best_cp_white, mover_is_white) if second_best_cp_white is not None else None
     if (in_book_so_far or ply_number <= 12) and ply_number <= 24 and opening_fen_index:
         after_key = _board_fen_key(board_after)
         if after_key in opening_fen_index:
             eco, op_name = opening_fen_index[after_key]
-            return _pack("book", f"Opening theory: {op_name}", {
-                "opening": f"{eco}: {op_name}",
+            return _pack("book", custom_reason="Opening theory: %s" % op_name, extra={
+                "opening": "%s: %s" % (eco, op_name),
                 "in_book": True,
                 "move_acc": 100.0,
                 "win_drop": 0.0,
@@ -431,10 +849,9 @@ def classify_move_chesscom(
 
     # 2. FORCED MOVE CHECK (Only 1 legal move)
     if board_before.legal_moves.count() == 1:
-        return _pack("forced", "Only legal move in the position", {"in_book": False, "move_acc": 100.0})
+        return _pack("forced", custom_reason="Only legal move in the position", extra={"in_book": False, "move_acc": 100.0})
 
     is_exact_best = bool(best_move_uci and move.uci() == best_move_uci)
-    wp_second = pov_win_prob(second_best_cp_white, mover_is_white) if second_best_cp_white is not None else None
     mpv_gap = (wp_before - wp_second) if wp_second is not None else 0.0
 
     elo_clamped = max(400, min(2200, int(player_elo or 1200)))
@@ -444,8 +861,9 @@ def classify_move_chesscom(
     opp_mat = _count_material(board_before, not board_before.turn)
     mat_ahead = my_mat - opp_mat
 
-    # Forced checkmate delivered via sacrifice (e.g. 32... Qf3+!! / Qg8+!! mate in <= 15)
     is_forced_mate_after = (cp_after_pov >= 8400.0) and (not board_after.is_checkmate())
+    sac = detect_piece_sacrifice(board_before, move)
+    has_concrete_refutation = bool(sac.get("refutation") and sac["refutation"].get("kind") in ("mate", "fork", "win_queen"))
 
     # 3. BRILLIANT / GENIUS MOVE (!!)
     if ply_number >= 4:
@@ -460,94 +878,75 @@ def classify_move_chesscom(
             if (wp_after - wp_shallow) >= 14.0 and (not shallow_best_uci or shallow_best_uci != move.uci()):
                 depth_jump_genius = True
 
-        sac = detect_piece_sacrifice(board_before, move)
+        # Strict guard against passive check-blocks like 27... Rf6 (blocking check with R against N/B)
+        is_passive_check_block = (
+            sac["was_in_check"]
+            and sac["net_offer"] <= 2
+            and not sac["gives_check"]
+            and not has_concrete_refutation
+        )
 
-        # CASE 3A: Forced-Mate Active Sacrifice (e.g. 32... Qf3+!! into gxf3 -> Mate in 6, or Smothered Mate Qg8+!!)
-        # Always Brilliant even when already winning, as long as it's an active sacrifice (N/B/R/Q) giving check
-        # or forcing mate and is the best/fastest mate!
-        if sac["is_active"] and is_forced_mate_after and (is_exact_best or win_drop <= 0.5):
-            # Reject passive defensive check-blocks; require attacking check or Queen/Rook/Minor sac >= 3 pts
-            if (sac["gives_check"] or sac["net_offer"] >= 3) and not sac["was_in_check"]:
-                return _pack(
-                    "brilliant",
-                    f"Forced-mate {sac['sac_piece']} sacrifice (-{sac['net_offer']} SEE)!",
-                    {"in_book": False, "is_genius": True, "sac_piece": sac["sac_piece"]}
-                )
+        # CASE 3A: Forced-Mate Active Sacrifice (e.g. 32... Qf3+!! -> gxf3 Rxh2#, or Qg8+!!)
+        if sac["is_active"] and is_forced_mate_after and (is_exact_best or win_drop <= 0.5) and not is_passive_check_block:
+            if (sac["gives_check"] or sac["net_offer"] >= 3 or has_concrete_refutation) and not sac["was_in_check"]:
+                return _pack("brilliant", sac_obj=sac, extra={"in_book": False, "is_genius": True, "sac_piece": sac["sac_piece"]})
 
-        # CASE 3B: Standard Chess.com / Open-Brilly-Finder Active Sacrifice
-        if is_top_quality and not_losing_after and not_already_crushing and sac["is_sacrifice"]:
-            # Guard: Defensive check-block offering only a 2-pt Rook-for-Knight exchange (like 27... Rf6)
-            # is NOT Brilliant unless it's the ONLY saving move (mpv_gap >= 18% and 2nd best is not winning)
-            is_weak_check_block = (
-                sac["was_in_check"]
-                and sac["net_offer"] <= 2
-                and not sac["gives_check"]
-                and (wp_second is None or wp_second >= 72.0 or mpv_gap < 18.0)
-            )
+        # CASE 3B: Concrete Tactical Refutation Sacrifice (e.g. 22... Bg3!! -> fxg3 Qxg3+ forks K+R!)
+        # Awarded even when already ahead (-9.64) because sacrificing a piece into a Fork/Mate/Queen-Win
+        # is a textbook tactical brilliance!
+        if sac["is_active"] and has_concrete_refutation and is_top_quality and not_losing_after and not is_passive_check_block:
+            if mat_ahead < 10:
+                return _pack("brilliant", sac_obj=sac, extra={"in_book": False, "is_genius": True, "sac_piece": sac["sac_piece"]})
+
+        # CASE 3C: Standard Chess.com / Open-Brilly-Finder Active & Counter-Attack Sacrifices
+        if is_top_quality and not_losing_after and sac["is_sacrifice"] and not is_passive_check_block:
             trivial_mopup = (mat_ahead >= 8 and (wp_second is None or wp_second >= 80.0))
-
-            if not is_weak_check_block and not trivial_mopup:
-                if sac["sac_type"] == "active":
-                    return _pack(
-                        "brilliant",
-                        f"Brilliant piece sacrifice ({sac['sac_piece']}, -{sac['net_offer']} SEE) keeping strong position!",
-                        {"in_book": False, "is_genius": depth_jump_genius, "sac_piece": sac["sac_piece"]}
-                    )
-                elif sac["sac_type"] == "newly_exposed":
-                    if mpv_gap >= 10.0 or (generosity >= 0.6 and sac["net_offer"] >= 3):
-                        return _pack(
-                            "brilliant",
-                            f"Brilliant tactical sacrifice (leaving {sac['sac_piece']} en prise)!",
-                            {"in_book": False, "is_genius": depth_jump_genius, "sac_piece": sac["sac_piece"]}
-                        )
+            if not trivial_mopup:
+                if sac["sac_type"] == "active" and not_already_crushing:
+                    return _pack("brilliant", sac_obj=sac, extra={"in_book": False, "is_genius": depth_jump_genius, "sac_piece": sac["sac_piece"]})
+                elif sac["sac_type"] == "newly_exposed" and not_already_crushing:
+                    if mpv_gap >= 10.0 or has_concrete_refutation or (generosity >= 0.6 and sac["net_offer"] >= 3):
+                        return _pack("brilliant", sac_obj=sac, extra={"in_book": False, "is_genius": depth_jump_genius, "sac_piece": sac["sac_piece"]})
                 elif sac["sac_type"] == "counter_attack":
-                    # Counter-attack ignoring a threat on our piece (e.g. 18... Rf8!! ignoring cxd4 to attack Qf7!)
-                    # Must be the ONLY good move (clear MultiPV gap) AND actively threaten Queen/Rook/Check!
-                    if (is_exact_best or win_drop <= 1.2) and sac["creates_threat"] and (mpv_gap >= 9.0 or depth_jump_genius):
-                        return _pack(
-                            "brilliant",
-                            f"Counter-attack sacrifice (ignoring {sac['sac_piece']} threat to launch winning attack)!",
-                            {"in_book": False, "is_genius": True, "sac_piece": sac["sac_piece"]}
-                        )
+                    # Counter-attack ignoring a threat (e.g. 18... Rf8!! ignoring cxd4 to attack Qf7!)
+                    # Works BOTH when MultiPV-2 gap is clear AND when concrete refutation proves cxd4 loses the Queen!
+                    if (is_exact_best or win_drop <= 1.2) and sac["creates_threat"]:
+                        if (mpv_gap >= 8.5 and not_already_crushing) or has_concrete_refutation or depth_jump_genius:
+                            return _pack("brilliant", sac_obj=sac, extra={"in_book": False, "is_genius": True, "sac_piece": sac["sac_piece"]})
 
-        # CASE 3C: Pure Chessis Horizon Depth-Jump (quiet move missed at shallow depth)
+        # CASE 3D: Pure Chessis Horizon Depth-Jump
         if is_top_quality and not_losing_after and not_already_crushing and depth_jump_genius and mpv_gap >= 14.0:
-            return _pack(
-                "brilliant",
-                "Deep tactical brilliance missed at shallow depth (Horizon Genius)!",
-                {"in_book": False, "is_genius": True}
-            )
+            return _pack("brilliant", sac_obj=sac, extra={"in_book": False, "is_genius": True})
 
-    # 4. GREAT MOVE (!) — Critical only-good-move in position
+    # 4. GREAT / SHARP MOVE (!) — Critical only-good-move in position
     if is_exact_best or win_drop <= 1.0:
-        great_gap_req = 16.0 - (5.0 * generosity)
-        if wp_second is not None and mpv_gap >= great_gap_req and wp_after >= 35.0 and wp_second < 86.0:
-            return _pack(
-                "great",
-                f"Only good move (+{round(mpv_gap, 1)}% win chance over 2nd best)",
-                {"in_book": False}
-            )
+        great_gap_req = 15.0 - (4.0 * generosity)
+        avoids_mate = (second_cp_pov is not None and second_cp_pov <= -8000.0 and cp_after_pov > -500.0)
+        if avoids_mate or (wp_second is not None and mpv_gap >= great_gap_req and wp_after >= 35.0 and wp_second < 86.0):
+            return _pack("great", sac_obj=sac, extra={"in_book": False})
 
     # 5. BEST / EXCELLENT / GOOD
-    if is_exact_best or win_drop <= 1.0:
-        return _pack("best", "Best engine move", {"in_book": False})
-    if win_drop <= 3.0:
-        return _pack("excellent", "Excellent move", {"in_book": False})
-    if win_drop <= 6.5:
-        return _pack("good", "Solid move", {"in_book": False})
+    # Secondary CPL guard: even when already down -4 to -6, throwing away >= 130cp vs best move is an Inaccuracy, not Best!
+    lost_meaningful_cp = (not is_exact_best) and (cpl_loss >= 120.0) and (abs(cp_before_pov) < 1200.0)
+    if (is_exact_best or win_drop <= 1.0) and not lost_meaningful_cp:
+        return _pack("best", sac_obj=sac, extra={"in_book": False})
+    if win_drop <= 3.0 and not lost_meaningful_cp:
+        return _pack("excellent", sac_obj=sac, extra={"in_book": False})
+    if win_drop <= 6.5 and not lost_meaningful_cp:
+        return _pack("good", sac_obj=sac, extra={"in_book": False})
 
-    # 6. MISS (✕) — Failed to capitalize on opponent's mistake / missed clear win
+    # 6. MISS (✕)
     if (prev_move_was_mistake and wp_before >= 72.0 and wp_after <= 60.0 and win_drop >= 14.0) or (
         cp_before_pov >= 8400.0 and cp_after_pov < 500.0 and win_drop >= 12.0
     ):
-        return _pack("miss", "Missed winning punishment / forced mate", {"in_book": False})
+        return _pack("miss", sac_obj=sac, extra={"in_book": False})
 
     # 7. INACCURACY (?!) / MISTAKE (?) / BLUNDER (??)
     if win_drop <= 11.5:
-        return _pack("inaccuracy", "Small inaccuracy", {"in_book": False})
+        return _pack("inaccuracy", sac_obj=sac, extra={"in_book": False})
     if win_drop <= 20.0:
-        return _pack("mistake", "Mistake costing clear advantage", {"in_book": False})
-    return _pack("blunder", "Blunder losing major advantage", {"in_book": False})
+        return _pack("mistake", sac_obj=sac, extra={"in_book": False})
+    return _pack("blunder", sac_obj=sac, extra={"in_book": False})
 
 
 def classify_full_game(moves_records, opening_fen_index=None, player_elo=1200):
