@@ -1,13 +1,12 @@
 /* ============================================================================
-   static/mod_openings.js (v105 - Complete Standard ECO Encyclopedia)
-   - Fixed: Accurate Token-by-Token Prefix Matching (Matches Chessis / Lichess)
-   - Fixed: No more false future variation predictions (e.g. Wing Gambit on move 2)
-   - Fixed: 1. d4 e6 accurately identified as A40 Horwitz Defense
-   - Video Auto-Play Demo Mode & Visual Arrow AI Coach fully integrated
+   static/mod_openings.js (v106 - 32-bit / 1GB RAM Pentium PC Optimized)
+   - Accurate Token-by-Token ECO Prefix Matching
+   - Pentium-Safe Coach Continuation Depth (Depth 10 / 0.25s)
+   - Video Auto-Play Demo Mode & Visual Arrow AI Coach
    ============================================================================ */
 
 var FULL_OPENINGS_DB = [
-    // --- 1-MOVE & 2-MOVE BASE OPENINGS (ESSENTIAL FOR ACCURATE EARLY DETECTION) ---
+    // --- 1-MOVE & 2-MOVE BASE OPENINGS ---
     ["A00", "Uncommon Opening (Grob Attack)", "g4"],
     ["A00", "Polish Opening (Sokolsky)", "b4"],
     ["A00", "Amar Opening", "Nh3"],
@@ -230,7 +229,7 @@ var FULL_OPENINGS_DB = [
 var activeOpeningItem = null;
 var openingPracticeState = {
     active: false,
-    mode: 'none', // 'watch' | 'practice'
+    mode: 'none',
     eco: '',
     name: '',
     sanMoves: [],
@@ -239,15 +238,11 @@ var openingPracticeState = {
     demoTimer: null
 };
 
-// Clean move strings by removing check +, mate #, annotations ?, ! and castling normalization
 function normalizeSan(s) {
     if (!s) return "";
     return s.replace(/[+#?!]/g, '').replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O').trim();
 }
 
-// ============================================================================
-// ACCURATE TOKEN-BY-TOKEN PREFIX MATCHING (NO FUTURE GUESSING)
-// ============================================================================
 function getBestOpeningMatch(sanArray) {
     if (!sanArray || sanArray.length === 0) return null;
     let normPlayed = sanArray.map(normalizeSan);
@@ -260,12 +255,8 @@ function getBestOpeningMatch(sanArray) {
         let opRawMoves = op[2].trim().split(/\s+/).filter(Boolean);
         let opNormMoves = opRawMoves.map(normalizeSan);
 
-        // Strict Rule: An opening CANNOT have more moves than what has actually been played!
-        if (opNormMoves.length > normPlayed.length) {
-            continue;
-        }
+        if (opNormMoves.length > normPlayed.length) continue;
 
-        // Check if every move of the opening strictly matches the played move sequence
         let isMatch = true;
         for (let k = 0; k < opNormMoves.length; k++) {
             if (opNormMoves[k] !== normPlayed[k]) {
@@ -274,12 +265,9 @@ function getBestOpeningMatch(sanArray) {
             }
         }
 
-        // If it matches, pick the deepest/most specific variation played so far
-        if (isMatch) {
-            if (opNormMoves.length > maxMatchLen) {
-                bestMatch = op;
-                maxMatchLen = opNormMoves.length;
-            }
+        if (isMatch && opNormMoves.length > maxMatchLen) {
+            bestMatch = op;
+            maxMatchLen = opNormMoves.length;
         }
     }
     return bestMatch;
@@ -330,7 +318,6 @@ window.updateOpeningExplorer = function() {
         safeText('opening-bar', `${bestMatch[0]}: ${bestMatch[1]}`);
     }
 
-    // If user is in interactive Opening Practice Mode, validate move & trigger Coach arrow
     if (openingPracticeState.active && openingPracticeState.mode === 'practice') {
         setTimeout(checkOpeningPracticeProgress, 120);
     }
@@ -354,7 +341,7 @@ window.filterOpeningTrainerList = function() {
         let label = `${op[0]} • ${op[1]} (${op[2]})`;
         if (!q || label.toLowerCase().includes(q)) {
             matches.push({ idx: i, eco: op[0], name: op[1], moves: op[2] });
-            if (matches.length >= 300) break;
+            if (matches.length >= 250) break;
         }
     }
 
@@ -380,7 +367,6 @@ function stopOpeningDemoTimer() {
     safeText('btn-replay-toggle', 'Play');
 }
 
-// 1. WATCH OPENING VIDEO DEMO (Plays move-by-move automatically with arrows & sound)
 window.watchOpeningVideoDemo = function(fromModal = true) {
     let idx = parseInt($('#trainer-opening-select').val() || '0');
     let op = fromModal ? (FULL_OPENINGS_DB[idx] || FULL_OPENINGS_DB[0]) : (activeOpeningItem || FULL_OPENINGS_DB[0]);
@@ -431,7 +417,7 @@ window.watchOpeningVideoDemo = function(fromModal = true) {
     openingPracticeState.demoTimer = setInterval(() => {
         if (openingPracticeState.stepIdx >= openingPracticeState.sanMoves.length) {
             stopOpeningDemoTimer();
-            $('#status').text(`Opening Demo Complete: ${op[1]} — Tap 'Menu -> Opening Explorer' or continue playing!`);
+            $('#status').text(`Opening Demo Complete: ${op[1]} — Continue playing or pick another opening!`);
             drawCoachBestContinuationArrow();
             return;
         }
@@ -463,7 +449,6 @@ window.watchOpeningVideoDemo = function(fromModal = true) {
     }, 850);
 };
 
-// 2. PRACTICE OPENING WITH VISUAL AI COACH (Draws Arrow Hints & Plays Book Replies)
 window.startOpeningDrill = function() {
     let idx = parseInt($('#trainer-opening-select').val() || '0');
     let op = FULL_OPENINGS_DB[idx] || FULL_OPENINGS_DB[0];
@@ -520,8 +505,7 @@ window.startOpeningDrill = function() {
 
 function findMoveObjectBySan(fenStr, sanStr) {
     let temp = new Chess(fenStr);
-    let m = temp.move(sanStr, { sloppy: true });
-    return m;
+    return temp.move(sanStr, { sloppy: true });
 }
 
 function promptNextOpeningCoachStep() {
@@ -600,7 +584,8 @@ function checkOpeningPracticeProgress() {
         }
     } else {
         if (game.turn() !== openingPracticeState.userColor && !game.game_over()) {
-            $.post('/ai_move', { fen: game.fen(), level: '2000', think_time: 0.35, depth: 14 }, function(data) {
+            // Pentium-friendly depth 10 & 0.25s think time
+            $.post('/ai_move', { fen: game.fen(), level: '1800', think_time: 0.25, depth: 10 }, function(data) {
                 if (!data || !data.move) return;
                 let mvObj = parseAndApplyUciMove(data.move);
                 if (!mvObj) return;
@@ -623,7 +608,8 @@ function checkOpeningPracticeProgress() {
 
 function drawCoachBestContinuationArrow() {
     if (game.game_over()) return;
-    $.post('/eval', { fen: game.fen(), depth: 15, time: 0.25 }, function(data) {
+    // Pentium-friendly depth 10 & 0.20s eval time
+    $.post('/eval', { fen: game.fen(), depth: 10, time: 0.20 }, function(data) {
         if (data && data.best_uci && data.best_uci.length >= 4) {
             let f = data.best_uci.substring(0, 2), t = data.best_uci.substring(2, 4);
             if (window.drawMoveArrow) window.drawMoveArrow(f, t, 'rgba(129, 182, 76, 0.88)');
