@@ -1,11 +1,13 @@
 /* ============================================================================
-   static/mod_analysis.js (v123 - Universal Canvas Graph & Blunder Dot Engine)
-   - Guaranteed Graph Rendering: Chess.com style eval fill + green trendline
-   - Dual Canvas Binding: Auto-detects #kundli-eval-graph and #main-eval-graph
-   - Dynamic Centipawn (cp) to Eval Curve conversion (Zero Blank Graph)
-   - Red Dashed Baseline at 0.0 with "0.0" indicator text
-   - Blunder (Red ??), Mistake (Orange ?), and Inaccuracy (Yellow ?!) markers
-   - Interactive Scrubber: Tap/Click anywhere on graph to jump to that move
+   static/mod_analysis.js (v124 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
+       Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
+       Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
+   - Crisp Inline SVG Badges on Board Squares, 2-Column Move History & Kundli Report
+   - Transposition-Safe Opening Book Icon Fix (FEN-indexed Book detection)
+   - Chess.com Eval Graph with Red 0.0 Baseline + Teal/Blue/Brown/Coral/Red/Orange/Yellow Dots
+   - Lichess Volatility-Weighted Accuracy + Phase Grades + Clickable Key Moments
+   - 100% Backwards-Compatible with existing mod_core.js, mod_extras.js & Puzzle Engine
    ============================================================================ */
 
 var matchAccuracyData = { wAcc: 100, bAcc: 100, wAcpl: 12, bAcpl: 15, counts: {} };
@@ -23,54 +25,502 @@ window.activePuzzle = {
 };
 
 // ============================================================================
-// MOVE EVALUATION & CLASSIFICATION ENGINE (NULL-SAFE)
+// CHESS.COM-STYLE BADGE REGISTRY (COLORS, SYMBOLS & CRISP INLINE SVGs)
+// ============================================================================
+window.JC_BADGE_META = {
+    book: {
+        key: "book", label: "Book", symbol: "📖", color: "#a88865", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v16H4.5A2.5 2.5 0 0 0 2 21V5.5z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v16h7.5A2.5 2.5 0 0 1 22 21V5.5z"/></svg>'
+    },
+    brilliant: {
+        key: "brilliant", label: "Brilliant", symbol: "!!", color: "#1baca6", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="16">!!</text></svg>'
+    },
+    great: {
+        key: "great", label: "Great", symbol: "!", color: "#5c8bb0", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="18">!</text></svg>'
+    },
+    best: {
+        key: "best", label: "Best", symbol: "★", color: "#96bc4b", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="#fff"><polygon points="12,2.5 14.9,8.7 21.7,9.5 16.6,14.2 18,20.9 12,17.5 6,20.9 7.4,14.2 2.3,9.5 9.1,8.7"/></svg>'
+    },
+    excellent: {
+        key: "excellent", label: "Excellent", symbol: "✓", color: "#81b64c", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6.5"/></svg>'
+    },
+    good: {
+        key: "good", label: "Good", symbol: "○", color: "#96af8b", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 13 9.5 17.5 19 7.5"/></svg>'
+    },
+    forced: {
+        key: "forced", label: "Forced", symbol: "➡", color: "#7b8a74", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>'
+    },
+    inaccuracy: {
+        key: "inaccuracy", label: "Inaccuracy", symbol: "?!", color: "#f0c15c", text: "#161512",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="17.5" text-anchor="middle" fill="#161512" font-family="Arial,sans-serif" font-weight="900" font-size="14">?!</text></svg>'
+    },
+    mistake: {
+        key: "mistake", label: "Mistake", symbol: "?", color: "#e6912c", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="17">?</text></svg>'
+    },
+    miss: {
+        key: "miss", label: "Miss", symbol: "✕", color: "#ee6b5b", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>'
+    },
+    blunder: {
+        key: "blunder", label: "Blunder", symbol: "??", color: "#ca3431", text: "#ffffff",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">??</text></svg>'
+    }
+};
+
+// Inject lightweight CSS for SVG Board Badges, Move History Chips & Kundli Table Icons
+(function injectClassifierStyles() {
+    if (document.getElementById('jc-classifier-styles')) return;
+    var style = document.createElement('style');
+    style.id = 'jc-classifier-styles';
+    style.textContent = [
+        '.jc-chesscom-badge {',
+        '  position: absolute !important; top: -4px !important; right: -4px !important;',
+        '  width: 21px !important; height: 21px !important; border-radius: 50% !important;',
+        '  display: flex !important; align-items: center !important; justify-content: center !important;',
+        '  border: 1.5px solid #ffffff !important; box-shadow: 0 1px 4px rgba(0,0,0,0.65) !important;',
+        '  z-index: 15 !important; pointer-events: none !important; line-height: 1 !important;',
+        '}',
+        '@media (max-width: 779px) {',
+        '  .jc-chesscom-badge { width: 17px !important; height: 17px !important; top: -3px !important; right: -3px !important; }',
+        '  .jc-chesscom-badge svg { width: 10px !important; height: 10px !important; }',
+        '}',
+        '.jc-chesscom-badge.jc-badge-brilliant { box-shadow: 0 0 0 2px rgba(27,172,166,0.55), 0 1px 5px rgba(0,0,0,0.7) !important; }',
+        '.jc-move-pill {',
+        '  display: inline-flex !important; align-items: center !important; justify-content: center !important;',
+        '  min-width: 16px !important; height: 16px !important; padding: 0 3px !important;',
+        '  border-radius: 9px !important; font-size: 9px !important; font-weight: 800 !important;',
+        '  margin-left: 4px !important; vertical-align: middle !important; line-height: 1 !important;',
+        '}',
+        '.jc-move-pill svg { width: 10px !important; height: 10px !important; }',
+        '.jc-k-icon {',
+        '  display: inline-flex !important; align-items: center !important; justify-content: center !important;',
+        '  width: 18px !important; height: 18px !important; border-radius: 50% !important;',
+        '  margin-right: 6px !important; vertical-align: middle !important; flex-shrink: 0 !important;',
+        '}',
+        '.jc-k-icon svg { width: 11px !important; height: 11px !important; }',
+        '.jc-k-label-cell { display: flex !important; align-items: center !important; justify-content: flex-start !important; }'
+    ].join('\n');
+    document.head.appendChild(style);
+})();
+
+// ============================================================================
+// INTERNAL HELPERS
+// ============================================================================
+function _jcCpToWinProb(cpWhite) {
+    var cp = Number(cpWhite);
+    if (isNaN(cp)) return 50.0;
+    cp = Math.max(-10000, Math.min(10000, cp));
+    return 50.0 + 50.0 * (2.0 / (1.0 + Math.exp(-0.00368208 * cp)) - 1.0);
+}
+
+function _jcMoveToUci(moveObj) {
+    if (!moveObj) return '';
+    if (typeof moveObj === 'string') return moveObj;
+    var uci = (moveObj.from || '') + (moveObj.to || '');
+    if (moveObj.promotion) uci += String(moveObj.promotion).toLowerCase();
+    return uci;
+}
+
+function _jcFenKey(fen) {
+    if (!fen || typeof fen !== 'string') return '';
+    return fen.trim().split(/\s+/).slice(0, 4).join(' ');
+}
+
+function _jcGetPlayerElo() {
+    try {
+        var v = parseInt(localStorage.getItem('chess_player_elo') || '1200', 10);
+        return isNaN(v) ? 1200 : v;
+    } catch (e) {
+        return 1200;
+    }
+}
+
+function _jcExtractFormParam(data, key) {
+    if (!data) return '';
+    if (typeof data === 'object') return data[key] || '';
+    if (typeof data === 'string') {
+        var parts = data.split('&');
+        for (var i = 0; i < parts.length; i++) {
+            var kv = parts[i].split('=');
+            if (decodeURIComponent(kv[0] || '') === key) {
+                return decodeURIComponent((kv[1] || '').replace(/\+/g, ' '));
+            }
+        }
+    }
+    return '';
+}
+
+function _jcIsBookChainUpTo(idx) {
+    if (idx <= 1) return true;
+    for (var i = 1; i < idx; i++) {
+        var r = gameHistory[i];
+        if (!r) return false;
+        if (r.in_book === true) continue;
+        if (r.classification && (r.classification.key === 'book' || r.classification.label === 'Book')) continue;
+        return false;
+    }
+    return true;
+}
+
+// ============================================================================
+// MOVE EVALUATION & CLASSIFICATION ENGINE (INSTANT FALLBACK + SERVER SEE/BOOK)
 // ============================================================================
 window.classifyMoveByEval = function(idx) {
-    if (idx <= 0 || !gameHistory || idx >= gameHistory.length) return null;
-    let curr = gameHistory[idx];
-    let prev = gameHistory[idx - 1];
+    if (idx <= 0 || typeof gameHistory === 'undefined' || !gameHistory || idx >= gameHistory.length) return null;
+    var curr = gameHistory[idx];
+    var prev = gameHistory[idx - 1];
     if (!curr || !prev) return null;
 
-    let side = (curr.moveObj && curr.moveObj.color) ? curr.moveObj.color : (idx % 2 === 1 ? 'w' : 'b');
-    let prevCp = (prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0;
-    let currCp = (curr.cp !== undefined && !isNaN(curr.cp)) ? Number(curr.cp) : prevCp;
-    let loss = (side === 'w') ? (prevCp - currCp) : (currCp - prevCp);
-
-    if (loss <= 0 && prev.evalScore !== undefined && curr.evalScore !== undefined) {
-        let scoreLoss = (side === 'w') ? (Number(prev.evalScore) - Number(curr.evalScore)) : (Number(curr.evalScore) - Number(prev.evalScore));
-        if (scoreLoss > 0) loss = scoreLoss * 15;
+    // Preserve authoritative server classification (Brilliant / Great / Book / Miss / Forced)
+    if (curr.classification && curr.classification._fromServer) {
+        return curr.classification;
     }
 
-    let classification = { label: "Good", symbol: "✓", color: "#739552" };
-    if ((curr.bestMoveSan && curr.moveObj && curr.moveObj.san === curr.bestMoveSan) || loss <= 15) {
-        classification = { label: "Best", symbol: "★", color: "#81b64c" };
-    } else if (loss > 200) {
-        classification = { label: "Blunder", symbol: "??", color: "#fa4141" };
-    } else if (loss > 100) {
-        classification = { label: "Mistake", symbol: "?", color: "#fa8c16" };
-    } else if (loss > 40) {
-        classification = { label: "Inaccuracy", symbol: "?!", color: "#fadb14" };
+    // Immediate Book hit if server /eval flagged this FEN in book
+    if ((curr.in_book === true) && (_jcIsBookChainUpTo(idx) || idx <= 12) && idx <= 24) {
+        var bk = Object.assign({}, window.JC_BADGE_META.book, {
+            in_book: true,
+            move_acc: 100.0,
+            win_drop: 0.0,
+            opening: curr.opening_book || '',
+            reason: curr.opening_book ? ('Opening theory: ' + curr.opening_book) : 'Opening book move'
+        });
+        curr.classification = bk;
+        return bk;
     }
-    curr.classification = classification;
-    return classification;
+
+    var side = (curr.moveObj && curr.moveObj.color) ? curr.moveObj.color : (idx % 2 === 1 ? 'w' : 'b');
+    var prevCp = (prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0;
+    var currCp = (curr.cp !== undefined && !isNaN(curr.cp)) ? Number(curr.cp) : prevCp;
+
+    var wpBeforeW = (prev.evalScore !== undefined && !isNaN(prev.evalScore)) ? Number(prev.evalScore) : _jcCpToWinProb(prevCp);
+    var wpAfterW = (curr.evalScore !== undefined && !isNaN(curr.evalScore)) ? Number(curr.evalScore) : _jcCpToWinProb(currCp);
+    var wpBefore = (side === 'w') ? wpBeforeW : (100.0 - wpBeforeW);
+    var wpAfter = (side === 'w') ? wpAfterW : (100.0 - wpAfterW);
+    var winDrop = Math.max(0.0, wpBefore - wpAfter);
+
+    var bestUci = prev.bestMoveUci || curr.bestMoveUci || '';
+    var bestSan = prev.bestMoveSan || curr.bestMoveSan || '';
+    var moveUci = _jcMoveToUci(curr.moveObj);
+    var isExactBest = (bestUci && moveUci === bestUci) || (bestSan && curr.moveObj && curr.moveObj.san === bestSan);
+
+    var key = 'good';
+    if (isExactBest || winDrop <= 1.0) key = 'best';
+    else if (winDrop <= 3.0) key = 'excellent';
+    else if (winDrop <= 6.5) key = 'good';
+    else if (winDrop <= 11.5) key = 'inaccuracy';
+    else if (winDrop <= 20.0) key = 'mistake';
+    else key = 'blunder';
+
+    var moveAcc = Math.round(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669)) * 10) / 10;
+    var cls = Object.assign({}, window.JC_BADGE_META[key], {
+        win_drop: Math.round(winDrop * 10) / 10,
+        move_acc: moveAcc
+    });
+    curr.classification = cls;
+    return cls;
+};
+
+// Server-side 90-95% Chess.com + Open-Brilly-Finder + Book Classification for a single move
+var _jcClassifyInFlight = {};
+
+window.classifyMoveFromServer = function(idx, force) {
+    if (idx <= 0 || typeof gameHistory === 'undefined' || !gameHistory || idx >= gameHistory.length) return;
+    var curr = gameHistory[idx];
+    var prev = gameHistory[idx - 1];
+    if (!curr || !prev || !curr.moveObj || !prev.fen) return;
+
+    var moveUci = _jcMoveToUci(curr.moveObj);
+    if (!moveUci || moveUci.length < 4) return;
+
+    var cpBefore = (prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0;
+    var cpAfter = (curr.cp !== undefined && !isNaN(curr.cp)) ? Number(curr.cp) : cpBefore;
+    var bestUci = prev.bestMoveUci || curr.bestMoveUci || '';
+    var secCp = (prev.second_cp !== undefined && prev.second_cp !== null) ? prev.second_cp : '';
+    var sig = idx + '|' + moveUci + '|' + cpBefore + '|' + cpAfter + '|' + bestUci + '|' + secCp;
+
+    if (!force && (curr._classifiedSig === sig || _jcClassifyInFlight[idx] === sig)) return;
+    _jcClassifyInFlight[idx] = sig;
+
+    var prevCls = prev.classification;
+    var prevWasMistake = !!(prevCls && (prevCls.key === 'mistake' || prevCls.key === 'blunder' || prevCls.key === 'miss'));
+    var inBookSoFar = _jcIsBookChainUpTo(idx);
+
+    $.post('/classify_move', {
+        fen_before: prev.fen,
+        move_uci: moveUci,
+        cp_before: cpBefore,
+        cp_after: cpAfter,
+        best_uci: bestUci,
+        second_cp: secCp,
+        prev_was_mistake: prevWasMistake ? 'true' : 'false',
+        in_book_so_far: inBookSoFar ? 'true' : 'false',
+        player_elo: _jcGetPlayerElo(),
+        ply: idx
+    }, function(resp) {
+        if (_jcClassifyInFlight[idx] === sig) delete _jcClassifyInFlight[idx];
+        if (!resp || resp.status !== 'ok' || !resp.classification) return;
+        if (!gameHistory[idx] || _jcMoveToUci(gameHistory[idx].moveObj) !== moveUci) return;
+
+        var cls = resp.classification;
+        cls._fromServer = true;
+        gameHistory[idx].classification = cls;
+        gameHistory[idx]._classifiedSig = sig;
+        if (cls.key === 'book') {
+            gameHistory[idx].in_book = true;
+            if (cls.opening) gameHistory[idx].opening_book = cls.opening;
+        }
+
+        // Update Opening bar automatically when FEN book detects a transposition/theory move
+        if (cls.opening && typeof historyIndex !== 'undefined' && historyIndex === idx) {
+            var opBar = document.getElementById('opening-bar');
+            if (opBar) opBar.innerText = cls.opening;
+        }
+
+        window.renderBoardMoveBadge();
+        window.syncMoveHistoryBadges();
+        window.updateAccuracySummary();
+        window.drawAllEvalGraphs();
+    }).fail(function() {
+        if (_jcClassifyInFlight[idx] === sig) delete _jcClassifyInFlight[idx];
+    });
+};
+
+// Full-game Server Classification + Kundli Report Sync (/classify_game)
+var _jcFullScanTimer = null;
+
+window.scheduleFullGameClassify = function(delayMs) {
+    if (_jcFullScanTimer) clearTimeout(_jcFullScanTimer);
+    _jcFullScanTimer = setTimeout(function() {
+        _jcFullScanTimer = null;
+        window.runFullGameClassifierSync();
+    }, delayMs !== undefined ? delayMs : 220);
+};
+
+window.runFullGameClassifierSync = function(onDone) {
+    if (typeof gameHistory === 'undefined' || !Array.isArray(gameHistory) || gameHistory.length <= 1) {
+        if (typeof onDone === 'function') onDone(null);
+        return;
+    }
+
+    var movesPayload = [];
+    for (var i = 1; i < gameHistory.length; i++) {
+        var prev = gameHistory[i - 1];
+        var curr = gameHistory[i];
+        if (!prev || !curr || !prev.fen || !curr.moveObj) continue;
+        var mvUci = _jcMoveToUci(curr.moveObj);
+        if (!mvUci || mvUci.length < 4) continue;
+        movesPayload.push({
+            fen_before: prev.fen,
+            move_uci: mvUci,
+            cp_before: (prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0,
+            cp_after: (curr.cp !== undefined && !isNaN(curr.cp)) ? Number(curr.cp) : ((prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0),
+            best_uci: prev.bestMoveUci || curr.bestMoveUci || '',
+            second_cp: (prev.second_cp !== undefined && prev.second_cp !== null) ? Number(prev.second_cp) : null,
+            shallow_cp: (curr.shallow_cp !== undefined && curr.shallow_cp !== null) ? Number(curr.shallow_cp) : null,
+            shallow_best_uci: prev.shallow_best_uci || null
+        });
+    }
+
+    if (movesPayload.length === 0) {
+        if (typeof onDone === 'function') onDone(null);
+        return;
+    }
+
+    $.ajax({
+        url: '/classify_game',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({
+            moves: movesPayload,
+            player_elo: _jcGetPlayerElo()
+        }),
+        success: function(resp) {
+            if (!resp || resp.status !== 'ok' || !Array.isArray(resp.moves)) return;
+
+            for (var i = 0; i < resp.moves.length; i++) {
+                var plyIdx = i + 1;
+                if (gameHistory[plyIdx]) {
+                    var c = resp.moves[i];
+                    c._fromServer = true;
+                    gameHistory[plyIdx].classification = c;
+                    if (c.key === 'book') {
+                        gameHistory[plyIdx].in_book = true;
+                        if (c.opening) gameHistory[plyIdx].opening_book = c.opening;
+                    }
+                }
+            }
+
+            if (resp.summary) {
+                window.applyKundliClassifierSummary(resp.summary);
+            }
+            window.renderBoardMoveBadge();
+            window.syncMoveHistoryBadges();
+            window.drawAllEvalGraphs();
+            if (typeof onDone === 'function') onDone(resp);
+        }
+    });
+};
+
+// Render ALL 11 Chess.com rows + Lichess Accuracy + Key Moments inside Kundli Report Modal
+window.applyKundliClassifierSummary = function(summary) {
+    if (!summary || !summary.white || !summary.black) return;
+    var w = summary.white;
+    var b = summary.black;
+
+    matchAccuracyData.wAcc = w.accuracy;
+    matchAccuracyData.bAcc = b.accuracy;
+    matchAccuracyData.wAcpl = w.acpl;
+    matchAccuracyData.bAcpl = b.acpl;
+    matchAccuracyData.counts = { white: w.counts, black: b.counts };
+
+    var setT = function(id, val) {
+        var el = document.getElementById(id);
+        if (el) el.innerText = val;
+    };
+
+    setT('white-acc-text', w.accuracy + '%');
+    setT('black-acc-text', b.accuracy + '%');
+    setT('k-w-acc', w.accuracy + '%');
+    setT('k-b-acc', b.accuracy + '%');
+    setT('modal-p1-acc', w.accuracy + '%');
+    setT('modal-p2-acc', b.accuracy + '%');
+    setT('k-w-acpl', String(w.acpl));
+    setT('k-b-acpl', String(b.acpl));
+    setT('k-w-elo', String(w.est_elo));
+    setT('k-b-elo', String(b.est_elo));
+    setT('k-w-open', w.opening_grade || '--');
+    setT('k-b-open', b.opening_grade || '--');
+    setT('k-w-mid', w.middle_grade || '--');
+    setT('k-b-mid', b.middle_grade || '--');
+    setT('k-w-end', w.endgame_grade || '--');
+    setT('k-b-end', b.endgame_grade || '--');
+
+    // Populate Move Quality Table with ALL Chess.com Classes + Colored SVG Icons
+    var tbody = document.getElementById('kundli-counts-body');
+    if (tbody) {
+        var rowsOrder = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+        var html = '';
+        for (var i = 0; i < rowsOrder.length; i++) {
+            var k = rowsOrder[i];
+            var meta = window.JC_BADGE_META[k];
+            var wc = (w.counts && w.counts[k]) ? w.counts[k] : 0;
+            var bc = (b.counts && b.counts[k]) ? b.counts[k] : 0;
+            html += '<tr>';
+            html += '<td><div class="jc-k-label-cell"><span class="jc-k-icon" style="background:' + meta.color + ';color:' + meta.text + ';">' + meta.svg + '</span><span style="color:' + meta.color + ';font-weight:700;">' + meta.label + '</span></div></td>';
+            html += '<td style="font-weight:' + (wc > 0 ? '800' : '400') + ';color:' + (wc > 0 ? '#fff' : '#666') + ';">' + wc + '</td>';
+            html += '<td style="font-weight:' + (bc > 0 ? '800' : '400') + ';color:' + (bc > 0 ? '#fff' : '#666') + ';">' + bc + '</td>';
+            html += '</tr>';
+        }
+        tbody.innerHTML = html;
+    }
+
+    // Populate Key Moments (Brilliants, Greats, Misses, Mistakes & Blunders)
+    var listEl = document.getElementById('kundli-blunder-list');
+    if (listEl && typeof gameHistory !== 'undefined' && Array.isArray(gameHistory)) {
+        var itemsHtml = '';
+        var highlightKeys = { brilliant: 1, great: 1, miss: 1, mistake: 1, blunder: 1 };
+        var biggestSwing = 0;
+        var turningTxt = 'None';
+
+        for (var j = 1; j < gameHistory.length; j++) {
+            var rec = gameHistory[j];
+            var prev = gameHistory[j - 1];
+            if (!rec || !rec.classification || !rec.moveObj) continue;
+            var c = rec.classification;
+            var drop = Number(c.win_drop || 0);
+            if (drop > biggestSwing) {
+                biggestSwing = drop;
+                turningTxt = Math.ceil(j / 2) + (j % 2 === 1 ? '. ' : '... ') + rec.moveObj.san + ' (' + c.label + ')';
+            }
+            if (!highlightKeys[c.key]) continue;
+
+            var moveNo = Math.ceil(j / 2) + (j % 2 === 1 ? '. ' : '... ');
+            var bestSan = (prev && prev.bestMoveSan) ? prev.bestMoveSan : (rec.bestMoveSan || '');
+            var sub = (c.key === 'brilliant' || c.key === 'great')
+                ? (c.reason || c.label)
+                : (bestSan ? ('Best: ' + bestSan) : (c.reason || c.label));
+
+            itemsHtml += '<div class="blunder-item" style="border-left-color:' + c.color + ' !important;" onclick="window.jumpToClassifiedMoment(' + j + ')">';
+            itemsHtml += '<div style="display:flex;align-items:center;gap:6px;min-width:0;">';
+            itemsHtml += '<span class="jc-k-icon" style="background:' + c.color + ';color:' + c.text + ';">' + c.svg + '</span>';
+            itemsHtml += '<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><b>' + moveNo + rec.moveObj.san + '</b> <span style="color:' + c.color + ';font-weight:700;">' + c.label + '</span></span>';
+            itemsHtml += '</div>';
+            itemsHtml += '<span style="color:#aaa;font-size:10px;margin-left:6px;white-space:nowrap;">' + sub + '</span>';
+            itemsHtml += '</div>';
+        }
+
+        if (!itemsHtml) {
+            itemsHtml = '<div style="color:#888;font-size:11px;padding:6px;">Clean game — no major mistakes or blunders detected yet!</div>';
+        }
+        listEl.innerHTML = itemsHtml;
+        setT('k-turning-point', turningTxt);
+    }
+};
+
+window.jumpToClassifiedMoment = function(plyIdx) {
+    if (typeof closeModal === 'function') closeModal('kundli-modal');
+    if (typeof gameHistory === 'undefined' || !gameHistory || plyIdx < 1 || plyIdx >= gameHistory.length) return;
+
+    historyIndex = plyIdx;
+    if (typeof selectedSquare !== 'undefined') selectedSquare = null;
+    if (typeof currentLegalMoves !== 'undefined') currentLegalMoves = [];
+    if (typeof renderBoard === 'function') renderBoard();
+    if (typeof drawAllEvalGraphs === 'function') drawAllEvalGraphs();
+
+    var rec = gameHistory[plyIdx];
+    var prev = gameHistory[plyIdx - 1];
+    var cls = rec.classification;
+
+    // Draw comparison arrow on board
+    if (cls && (cls.key === 'brilliant' || cls.key === 'great')) {
+        if (rec.moveObj && rec.moveObj.from && rec.moveObj.to) {
+            window.drawArrow(rec.moveObj.from, rec.moveObj.to, cls.color);
+        }
+    } else if (prev && prev.bestMoveUci && prev.bestMoveUci.length >= 4) {
+        window.drawArrow(prev.bestMoveUci.slice(0, 2), prev.bestMoveUci.slice(2, 4), 'rgba(129, 182, 76, 0.92)');
+    }
+
+    if (cls && rec.moveObj) {
+        var st = document.getElementById('status');
+        if (st) {
+            st.innerText = Math.ceil(plyIdx / 2) + (plyIdx % 2 === 1 ? '. ' : '... ') +
+                rec.moveObj.san + ' — ' + cls.label + (cls.reason ? (' (' + cls.reason + ')') : '');
+        }
+    }
 };
 
 window.updateAccuracySummary = function() {
-    let wTotal = 0, bTotal = 0, wCount = 0, bCount = 0;
-    if (!gameHistory || !Array.isArray(gameHistory)) return;
+    var wTotal = 0, bTotal = 0, wCount = 0, bCount = 0;
+    if (typeof gameHistory === 'undefined' || !Array.isArray(gameHistory)) return;
 
-    gameHistory.forEach((rec, idx) => {
+    gameHistory.forEach(function(rec, idx) {
         if (idx === 0 || !rec.moveObj) return;
-        let prevCp = gameHistory[idx - 1].cp || 0;
-        let currCp = rec.cp !== undefined ? rec.cp : prevCp;
-        let loss = (rec.moveObj.color === 'w') ? Math.max(0, prevCp - currCp) : Math.max(0, currCp - prevCp);
-        let acc = Math.max(10, Math.min(100, 103.16 * Math.exp(-0.004 * loss)));
+        var acc;
+        if (rec.classification && typeof rec.classification.move_acc === 'number') {
+            acc = rec.classification.move_acc;
+        } else {
+            var prevCp = gameHistory[idx - 1].cp || 0;
+            var currCp = rec.cp !== undefined ? rec.cp : prevCp;
+            var isW = (rec.moveObj.color === 'w');
+            var wpB = isW ? _jcCpToWinProb(prevCp) : (100.0 - _jcCpToWinProb(prevCp));
+            var wpA = isW ? _jcCpToWinProb(currCp) : (100.0 - _jcCpToWinProb(currCp));
+            var drop = Math.max(0, wpB - wpA);
+            acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669));
+        }
         if (rec.moveObj.color === 'w') { wTotal += acc; wCount++; }
         else { bTotal += acc; bCount++; }
     });
 
-    let wAvg = wCount > 0 ? (Math.round((wTotal / wCount) * 10) / 10) : 100.0;
-    let bAvg = bCount > 0 ? (Math.round((bTotal / bCount) * 10) / 10) : 100.0;
+    var wAvg = wCount > 0 ? (Math.round((wTotal / wCount) * 10) / 10) : 100.0;
+    var bAvg = bCount > 0 ? (Math.round((bTotal / bCount) * 10) / 10) : 100.0;
     matchAccuracyData.wAcc = wAvg;
     matchAccuracyData.bAcc = bAvg;
 
@@ -81,18 +531,91 @@ window.updateAccuracySummary = function() {
 };
 
 // ============================================================================
-// CHESS.COM EVALUATION GRAPH WITH RED BASELINE & BLUNDER/MISTAKE DOTS
+// BOARD SQUARE SVG BADGE & DESKTOP MOVE HISTORY BADGE OVERLAYS
+// ============================================================================
+window.renderBoardMoveBadge = function() {
+    if (typeof gameHistory === 'undefined' || !gameHistory || typeof historyIndex === 'undefined') return;
+    $('.jc-chesscom-badge').remove();
+
+    if (historyIndex <= 0 || historyIndex >= gameHistory.length) return;
+    var rec = gameHistory[historyIndex];
+    if (!rec || !rec.moveObj || !rec.moveObj.to) return;
+
+    var cls = rec.classification || window.classifyMoveByEval(historyIndex);
+    if (!cls) return;
+
+    // Show Book/Brilliant/Great always; show all badges when Live Feedback is ON, reviewing past moves, or game ended
+    var liveSel = document.getElementById('setting-live-feedback');
+    var liveOn = liveSel ? (liveSel.value === 'on') : (localStorage.getItem('chess_live_feedback') === 'on');
+    var isReviewing = (historyIndex < gameHistory.length - 1) ||
+                      (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
+                      (typeof isMatchOver === 'function' && isMatchOver());
+    var alwaysShow = (cls.key === 'book' || cls.key === 'brilliant' || cls.key === 'great');
+
+    if (!liveOn && !isReviewing && !alwaysShow) return;
+
+    var $sq = $('#board [data-square="' + rec.moveObj.to + '"]');
+    if (!$sq.length) return;
+
+    // Remove older plain-text badge from mod_core.js so there's never a duplicate badge
+    $sq.find('.move-badge, .eval-badge, .classification-badge').remove();
+
+    var meta = window.JC_BADGE_META[cls.key] || cls;
+    var svgHtml = meta.svg || ('<span style="font-size:10px;font-weight:900;color:' + (meta.text || '#fff') + ';">' + (meta.symbol || '') + '</span>');
+    var extraCls = (cls.key === 'brilliant') ? ' jc-badge-brilliant' : '';
+    var titleTxt = (cls.label || '') + (cls.reason ? (' — ' + cls.reason) : '');
+
+    $sq.append(
+        '<div class="jc-chesscom-badge' + extraCls + '" title="' + titleTxt.replace(/"/g, '&quot;') + '" ' +
+        'style="background:' + (meta.color || '#81b64c') + ';color:' + (meta.text || '#fff') + ';">' +
+        svgHtml + '</div>'
+    );
+};
+
+window.syncMoveHistoryBadges = function() {
+    var box = document.getElementById('desktop-moves-list');
+    if (!box || box.offsetParent === null || typeof gameHistory === 'undefined') return;
+    var chips = box.querySelectorAll('.d-move-chip');
+    for (var i = 0; i < chips.length; i++) {
+        var chip = chips[i];
+        var oldPill = chip.querySelector('.jc-move-pill');
+        if (oldPill) oldPill.parentNode.removeChild(oldPill);
+
+        var oc = chip.getAttribute('onclick') || '';
+        var m = oc.match(/jumpToHistoryPly\((\d+)\)/);
+        if (!m) continue;
+        var ply = parseInt(m[1], 10);
+        var rec = gameHistory[ply];
+        if (!rec || !rec.classification) continue;
+        var cls = rec.classification;
+
+        // Show clean pill in Move History for Book, Brilliant, Great, Inaccuracy, Mistake, Miss, Blunder
+        if (cls.key === 'book' || cls.key === 'brilliant' || cls.key === 'great' ||
+            cls.key === 'inaccuracy' || cls.key === 'mistake' || cls.key === 'miss' || cls.key === 'blunder') {
+            var meta = window.JC_BADGE_META[cls.key] || cls;
+            var span = document.createElement('span');
+            span.className = 'jc-move-pill';
+            span.style.background = meta.color;
+            span.style.color = meta.text || '#fff';
+            span.title = cls.label;
+            span.innerHTML = (cls.key === 'book') ? meta.svg : (meta.symbol || '');
+            chip.appendChild(span);
+        }
+    }
+};
+
+// ============================================================================
+// CHESS.COM EVALUATION GRAPH WITH RED BASELINE & ALL CLASSIFICATION DOTS
 // ============================================================================
 function renderChessComGraphOnCanvas(canvasId, isInteractive) {
-    let canvas = document.getElementById(canvasId);
+    var canvas = document.getElementById(canvasId);
     if (!canvas) return;
-    let ctx = canvas.getContext('2d');
+    var ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Responsive Canvas Resizing: Ensures graph is never stretched or 0px
-    let rect = canvas.getBoundingClientRect();
-    let w = Math.round(rect.width || canvas.clientWidth || canvas.width || 310);
-    let h = Math.round(rect.height || canvas.clientHeight || canvas.height || 75);
+    var rect = canvas.getBoundingClientRect();
+    var w = Math.round(rect.width || canvas.clientWidth || canvas.width || 310);
+    var h = Math.round(rect.height || canvas.clientHeight || canvas.height || 75);
 
     if (w < 60) w = 310;
     if (h < 30) h = 75;
@@ -100,7 +623,7 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
 
-    let len = (typeof gameHistory !== 'undefined' && gameHistory) ? gameHistory.length : 0;
+    var len = (typeof gameHistory !== 'undefined' && gameHistory) ? gameHistory.length : 0;
     if (len === 0) {
         ctx.fillStyle = '#181715';
         ctx.fillRect(0, 0, w, h);
@@ -111,18 +634,16 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     ctx.fillStyle = '#1e1d1a';
     ctx.fillRect(0, 0, w, h);
 
-    let midY = h / 2;
-    let step = (len <= 1) ? w : (w / (len - 1));
+    var midY = h / 2;
+    var step = (len <= 1) ? w : (w / (len - 1));
 
-    // Helper: Centipawns to Win Percentage (fallback if evalScore is missing)
     function getNormalizedEvalScore(rec) {
         if (!rec) return 50.0;
         if (rec.evalScore !== undefined && !isNaN(rec.evalScore)) {
             return Number(rec.evalScore);
         }
         if (rec.cp !== undefined && !isNaN(rec.cp)) {
-            let cpVal = Number(rec.cp);
-            return Math.max(2.0, Math.min(98.0, 50.0 + 50.0 * (2.0 / (1.0 + Math.exp(-0.00368208 * cpVal)) - 1.0)));
+            return Math.max(2.0, Math.min(98.0, _jcCpToWinProb(rec.cp)));
         }
         return 50.0;
     }
@@ -130,11 +651,11 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     // 2. White Advantage Fill (Under the curve)
     ctx.beginPath();
     ctx.moveTo(0, h);
-    for (let i = 0; i < len; i++) {
-        let sc = getNormalizedEvalScore(gameHistory[i]);
-        let clamped = Math.max(3, Math.min(97, sc));
-        let x = (len === 1) ? w : (i * step);
-        let y = h - (clamped / 100.0) * h;
+    for (var i = 0; i < len; i++) {
+        var sc = getNormalizedEvalScore(gameHistory[i]);
+        var clamped = Math.max(3, Math.min(97, sc));
+        var x = (len === 1) ? w : (i * step);
+        var y = h - (clamped / 100.0) * h;
         ctx.lineTo(x, y);
     }
     ctx.lineTo(w, h);
@@ -144,7 +665,7 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
 
     // 3. RED BASELINE (0.0 Center Equal Line)
     ctx.beginPath();
-    ctx.strokeStyle = '#ff3b30'; // Sharp Red Line
+    ctx.strokeStyle = '#ff3b30';
     ctx.lineWidth = 1.4;
     ctx.setLineDash([4, 3]);
     ctx.moveTo(0, midY);
@@ -152,7 +673,6 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Red "0.0" baseline indicator
     ctx.fillStyle = '#ff3b30';
     ctx.font = 'bold 9px monospace';
     ctx.fillText('0.0', 4, midY - 3);
@@ -161,20 +681,20 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     ctx.beginPath();
     ctx.strokeStyle = '#81b64c';
     ctx.lineWidth = 2.2;
-    for (let i = 0; i < len; i++) {
-        let sc = getNormalizedEvalScore(gameHistory[i]);
-        let clamped = Math.max(3, Math.min(97, sc));
-        let x = (len === 1) ? w : (i * step);
-        let y = h - (clamped / 100.0) * h;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+    for (var j = 0; j < len; j++) {
+        var sc2 = getNormalizedEvalScore(gameHistory[j]);
+        var cl2 = Math.max(3, Math.min(97, sc2));
+        var x2 = (len === 1) ? w : (j * step);
+        var y2 = h - (cl2 / 100.0) * h;
+        if (j === 0) ctx.moveTo(x2, y2);
+        else ctx.lineTo(x2, y2);
     }
     ctx.stroke();
 
     // 5. Active Move Scrubber Line
-    let activeIdx = (typeof historyIndex !== 'undefined') ? historyIndex : (len - 1);
+    var activeIdx = (typeof historyIndex !== 'undefined') ? historyIndex : (len - 1);
     if (activeIdx >= 0 && activeIdx < len && len > 1) {
-        let cx = activeIdx * step;
+        var cx = activeIdx * step;
         ctx.beginPath();
         ctx.strokeStyle = '#f0c15c';
         ctx.lineWidth = 1.6;
@@ -183,33 +703,46 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
         ctx.stroke();
     }
 
-    // 6. BLUNDER (Red), MISTAKE (Orange) & INACCURACY (Yellow) MARKERS
-    for (let i = 1; i < len; i++) {
-        let rec = gameHistory[i];
+    // 6. BRILLIANT (Teal), GREAT (Blue), BOOK (Brown), MISS (Coral), BLUNDER (Red), MISTAKE (Orange), INACCURACY (Yellow)
+    for (var k = 1; k < len; k++) {
+        var rec = gameHistory[k];
         if (!rec) continue;
 
-        let cls = rec.classification;
+        var cls = rec.classification;
         if (!cls && window.classifyMoveByEval) {
-            cls = window.classifyMoveByEval(i);
+            cls = window.classifyMoveByEval(k);
         }
         if (!cls) continue;
 
-        let sc = getNormalizedEvalScore(rec);
-        let clamped = Math.max(3, Math.min(97, sc));
-        let dotX = i * step;
-        let dotY = h - (clamped / 100.0) * h;
+        var sc3 = getNormalizedEvalScore(rec);
+        var cl3 = Math.max(3, Math.min(97, sc3));
+        var dotX = k * step;
+        var dotY = h - (cl3 / 100.0) * h;
 
-        let dotColor = null;
-        let radius = 3.5;
+        var dotColor = null;
+        var radius = 3.5;
+        var cKey = cls.key || String(cls.label || '').toLowerCase();
 
-        if (cls.label === 'Blunder' || cls.symbol === '??') {
-            dotColor = '#fa4141';
+        if (cKey === 'brilliant') {
+            dotColor = '#1baca6';
+            radius = 5.2;
+        } else if (cKey === 'great') {
+            dotColor = '#5c8bb0';
+            radius = 4.4;
+        } else if (cKey === 'book') {
+            dotColor = '#a88865';
+            radius = 3.0;
+        } else if (cKey === 'miss') {
+            dotColor = '#ee6b5b';
+            radius = 4.6;
+        } else if (cKey === 'blunder' || cls.symbol === '??') {
+            dotColor = '#ca3431';
             radius = 5.0;
-        } else if (cls.label === 'Mistake' || cls.symbol === '?') {
-            dotColor = '#fa8c16';
+        } else if (cKey === 'mistake' || cls.symbol === '?') {
+            dotColor = '#e6912c';
             radius = 4.0;
-        } else if (cls.label === 'Inaccuracy' || cls.symbol === '?!') {
-            dotColor = '#fadb14';
+        } else if (cKey === 'inaccuracy' || cls.symbol === '?!') {
+            dotColor = '#f0c15c';
             radius = 3.2;
         }
 
@@ -230,11 +763,11 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
         canvas.style.cursor = "pointer";
 
         function onGraphTap(e) {
-            let crect = canvas.getBoundingClientRect();
-            let clientX = (e.touches && e.touches[0]) ? e.touches[0].clientX : e.clientX;
-            let clickX = clientX - crect.left;
-            let ratio = Math.max(0, Math.min(1, clickX / crect.width));
-            let targetPly = Math.round(ratio * (gameHistory.length - 1));
+            var crect = canvas.getBoundingClientRect();
+            var clientX = (e.touches && e.touches[0]) ? e.touches[0].clientX : e.clientX;
+            var clickX = clientX - crect.left;
+            var ratio = Math.max(0, Math.min(1, clickX / crect.width));
+            var targetPly = Math.round(ratio * (gameHistory.length - 1));
 
             if (targetPly >= 0 && targetPly < gameHistory.length) {
                 historyIndex = targetPly;
@@ -251,21 +784,19 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     }
 }
 
-// Global Hooks connecting all callers to the same reliable graph engine
 window.renderChessComGraphOnCanvas = renderChessComGraphOnCanvas;
 window.renderEvaluationGraphWithBaseline = function(canvasId) { renderChessComGraphOnCanvas(canvasId); };
 
 window.drawAllEvalGraphs = function() {
-    // Both Kundli Modal Canvas & Main Board Canvas are registered
-    let ids = [
+    var ids = [
         'kundli-eval-graph',
         'main-eval-graph',
         'report-eval-canvas',
         'main-eval-canvas',
         'eval-graph-canvas'
     ];
-    ids.forEach(id => {
-        let el = document.getElementById(id);
+    ids.forEach(function(id) {
+        var el = document.getElementById(id);
         if (el) renderChessComGraphOnCanvas(id);
     });
 };
@@ -274,52 +805,130 @@ window.drawKundliGraph = function() {
     renderChessComGraphOnCanvas('kundli-eval-graph');
 };
 
-// Auto-trigger graph render when Report Modal is opened
+// ============================================================================
+// AUTOMATIC LIVE-EVAL & KUNDLI HOOKS (NO CHANGES NEEDED IN mod_core / mod_extras)
+// ============================================================================
+$(document).ajaxSuccess(function(event, xhr, settings) {
+    if (!settings || !settings.url || settings.url.indexOf('/eval') === -1) return;
+    if (typeof gameHistory === 'undefined' || !Array.isArray(gameHistory)) return;
+
+    var data = null;
+    try { data = JSON.parse(xhr.responseText); } catch (e) { return; }
+    if (!data) return;
+
+    var reqFen = _jcExtractFormParam(settings.data, 'fen');
+    if (!reqFen) return;
+    var reqKey = _jcFenKey(reqFen);
+
+    // Attach MultiPV-2 (`second_cp`) + FEN Book status onto matching gameHistory entry
+    var matchedIndices = [];
+    for (var i = 0; i < gameHistory.length; i++) {
+        var rec = gameHistory[i];
+        if (!rec || !rec.fen) continue;
+        if (rec.fen === reqFen || _jcFenKey(rec.fen) === reqKey) {
+            if (data.cp !== undefined) rec.cp = Number(data.cp);
+            if (data.score !== undefined) rec.evalScore = Number(data.score);
+            if (data.best_uci) rec.bestMoveUci = data.best_uci;
+            if (data.best_san) rec.bestMoveSan = data.best_san;
+            if (data.second_cp !== undefined && data.second_cp !== null) rec.second_cp = Number(data.second_cp);
+            if (data.second_uci) rec.second_uci = data.second_uci;
+            if (data.in_book !== undefined) rec.in_book = !!data.in_book;
+            if (data.opening) rec.opening_book = data.opening;
+            matchedIndices.push(i);
+        }
+    }
+
+    for (var m = 0; m < matchedIndices.length; m++) {
+        var idx = matchedIndices[m];
+        if (idx > 0) window.classifyMoveFromServer(idx);
+        if (idx + 1 < gameHistory.length) window.classifyMoveFromServer(idx + 1);
+    }
+
+    // If Kundli Report modal is currently open, refresh the full 11-class summary automatically
+    var kModal = document.getElementById('kundli-modal');
+    if (kModal && kModal.style.display && kModal.style.display !== 'none') {
+        window.scheduleFullGameClassify(350);
+    }
+});
+
+// Auto-trigger graph + full Chess.com 11-class classification when Report Modal is opened
 $(document).on('click', '#btn-deep-report, [onclick*="openDeepReport"]', function() {
     setTimeout(function() {
         renderChessComGraphOnCanvas('kundli-eval-graph');
-    }, 80);
+        window.runFullGameClassifierSync();
+    }, 120);
+});
+
+// Safely wrap renderBoard & syncDesktopMovesList after all modules load
+$(document).ready(function() {
+    if (typeof window.renderBoard === 'function' && !window.renderBoard._jcBadgeWrapped) {
+        var _prevRender = window.renderBoard;
+        var _wrappedRender = function() {
+            var out = _prevRender.apply(this, arguments);
+            try {
+                if (typeof historyIndex !== 'undefined' && historyIndex > 0) {
+                    window.classifyMoveFromServer(historyIndex);
+                }
+                window.renderBoardMoveBadge();
+                window.syncMoveHistoryBadges();
+            } catch (e) {}
+            return out;
+        };
+        _wrappedRender._jcBadgeWrapped = true;
+        window.renderBoard = _wrappedRender;
+    }
+
+    if (typeof window.syncDesktopMovesList === 'function' && !window.syncDesktopMovesList._jcBadgeWrapped) {
+        var _prevSync = window.syncDesktopMovesList;
+        var _wrappedSync = function() {
+            var out = _prevSync.apply(this, arguments);
+            try { window.syncMoveHistoryBadges(); } catch (e) {}
+            return out;
+        };
+        _wrappedSync._jcBadgeWrapped = true;
+        window.syncDesktopMovesList = _wrappedSync;
+    }
 });
 
 // ============================================================================
-// HINTS, ARROWS & PUZZLE ENGINE
+// HINTS, ARROWS & PUZZLE ENGINE (100% ORIGINAL FEATURES PRESERVED)
 // ============================================================================
-window.drawArrow = function(fromSq, toSq, color = 'rgba(74, 143, 240, 0.85)') {
-    let svg = (typeof safeEl === 'function') ? safeEl('arrow-overlay') : document.getElementById('arrow-overlay');
+window.drawArrow = function(fromSq, toSq, color) {
+    if (!color) color = 'rgba(74, 143, 240, 0.85)';
+    var svg = (typeof safeEl === 'function') ? safeEl('arrow-overlay') : document.getElementById('arrow-overlay');
     if (!svg) return;
 
     if (typeof sqToSvgCoords !== 'function') return;
-    let p1 = sqToSvgCoords(fromSq);
-    let p2 = sqToSvgCoords(toSq);
+    var p1 = sqToSvgCoords(fromSq);
+    var p2 = sqToSvgCoords(toSq);
 
-    let angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-    let arrowLength = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    var angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+    var arrowLength = Math.hypot(p2.x - p1.x, p2.y - p1.y);
 
-    let endX = p1.x + (arrowLength - 6) * Math.cos(angle);
-    let endY = p1.y + (arrowLength - 6) * Math.sin(angle);
+    var endX = p1.x + (arrowLength - 6) * Math.cos(angle);
+    var endY = p1.y + (arrowLength - 6) * Math.sin(angle);
 
-    let arrowSvg = `
-        <defs>
-            <marker id="hint-arrowhead" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">
-                <path d="M 0 0 L 6 3 L 0 6 z" fill="${color}" />
-            </marker>
-        </defs>
-        <line x1="${p1.x}" y1="${p1.y}" x2="${endX}" y2="${endY}" 
-              stroke="${color}" stroke-width="6" stroke-linecap="round" 
-              marker-end="url(#hint-arrowhead)" />
-    `;
+    var arrowSvg = '' +
+        '<defs>' +
+            '<marker id="hint-arrowhead" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">' +
+                '<path d="M 0 0 L 6 3 L 0 6 z" fill="' + color + '" />' +
+            '</marker>' +
+        '</defs>' +
+        '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + endX + '" y2="' + endY + '" ' +
+              'stroke="' + color + '" stroke-width="6" stroke-linecap="round" ' +
+              'marker-end="url(#hint-arrowhead)" />';
     svg.innerHTML = arrowSvg;
 };
 
 window.requestHint = function() {
     if (window.activePuzzle && window.activePuzzle.isRunning) {
-        let pz = window.activePuzzle;
-        let expectedUci = pz.solution[pz.plyIndex];
+        var pz = window.activePuzzle;
+        var expectedUci = pz.solution[pz.plyIndex];
         if (expectedUci && expectedUci.length >= 4) {
-            let from = expectedUci.slice(0, 2);
-            let to = expectedUci.slice(2, 4);
+            var from = expectedUci.slice(0, 2);
+            var to = expectedUci.slice(2, 4);
             window.drawArrow(from, to, 'rgba(129, 182, 76, 0.9)');
-            if (typeof safeText === 'function') safeText('status', `Hint: Move from ${from.toUpperCase()} to ${to.toUpperCase()}`);
+            if (typeof safeText === 'function') safeText('status', 'Hint: Move from ' + from.toUpperCase() + ' to ' + to.toUpperCase());
             return;
         }
     }
@@ -327,18 +936,18 @@ window.requestHint = function() {
 };
 
 window.triggerPuzzleVictory = function() {
-    let pz = window.activePuzzle;
+    var pz = window.activePuzzle;
     pz.isRunning = false;
 
     if (typeof safeText === 'function') {
         safeText('status', '🏆 Brilliant! Puzzle Solved Successfully!');
         safeText('puzzle-modal-title', 'Brilliant! Puzzle Solved');
-        safeText('puzzle-modal-rating', `Rating: ${pz.rating} ELO • Puzzle #${pz.id}`);
+        safeText('puzzle-modal-rating', 'Rating: ' + pz.rating + ' ELO • Puzzle #' + pz.id);
         safeText('puzzle-modal-theme', pz.theme || 'Tactics, Endgame');
     }
     if (typeof playSound === 'function') playSound('game-end');
-    
-    setTimeout(() => {
+
+    setTimeout(function() {
         if (typeof safeDisplay === 'function') safeDisplay('puzzle-modal', 'flex');
     }, 400);
 };
@@ -346,26 +955,26 @@ window.triggerPuzzleVictory = function() {
 window.checkPuzzlePlayerMove = function(userMoveUci) {
     if (!window.activePuzzle || !window.activePuzzle.isRunning) return false;
 
-    let pz = window.activePuzzle;
-    let expectedUci = pz.solution[pz.plyIndex];
+    var pz = window.activePuzzle;
+    var expectedUci = pz.solution[pz.plyIndex];
 
-    if (userMoveUci.startsWith(expectedUci) || userMoveUci === expectedUci) {
+    if (userMoveUci.indexOf(expectedUci) === 0 || userMoveUci === expectedUci) {
         pz.plyIndex++;
-        
+
         if (pz.plyIndex >= pz.solution.length) {
             window.triggerPuzzleVictory();
             return true;
         }
 
         if (typeof safeText === 'function') safeText('status', '✓ Best move! Opponent replying...');
-        let oppUci = pz.solution[pz.plyIndex];
+        var oppUci = pz.solution[pz.plyIndex];
         pz.plyIndex++;
 
-        setTimeout(() => {
-            let from = oppUci.slice(0, 2);
-            let to = oppUci.slice(2, 4);
-            let promo = oppUci.length > 4 ? oppUci[4] : undefined;
-            let mObj = game.move({ from: from, to: to, promotion: promo });
+        setTimeout(function() {
+            var from = oppUci.slice(0, 2);
+            var to = oppUci.slice(2, 4);
+            var promo = oppUci.length > 4 ? oppUci[4] : undefined;
+            var mObj = game.move({ from: from, to: to, promotion: promo });
 
             if (mObj) {
                 gameHistory.push({ fen: game.fen(), moveObj: mObj });
@@ -383,7 +992,7 @@ window.checkPuzzlePlayerMove = function(userMoveUci) {
 
         return true;
     } else {
-        setTimeout(() => {
+        setTimeout(function() {
             game.undo();
             if (gameHistory.length > 1) {
                 gameHistory.pop();
@@ -399,7 +1008,7 @@ window.checkPuzzlePlayerMove = function(userMoveUci) {
 
 window.fetchNextPuzzle = function() {
     if (typeof closeModal === 'function') closeModal('puzzle-modal');
-    let pz = window.activePuzzle;
+    var pz = window.activePuzzle;
     if (pz && pz.currentTier && typeof window.loadPuzzleByLevel === 'function') {
         window.loadPuzzleByLevel(pz.currentTier);
     } else if (typeof window.loadDailyPuzzle === 'function') {
@@ -409,7 +1018,7 @@ window.fetchNextPuzzle = function() {
 
 window.retryCurrentPuzzle = function() {
     if (typeof closeModal === 'function') closeModal('puzzle-modal');
-    let pz = window.activePuzzle;
+    var pz = window.activePuzzle;
     if (pz && pz.initialFen) {
         game.reset();
         game.load(pz.initialFen);
@@ -419,7 +1028,7 @@ window.retryCurrentPuzzle = function() {
         pz.isRunning = true;
         if (typeof clearArrows === 'function') clearArrows();
         if (typeof renderBoard === 'function') renderBoard();
-        if (typeof safeText === 'function') safeText('status', `🧩 Puzzle Restarted! Find the winning move.`);
+        if (typeof safeText === 'function') safeText('status', '🧩 Puzzle Restarted! Find the winning move.');
     }
 };
 
