@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_analysis.js (v130 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   static/mod_analysis.js (v131 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
        Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
        Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
@@ -104,34 +104,53 @@ window.jcBuildBadgeInnerHtml = function(key, clsObj) {
     var style = document.createElement('style');
     style.id = 'jc-classifier-styles';
     style.textContent = [
+        '#board .square, .square { overflow: visible !important; }',
         '.jc-chesscom-badge {',
-        '  position: absolute !important; top: -4px !important; right: -4px !important;',
-        '  width: 21px !important; height: 21px !important; border-radius: 50% !important;',
+        '  position: absolute !important; top: -10% !important; right: -9% !important;',
+        '  width: 35% !important; height: 35% !important;',
+        '  min-width: 14px !important; min-height: 14px !important;',
+        '  max-width: 26px !important; max-height: 26px !important;',
+        '  border-radius: 50% !important; border: none !important; padding: 0 !important;',
         '  display: flex !important; align-items: center !important; justify-content: center !important;',
-        '  border: 1.5px solid #ffffff !important; box-shadow: 0 1px 4px rgba(0,0,0,0.65) !important;',
+        '  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42) !important;',
         '  z-index: 15 !important; pointer-events: none !important; line-height: 1 !important;',
+        '  overflow: hidden !important;',
         '}',
-        '@media (max-width: 779px) {',
-        '  .jc-chesscom-badge { width: 17px !important; height: 17px !important; top: -3px !important; right: -3px !important; }',
-        '  .jc-chesscom-badge svg { width: 10px !important; height: 10px !important; }',
+        '.jc-chesscom-badge svg { width: 64% !important; height: 64% !important; display: block !important; }',
+        '.jc-chesscom-badge.jc-badge-brilliant {',
+        '  box-shadow: 0 0 6px rgba(27, 172, 166, 0.58), 0 1px 3px rgba(0, 0, 0, 0.42) !important;',
         '}',
-        '.jc-chesscom-badge.jc-badge-brilliant { box-shadow: 0 0 0 2px rgba(27,172,166,0.55), 0 1px 5px rgba(0,0,0,0.7) !important; }',
         '.jc-move-pill {',
         '  display: inline-flex !important; align-items: center !important; justify-content: center !important;',
-        '  min-width: 16px !important; height: 16px !important; padding: 0 3px !important;',
-        '  border-radius: 9px !important; font-size: 9px !important; font-weight: 800 !important;',
-        '  margin-left: 4px !important; vertical-align: middle !important; line-height: 1 !important;',
+        '  min-width: 16px !important; height: 16px !important; padding: 0 !important;',
+        '  border-radius: 50% !important; border: none !important; font-size: 9px !important; font-weight: 800 !important;',
+        '  margin-left: 4px !important; vertical-align: middle !important; line-height: 1 !important; overflow: hidden !important;',
         '}',
         '.jc-move-pill svg { width: 10px !important; height: 10px !important; }',
         '.jc-k-icon {',
         '  display: inline-flex !important; align-items: center !important; justify-content: center !important;',
-        '  width: 18px !important; height: 18px !important; border-radius: 50% !important;',
-        '  margin-right: 6px !important; vertical-align: middle !important; flex-shrink: 0 !important;',
+        '  width: 18px !important; height: 18px !important; border-radius: 50% !important; border: none !important;',
+        '  margin-right: 6px !important; vertical-align: middle !important; flex-shrink: 0 !important; overflow: hidden !important;',
         '}',
         '.jc-k-icon svg { width: 11px !important; height: 11px !important; }',
         '.jc-k-label-cell { display: flex !important; align-items: center !important; justify-content: flex-start !important; }',
-        '.jc-badge-img { width: 100% !important; height: 100% !important; display: block !important; object-fit: contain !important; border-radius: 50% !important; pointer-events: none !important; }',
-        '.jc-chesscom-badge { width: 22px !important; height: 22px !important; top: -5px !important; right: -5px !important; overflow: hidden !important; }'
+        '.jc-badge-img {',
+        '  width: 100% !important; height: 100% !important; display: block !important;',
+        '  object-fit: cover !important; transform: scale(1.04) !important;',
+        '  border-radius: 50% !important; pointer-events: none !important;',
+        '}',
+        '.jc-live-prog-track {',
+        '  width: 100% !important; height: 9px !important; background: #262421 !important;',
+        '  border: 1px solid #3a3732 !important; border-radius: 5px !important;',
+        '  overflow: hidden !important; margin-top: 5px !important; margin-bottom: 6px !important;',
+        '  display: block !important; box-sizing: border-box !important;',
+        '}',
+        '.jc-live-prog-fill {',
+        '  display: block !important; height: 100% !important; width: 0%;',
+        '  background: linear-gradient(90deg, #1baca6 0%, #81b64c 100%) !important;',
+        '  border-radius: 4px !important; transition: width 0.2s ease !important;',
+        '  box-shadow: 0 0 8px rgba(27, 172, 166, 0.45) !important;',
+        '}'
     ].join('\n');
     document.head.appendChild(style);
 })();
@@ -752,17 +771,25 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
         return 50.0;
     }
 
-    // 2. White Advantage Fill (Under the curve)
+    // Support LIVE move-by-move graph drawing while deep scan is running!
+    var drawLimit = len;
+    var isLiveScanning = (typeof window._jcScanAnalyzedUpTo === 'number' && window._jcScanAnalyzedUpTo >= 0 && window._jcScanAnalyzedUpTo < len);
+    if (isLiveScanning) {
+        drawLimit = Math.max(1, Math.min(len, window._jcScanAnalyzedUpTo + 1));
+    }
+
+    // 2. White Advantage Fill (Under the curve up to drawLimit)
     ctx.beginPath();
     ctx.moveTo(0, h);
-    for (var i = 0; i < len; i++) {
+    for (var i = 0; i < drawLimit; i++) {
         var sc = getNormalizedEvalScore(gameHistory[i]);
         var clamped = Math.max(3, Math.min(97, sc));
         var x = (len === 1) ? w : (i * step);
         var y = h - (clamped / 100.0) * h;
         ctx.lineTo(x, y);
     }
-    ctx.lineTo(w, h);
+    var lastX = (len === 1) ? w : ((drawLimit - 1) * step);
+    ctx.lineTo(lastX, h);
     ctx.closePath();
     ctx.fillStyle = 'rgba(238, 238, 238, 0.82)';
     ctx.fill();
@@ -781,11 +808,11 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     ctx.font = 'bold 9px monospace';
     ctx.fillText('0.0', 4, midY - 3);
 
-    // 4. Green Trendline on Top
+    // 4. Green Trendline on Top (draws progressively live!)
     ctx.beginPath();
     ctx.strokeStyle = '#81b64c';
     ctx.lineWidth = 2.2;
-    for (var j = 0; j < len; j++) {
+    for (var j = 0; j < drawLimit; j++) {
         var sc2 = getNormalizedEvalScore(gameHistory[j]);
         var cl2 = Math.max(3, Math.min(97, sc2));
         var x2 = (len === 1) ? w : (j * step);
@@ -795,20 +822,30 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     }
     ctx.stroke();
 
-    // 5. Active Move Scrubber Line
-    var activeIdx = (typeof historyIndex !== 'undefined') ? historyIndex : (len - 1);
-    if (activeIdx >= 0 && activeIdx < len && len > 1) {
-        var cx = activeIdx * step;
+    // 5. Active Move Scrubber Line (or Glowing Live Scanner Beam while analyzing)
+    if (isLiveScanning && len > 1) {
+        var scanX = (drawLimit - 1) * step;
         ctx.beginPath();
-        ctx.strokeStyle = '#f0c15c';
-        ctx.lineWidth = 1.6;
-        ctx.moveTo(cx, 0);
-        ctx.lineTo(cx, h);
+        ctx.strokeStyle = '#1baca6';
+        ctx.lineWidth = 2.2;
+        ctx.moveTo(scanX, 0);
+        ctx.lineTo(scanX, h);
         ctx.stroke();
+    } else {
+        var activeIdx = (typeof historyIndex !== 'undefined') ? historyIndex : (len - 1);
+        if (activeIdx >= 0 && activeIdx < len && len > 1) {
+            var cx = activeIdx * step;
+            ctx.beginPath();
+            ctx.strokeStyle = '#f0c15c';
+            ctx.lineWidth = 1.6;
+            ctx.moveTo(cx, 0);
+            ctx.lineTo(cx, h);
+            ctx.stroke();
+        }
     }
 
     // 6. BRILLIANT (Teal), GREAT (Blue), BOOK (Brown), MISS (Coral), BLUNDER (Red), MISTAKE (Orange), INACCURACY (Yellow)
-    for (var k = 1; k < len; k++) {
+    for (var k = 1; k < drawLimit; k++) {
         var rec = gameHistory[k];
         if (!rec) continue;
 
@@ -856,7 +893,7 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
             ctx.fillStyle = dotColor;
             ctx.fill();
             ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.2;
+            ctx.lineWidth = 1.1;
             ctx.stroke();
         }
     }
@@ -989,6 +1026,7 @@ window.handlePgnFileObject = function(file) {
 };
 
 window.injectPgnAnalyzerBox = function() {
+    window._jcEnsureLiveProgressBar();
     if (document.getElementById('jc-pgn-analyzer-box')) return;
     var kModal = document.getElementById('kundli-modal');
     if (!kModal) return;
@@ -1184,11 +1222,196 @@ window.loadAndAnalyzePastedPGN = function() {
 };
 
 var _jcPgnScanToken = 0;
+window._jcScanAnalyzedUpTo = null;
+
+// Guarantee a crisp, always-visible horizontal progress bar inside #kundli-progress-wrap
+window._jcEnsureLiveProgressBar = function() {
+    var wrap = document.getElementById('kundli-progress-wrap');
+    if (wrap) {
+        wrap.style.display = 'block';
+        wrap.style.visibility = 'visible';
+        wrap.style.opacity = '1';
+    }
+    var fill = document.getElementById('kundli-progress-fill');
+    if (fill) {
+        fill.classList.add('jc-live-prog-fill');
+        var parentTrack = fill.parentNode;
+        if (parentTrack && parentTrack !== wrap) {
+            parentTrack.classList.add('jc-live-prog-track');
+        } else if (wrap && parentTrack === wrap) {
+            var track = document.getElementById('jc-live-prog-track');
+            if (!track) {
+                track = document.createElement('div');
+                track.id = 'jc-live-prog-track';
+                track.className = 'jc-live-prog-track';
+                wrap.appendChild(track);
+            }
+            track.appendChild(fill);
+        }
+    } else if (wrap) {
+        var track2 = document.getElementById('jc-live-prog-track');
+        if (!track2) {
+            track2 = document.createElement('div');
+            track2.id = 'jc-live-prog-track';
+            track2.className = 'jc-live-prog-track';
+            var newFill = document.createElement('div');
+            newFill.id = 'kundli-progress-fill';
+            newFill.className = 'jc-live-prog-fill';
+            track2.appendChild(newFill);
+            wrap.appendChild(track2);
+        }
+    }
+    return {
+        wrap: wrap,
+        txt: document.getElementById('kundli-progress-text'),
+        fill: document.getElementById('kundli-progress-fill')
+    };
+};
+
+// Instant zero-lag client-side live metrics & Move Quality table updater (runs on EVERY move during scan!)
+window._jcComputeLiveSummaryUpTo = function(maxPly) {
+    if (typeof gameHistory === 'undefined' || !gameHistory || maxPly < 1) return null;
+    var keysOrder = ['book', 'brilliant', 'great', 'best', 'excellent', 'good', 'forced', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+    var wCounts = {}, bCounts = {};
+    for (var ki = 0; ki < keysOrder.length; ki++) {
+        wCounts[keysOrder[ki]] = 0;
+        bCounts[keysOrder[ki]] = 0;
+    }
+    var wAccs = [], bAccs = [], wCpls = [], bCpls = [];
+    var phases = { wO: [], bO: [], wM: [], bM: [], wE: [], bE: [] };
+
+    for (var i = 1; i <= maxPly && i < gameHistory.length; i++) {
+        var prev = gameHistory[i - 1];
+        var curr = gameHistory[i];
+        if (!prev || !curr || !curr.moveObj) continue;
+        var cls = curr.classification || window.classifyMoveByEval(i);
+        var isW = (curr.moveObj.color === 'w');
+        var side = isW ? 'w' : 'b';
+        var cpB = Number(prev.cp || 0);
+        var cpA = Number(curr.cp !== undefined ? curr.cp : cpB);
+        var cpl = Math.min(800, Math.max(0, isW ? (cpB - cpA) : (cpA - cpB)));
+        var acc = (cls && typeof cls.move_acc === 'number') ? cls.move_acc : 85.0;
+
+        if (cls && cls.key) {
+            if (isW && wCounts[cls.key] !== undefined) wCounts[cls.key]++;
+            else if (!isW && bCounts[cls.key] !== undefined) bCounts[cls.key]++;
+        }
+        if (isW) { wAccs.push(acc); wCpls.push(cpl); }
+        else { bAccs.push(acc); bCpls.push(cpl); }
+
+        if (i <= 20) phases[side + 'O'].push(cpl);
+        else if (i <= 56) phases[side + 'M'].push(cpl);
+        else phases[side + 'E'].push(cpl);
+    }
+
+    function _avg(arr) { return arr.length ? (arr.reduce(function(a, b) { return a + b; }, 0) / arr.length) : 0; }
+    function _grade(arr) {
+        if (!arr.length) return '--';
+        var a = _avg(arr);
+        if (a <= 18) return 'A+';
+        if (a <= 38) return 'A';
+        if (a <= 68) return 'B';
+        if (a <= 115) return 'C';
+        return 'D';
+    }
+    function _elo(acc, acpl) {
+        var e1 = 400.0 + (Math.max(0, acc - 25.0) / 75.0) * 2450.0;
+        var e2 = 2850.0 - acpl * 7.2;
+        return Math.max(300, Math.min(3000, Math.round((0.55 * e1 + 0.45 * e2) / 25.0) * 25));
+    }
+
+    var wAcc = wAccs.length ? Math.round(_avg(wAccs) * 10) / 10 : 0;
+    var bAcc = bAccs.length ? Math.round(_avg(bAccs) * 10) / 10 : 0;
+    var wAcpl = Math.round(_avg(wCpls));
+    var bAcpl = Math.round(_avg(bCpls));
+
+    return {
+        white: {
+            accuracy: wAcc, acpl: wAcpl, est_elo: _elo(wAcc, wAcpl),
+            opening_grade: _grade(phases.wO), middle_grade: _grade(phases.wM), endgame_grade: _grade(phases.wE),
+            counts: wCounts
+        },
+        black: {
+            accuracy: bAcc, acpl: bAcpl, est_elo: _elo(bAcc, bAcpl),
+            opening_grade: _grade(phases.bO), middle_grade: _grade(phases.bM), endgame_grade: _grade(phases.bE),
+            counts: bCounts
+        }
+    };
+};
+
+// Partial server /classify_game sync during scan so Brilliant/Great/Book/Miss update LIVE!
+window._jcLiveServerSyncBusy = false;
+window._jcRunLivePartialClassifierSync = function(maxPly, scanToken) {
+    if (window._jcLiveServerSyncBusy || maxPly < 1) return;
+    if (typeof gameHistory === 'undefined' || !Array.isArray(gameHistory)) return;
+    var movesPayload = [];
+    for (var i = 1; i <= maxPly && i < gameHistory.length; i++) {
+        var prev = gameHistory[i - 1];
+        var curr = gameHistory[i];
+        if (!prev || !curr || !prev.fen || !curr.moveObj) continue;
+        var mvUci = _jcMoveToUci(curr.moveObj);
+        if (!mvUci || mvUci.length < 4) continue;
+        movesPayload.push({
+            fen_before: prev.fen,
+            move_uci: mvUci,
+            cp_before: (prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0,
+            cp_after: (curr.cp !== undefined && !isNaN(curr.cp)) ? Number(curr.cp) : ((prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0),
+            best_uci: prev.nextBestUci || curr.bestMoveUci || '',
+            second_cp: (prev.nextSecondCp !== undefined && prev.nextSecondCp !== null) ? Number(prev.nextSecondCp) : ((curr.prevSecondCp !== undefined && curr.prevSecondCp !== null) ? Number(curr.prevSecondCp) : null),
+            shallow_cp: (curr.shallow_cp !== undefined && curr.shallow_cp !== null) ? Number(curr.shallow_cp) : null,
+            shallow_best_uci: prev.shallow_best_uci || null
+        });
+    }
+    if (!movesPayload.length) return;
+    window._jcLiveServerSyncBusy = true;
+    $.ajax({
+        url: '/classify_game',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ moves: movesPayload, player_elo: _jcGetPlayerElo() }),
+        success: function(resp) {
+            window._jcLiveServerSyncBusy = false;
+            if (scanToken !== _jcPgnScanToken) return;
+            if (!resp || resp.status !== 'ok' || !Array.isArray(resp.moves)) return;
+            for (var k = 0; k < resp.moves.length; k++) {
+                var pIdx = k + 1;
+                if (gameHistory[pIdx]) {
+                    var c = resp.moves[k];
+                    c._fromServer = true;
+                    gameHistory[pIdx].classification = c;
+                    if (c.key === 'book') {
+                        gameHistory[pIdx].in_book = true;
+                        if (c.opening) gameHistory[pIdx].opening_book = c.opening;
+                    }
+                }
+            }
+            if (resp.summary) {
+                window.applyKundliClassifierSummary(resp.summary);
+            }
+            window.drawAllEvalGraphs();
+            window.syncMoveHistoryBadges();
+        },
+        error: function() {
+            window._jcLiveServerSyncBusy = false;
+        }
+    });
+};
 
 window.runFullPgnStockfishScan = function() {
     if (typeof gameHistory === 'undefined' || !gameHistory || gameHistory.length <= 1) return;
     _jcPgnScanToken++;
     var myToken = _jcPgnScanToken;
+    window._jcLiveServerSyncBusy = false;
+    window._jcScanAnalyzedUpTo = 0;
+
+    // Clear stale classifications from previous game so metrics stream cleanly from move 1!
+    for (var ci = 1; ci < gameHistory.length; ci++) {
+        if (gameHistory[ci]) {
+            delete gameHistory[ci].classification;
+            delete gameHistory[ci]._classifiedSig;
+        }
+    }
+
     var depthSel = document.getElementById('report-depth-select');
     if (depthSel && !depthSel.querySelector('option[value="16"]')) {
         var opt16 = document.createElement('option');
@@ -1206,29 +1429,37 @@ window.runFullPgnStockfishScan = function() {
     var smartOn = smartChk ? (smartChk.checked ? 1 : 0) : 1;
 
     var total = gameHistory.length;
-    var progTxt = document.getElementById('kundli-progress-text');
-    var progFill = document.getElementById('kundli-progress-fill');
-    var lastSrc = activeMode;
+    var ui = window._jcEnsureLiveProgressBar();
+    var progTxt = ui.txt;
+    var progFill = ui.fill;
+    var lastSrc = (activeMode === 'cloud') ? 'Cloud SF18' : activeMode;
     var lastDepth = scanDepth;
     var lastTier = 'standard';
+
+    if (progTxt) progTxt.innerText = 'Starting Live Analysis (0/' + total + ' • 0%)...';
+    if (progFill) progFill.style.width = '2%';
+    window.drawAllEvalGraphs();
 
     function scanStep(idx) {
         if (myToken !== _jcPgnScanToken) return;
         if (idx >= total) {
-            if (progTxt) progTxt.innerText = 'Running Tactical Concepts, Sacrifices & Coach Reasoning...';
+            window._jcScanAnalyzedUpTo = null;
+            if (progTxt) progTxt.innerText = 'Finalizing Tactics, Sacrifices & Coach Reasoning (100%)...';
             if (progFill) progFill.style.width = '100%';
             $.post('/release_deep_engine', {});
             window.runFullGameClassifierSync(function() {
+                if (myToken !== _jcPgnScanToken) return;
                 var smartLbl = smartOn ? ' • Smart ON' : '';
                 if (progTxt) progTxt.innerText = 'Deep Analysis Complete (' + lastSrc + ' • Base D' + scanDepth + smartLbl + ')!';
+                if (progFill) progFill.style.width = '100%';
                 window.updateCoachReasoningBanner();
             });
             return;
         }
 
-        var pct = Math.round(((idx + 1) / total) * 100);
+        var pct = Math.max(2, Math.round(((idx + 1) / total) * 100));
         var tierBadge = (smartOn && lastTier === 'sharp') ? ' 🔥Sharp' : ((smartOn && lastTier === 'book') ? ' 📖Book' : '');
-        if (progTxt) progTxt.innerText = 'Analyzing ' + (idx + 1) + '/' + total + ' via ' + lastSrc + ' (D' + lastDepth + tierBadge + ')...';
+        if (progTxt) progTxt.innerText = 'Live Analysis ' + (idx + 1) + '/' + total + ' (' + pct + '%) • ' + lastSrc + ' (D' + lastDepth + tierBadge + ')';
         if (progFill) progFill.style.width = pct + '%';
 
         var stepTime = (activeMode === 'local_fast') ? 3.5 : 4.5;
@@ -1245,7 +1476,10 @@ window.runFullPgnStockfishScan = function() {
         }, function(data) {
             if (myToken !== _jcPgnScanToken) return;
             if (data && gameHistory[idx]) {
-                if (data.source) lastSrc = data.source;
+                // Never overwrite real engine name with terminal labels like "Checkmate" or "Draw"
+                if (data.source && data.source !== 'Checkmate' && data.source !== 'Draw' && data.source !== 'Error') {
+                    lastSrc = data.source;
+                }
                 if (data.smart_tier) lastTier = data.smart_tier;
                 if (data.depth) {
                     lastDepth = Number(data.depth);
@@ -1270,10 +1504,28 @@ window.runFullPgnStockfishScan = function() {
                     if (data.best_san) gameHistory[idx + 1].bestMoveSan = data.best_san;
                     if (data.second_cp !== undefined && data.second_cp !== null) gameHistory[idx + 1].prevSecondCp = Number(data.second_cp);
                 }
+
+                // LIVE INSTANTANEOUS UI UPDATE ON EVERY SINGLE MOVE!
+                window._jcScanAnalyzedUpTo = idx;
+                if (idx >= 1) {
+                    window.classifyMoveByEval(idx);
+                    var liveSum = window._jcComputeLiveSummaryUpTo(idx);
+                    if (liveSum) {
+                        window.applyKundliClassifierSummary(liveSum);
+                    }
+                    // Every 4 moves (and on move 2), run live server classifier sync for Brilliant/Great/Book/Miss!
+                    if (idx === 2 || (idx % 4 === 0)) {
+                        window._jcRunLivePartialClassifierSync(idx, myToken);
+                    }
+                }
+                window.drawAllEvalGraphs();
+                window.syncMoveHistoryBadges();
             }
             scanStep(idx + 1);
         }).fail(function() {
             if (myToken !== _jcPgnScanToken) return;
+            window._jcScanAnalyzedUpTo = idx;
+            window.drawAllEvalGraphs();
             scanStep(idx + 1);
         });
     }
