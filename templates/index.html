@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>JoHnnY Chess (Offline PC & Mobile)</title>
-    <link rel="stylesheet" href="/static/style.css?v=pc32r">
+    <link rel="stylesheet" href="/static/style.css?v=pc32r2">
     <style>
         body {
             background: #161512 !important;
@@ -35,12 +35,15 @@
 
         /* ====================================================================
            CHESS.COM-STYLE RESPONSIVE DESKTOP LAYOUT (AUTO-ACTIVATES ON PC)
-           Mobile (< 780px): Vertical compact UI (unchanged)
-           Desktop (>= 780px): Side-by-Side 2-column UI (zero taskbar cutoff)
+           Mobile (< 780px): Original vertical compact UI (100% unchanged)
+           Desktop (>= 780px): Big Board + Unified Zero-Gap Right Panel
            ==================================================================== */
         @media (min-width: 780px) {
+            :root {
+                --desk-board: min(560px, calc(100vh - 108px));
+            }
             body {
-                padding: 10px 16px !important;
+                padding: 8px 16px !important;
                 min-height: 100vh !important;
                 display: flex !important;
                 align-items: center !important;
@@ -50,19 +53,20 @@
             }
             .main-wrapper {
                 width: auto !important;
-                max-width: 960px !important;
+                max-width: 1020px !important;
                 margin: 0 auto !important;
                 display: grid !important;
-                grid-template-columns: auto 340px !important;
-                grid-template-rows: 40px 1fr 1fr 40px !important;
+                grid-template-columns: auto 352px !important;
+                grid-template-rows: 38px auto 1fr 38px !important;
                 column-gap: 16px !important;
-                row-gap: 5px !important;
+                row-gap: 4px !important;
                 align-items: stretch !important;
             }
             .top-player-bar {
                 grid-column: 1 !important;
                 grid-row: 1 !important;
                 width: 100% !important;
+                height: 38px !important;
                 margin: 0 !important;
             }
             .board-area {
@@ -71,144 +75,165 @@
                 margin: 0 !important;
                 gap: 6px !important;
                 justify-content: flex-start !important;
+                align-items: stretch !important;
             }
             .bottom-player-bar {
                 grid-column: 1 !important;
                 grid-row: 4 !important;
                 width: 100% !important;
+                height: 38px !important;
                 margin: 0 !important;
             }
             .board-wrapper, #board, #arrow-overlay, #custom-draw-overlay {
-                width: 440px !important;
-                height: 440px !important;
+                width: 480px !important;
+                height: 480px !important;
+                width: var(--desk-board) !important;
+                height: var(--desk-board) !important;
+                min-width: 360px !important;
+                min-height: 360px !important;
             }
             .eval-bar-container {
-                height: 440px !important;
-                width: 22px !important;
+                height: 480px !important;
+                height: var(--desk-board) !important;
+                min-height: 360px !important;
+                width: 24px !important;
                 margin-right: 0 !important;
             }
+
+            /* Unified Chess.com Right Sidebar (ZERO GAP between header/opening and move history) */
             .top-info-panel {
                 grid-column: 2 !important;
                 grid-row: 1 / 3 !important;
-                width: 340px !important;
-                align-self: start !important;
+                width: 352px !important;
+                align-self: stretch !important;
                 background: #1d1c19 !important;
                 border: 1px solid #2f2d2a !important;
-                border-radius: 8px !important;
-                padding: 8px !important;
+                border-bottom: none !important;
+                border-radius: 8px 8px 0 0 !important;
+                padding: 8px 9px 6px 9px !important;
                 box-sizing: border-box !important;
+                gap: 5px !important;
+                margin-bottom: -4px !important;
             }
             .bottom-controls-panel {
                 grid-column: 2 !important;
                 grid-row: 3 / 5 !important;
-                width: 340px !important;
-                align-self: end !important;
+                width: 352px !important;
+                height: 100% !important;
+                align-self: stretch !important;
                 background: #1d1c19 !important;
                 border: 1px solid #2f2d2a !important;
-                border-radius: 8px !important;
-                padding: 8px !important;
+                border-top: none !important;
+                border-radius: 0 0 8px 8px !important;
+                padding: 4px 9px 9px 9px !important;
                 box-sizing: border-box !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 5px !important;
             }
+
+            /* Full-Height Chess.com 2-Column Move History Panel */
             #desktop-moves-panel {
                 display: flex !important;
                 flex-direction: column !important;
+                flex: 1 1 auto !important;
+                min-height: 120px !important;
                 width: 100% !important;
-                background: #161512 !important;
+                background: #151412 !important;
                 border: 1px solid #2e2c29 !important;
-                border-radius: 5px !important;
+                border-radius: 6px !important;
                 overflow: hidden !important;
-                margin-bottom: 3px !important;
             }
             .desktop-moves-header {
                 font-size: 10px !important;
                 font-weight: 700 !important;
-                color: #888 !important;
+                color: #999 !important;
                 text-transform: uppercase !important;
-                letter-spacing: 0.5px !important;
-                padding: 4px 8px !important;
-                background: #21201d !important;
+                letter-spacing: 0.6px !important;
+                padding: 5px 9px !important;
+                background: #23211e !important;
                 border-bottom: 1px solid #2e2c29 !important;
-                text-align: left !important;
+                display: flex !important;
+                justify-content: space-between !important;
+                align-items: center !important;
             }
             #desktop-moves-list {
-                height: 118px !important;
+                flex: 1 1 auto !important;
+                height: 100% !important;
+                min-height: 90px !important;
+                max-height: calc(var(--desk-board) - 165px) !important;
                 overflow-y: auto !important;
-                padding: 5px 7px !important;
-                font-family: Consolas, "Courier New", monospace !important;
-                font-size: 11.5px !important;
-                line-height: 1.65 !important;
+                padding: 0 !important;
+                font-family: Consolas, "Segoe UI", monospace !important;
+                font-size: 12px !important;
                 text-align: left !important;
-                color: #d8d8d8 !important;
+                color: #e0e0e0 !important;
                 box-sizing: border-box !important;
             }
+            .d-move-row {
+                display: grid !important;
+                grid-template-columns: 38px 1fr 1fr !important;
+                align-items: center !important;
+                padding: 3px 6px !important;
+                border-bottom: 1px solid #1e1d1a !important;
+            }
+            .d-move-row:nth-child(odd) { background: #171614 !important; }
+            .d-move-row:nth-child(even) { background: #1d1c19 !important; }
+            .d-move-num {
+                color: #777 !important;
+                font-size: 11px !important;
+                font-weight: 600 !important;
+                padding-left: 3px !important;
+            }
             .d-move-chip {
-                display: inline-block;
-                padding: 1px 4px;
-                border-radius: 3px;
-                cursor: pointer;
-                margin-right: 3px;
+                display: inline-block !important;
+                padding: 2px 7px !important;
+                border-radius: 4px !important;
+                cursor: pointer !important;
+                font-weight: 600 !important;
+                color: #e4e4e4 !important;
+                width: fit-content !important;
             }
             .d-move-chip:hover {
-                background: #33312d;
-                color: #ffffff;
+                background: #33312d !important;
+                color: #ffffff !important;
             }
             .d-move-chip.active-ply {
-                background: #81b64c;
-                color: #ffffff;
-                font-weight: 700;
-            }
-            .d-move-num {
-                color: #777;
-                margin-right: 2px;
-                font-size: 10.5px;
+                background: #81b64c !important;
+                color: #ffffff !important;
+                font-weight: 700 !important;
             }
             .modal-content, .kundli-box, .setup-box {
-                max-width: 430px !important;
+                max-width: 440px !important;
             }
         }
 
-        /* Compact Desktop Fit (Windows 7 1024x768 / 1280x720 / 1366x768 with Firefox bar + Taskbar) */
-        @media (min-width: 780px) and (max-height: 670px) {
-            body { padding: 6px 12px !important; }
+        /* Compact Windows 7 Screens (1024x768 / 1280x720 / 1366x768) */
+        @media (min-width: 780px) and (max-height: 680px) {
+            :root {
+                --desk-board: min(504px, calc(100vh - 96px));
+            }
+            body { padding: 5px 12px !important; }
             .main-wrapper {
-                grid-template-columns: auto 326px !important;
-                grid-template-rows: 36px 1fr 1fr 36px !important;
-                column-gap: 12px !important;
-                row-gap: 4px !important;
+                grid-template-columns: auto 344px !important;
+                grid-template-rows: 34px auto 1fr 34px !important;
+                column-gap: 14px !important;
+                row-gap: 3px !important;
             }
-            .timer-bar { height: 36px !important; padding: 3px 8px !important; }
-            .board-wrapper, #board, #arrow-overlay, #custom-draw-overlay {
-                width: 384px !important;
-                height: 384px !important;
-            }
-            .eval-bar-container { height: 384px !important; width: 20px !important; }
-            .top-info-panel, .bottom-controls-panel { width: 326px !important; padding: 6px !important; }
-            #desktop-moves-list { height: 78px !important; }
-        }
-
-        /* Ultra-Short Desktop Window Fallback */
-        @media (min-width: 780px) and (max-height: 550px) {
-            .board-wrapper, #board, #arrow-overlay, #custom-draw-overlay {
-                width: 336px !important;
-                height: 336px !important;
-            }
-            .eval-bar-container { height: 336px !important; }
-            #desktop-moves-list { height: 52px !important; }
+            .timer-bar { height: 34px !important; padding: 2px 9px !important; }
+            .top-info-panel, .bottom-controls-panel { width: 344px !important; }
         }
 
         /* Large Desktop Monitors (1080p+) */
-        @media (min-width: 1080px) and (min-height: 760px) {
+        @media (min-width: 1150px) and (min-height: 780px) {
+            :root {
+                --desk-board: min(600px, calc(100vh - 116px));
+            }
             .main-wrapper {
-                grid-template-columns: auto 360px !important;
+                grid-template-columns: auto 380px !important;
                 column-gap: 20px !important;
             }
-            .board-wrapper, #board, #arrow-overlay, #custom-draw-overlay {
-                width: 512px !important;
-                height: 512px !important;
-            }
-            .eval-bar-container { height: 512px !important; width: 24px !important; }
-            .top-info-panel, .bottom-controls-panel { width: 360px !important; padding: 10px !important; }
-            #desktop-moves-list { height: 175px !important; }
+            .top-info-panel, .bottom-controls-panel { width: 380px !important; }
         }
 
         .coord-rank {
@@ -408,20 +433,12 @@
             width: 62px !important;
             flex: none !important;
         }
-        .color-selector input[type="radio"] {
-            display: none !important;
-        }
+        .color-selector input[type="radio"] { display: none !important; }
         .color-icon {
-            width: 62px !important;
-            height: 62px !important;
-            border-radius: 10px !important;
-            display: flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            font-size: 30px !important;
-            border: 2px solid #383632 !important;
-            box-sizing: border-box !important;
-            line-height: 1 !important;
+            width: 62px !important; height: 62px !important; border-radius: 10px !important;
+            display: flex !important; align-items: center !important; justify-content: center !important;
+            font-size: 30px !important; border: 2px solid #383632 !important;
+            box-sizing: border-box !important; line-height: 1 !important;
         }
         .white-icon { background: #ffffff !important; color: #111111 !important; }
         .black-icon { background: #2b2823 !important; color: #ffffff !important; }
@@ -430,31 +447,22 @@
             color: #81b64c !important; font-weight: 900 !important; font-size: 26px !important; font-family: sans-serif !important;
         }
         .color-selector input[type="radio"]:checked + .color-icon {
-            border-color: #81b64c !important;
-            transform: scale(1.05) !important;
+            border-color: #81b64c !important; transform: scale(1.05) !important;
         }
-        .color-label {
-            font-size: 11px !important; font-weight: 600 !important; color: #8c8c8c !important; text-align: center !important; letter-spacing: 0.3px !important;
-        }
-        .color-selector input[type="radio"]:checked ~ .color-label {
-            color: #81b64c !important; font-weight: 700 !important;
-        }
+        .color-label { font-size: 11px !important; font-weight: 600 !important; color: #8c8c8c !important; text-align: center !important; letter-spacing: 0.3px !important; }
+        .color-selector input[type="radio"]:checked ~ .color-label { color: #81b64c !important; font-weight: 700 !important; }
 
-        /* Lightweight Rating Onboarding Modal (No heavy backdrop-filter blur) */
+        /* Lightweight Rating Onboarding Modal */
         #rating-setup-modal {
             --rating-accent: #81b64c; --rating-progress: 38.4615%;
-            z-index: 999999 !important;
-            background: rgba(8, 13, 10, .86) !important;
+            z-index: 999999 !important; background: rgba(8, 13, 10, .86) !important;
             align-items: center !important; padding: 14px 8px !important;
         }
         #rating-setup-modal .setup-box {
-            width: 100% !important; max-width: 334px !important;
-            max-height: calc(100vh - 28px) !important;
-            box-sizing: border-box !important; overflow-y: auto !important;
-            padding: 16px !important; border-radius: 14px !important;
-            border: 1px solid rgba(208, 224, 185, .22) !important;
-            background: #1a1d18 !important;
-            box-shadow: 0 8px 24px rgba(0,0,0,.65) !important;
+            width: 100% !important; max-width: 334px !important; max-height: calc(100vh - 28px) !important;
+            box-sizing: border-box !important; overflow-y: auto !important; padding: 16px !important;
+            border-radius: 14px !important; border: 1px solid rgba(208, 224, 185, .22) !important;
+            background: #1a1d18 !important; box-shadow: 0 8px 24px rgba(0,0,0,.65) !important;
         }
         #rating-setup-modal .rating-header {
             position: sticky !important; top: -16px !important; z-index: 2;
@@ -463,10 +471,7 @@
             background: #1c2019; border-bottom: 1px solid rgba(255,255,255,.08);
         }
         #rating-setup-modal .rating-title-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
-        #rating-setup-modal .rating-crown {
-            flex: none; width: 34px; height: 38px; display: flex; align-items: center; justify-content: center;
-            color: #f0c15c; font-family: Georgia, serif; font-size: 30px;
-        }
+        #rating-setup-modal .rating-crown { flex: none; width: 34px; height: 38px; display: flex; align-items: center; justify-content: center; color: #f0c15c; font-family: Georgia, serif; font-size: 30px; }
         #rating-setup-modal .rating-eyebrow { color: #92a580; font-size: 8px; font-weight: 800; letter-spacing: 1.7px; text-transform: uppercase; }
         #rating-setup-modal #rating-picker-title { display: block; color: #f1f4ec; font-size: 16px; font-weight: 800; line-height: 1.3; }
         #rating-setup-modal .rating-close { min-height: 34px; flex: none; background: rgba(255,255,255,.06); color: #c7d0bf; border: 1px solid rgba(255,255,255,.13); border-radius: 8px; padding: 6px 9px; font-size: 10px; }
@@ -511,36 +516,15 @@
         #rating-setup-modal .rating-save-error[hidden] { display: none !important; }
 
         /* SETTINGS MODAL */
-        #settings-modal .modal-content,
-        #settings-modal .setup-box {
-            text-align: left !important;
-            display: block !important;
-        }
-        #settings-modal .chessis-sec-title {
-            color: #5c9ded !important; font-size: 11px !important; font-weight: 700 !important;
-            text-align: left !important; margin: 14px 0 6px 0 !important;
-            text-transform: uppercase !important; letter-spacing: 0.5px !important; display: block !important; width: 100% !important;
-        }
-        #settings-modal .chessis-row {
-            display: flex !important; flex-direction: row !important; justify-content: space-between !important;
-            align-items: center !important; padding: 9px 4px !important; border-bottom: 1px solid #2d2b28 !important;
-            text-align: left !important; width: 100% !important; box-sizing: border-box !important;
-        }
+        #settings-modal .modal-content, #settings-modal .setup-box { text-align: left !important; display: block !important; }
+        #settings-modal .chessis-sec-title { color: #5c9ded !important; font-size: 11px !important; font-weight: 700 !important; text-align: left !important; margin: 14px 0 6px 0 !important; text-transform: uppercase !important; letter-spacing: 0.5px !important; display: block !important; width: 100% !important; }
+        #settings-modal .chessis-row { display: flex !important; flex-direction: row !important; justify-content: space-between !important; align-items: center !important; padding: 9px 4px !important; border-bottom: 1px solid #2d2b28 !important; text-align: left !important; width: 100% !important; box-sizing: border-box !important; }
         #settings-modal .chessis-row > div:first-child { text-align: left !important; flex: 1 !important; margin-right: 8px !important; }
         #settings-modal .chessis-row-title { color: #e8e8e8 !important; font-size: 12.5px !important; font-weight: 600 !important; text-align: left !important; }
         #settings-modal .chessis-row-sub { color: #8c8c8c !important; font-size: 10.5px !important; margin-top: 2px !important; text-align: left !important; }
-        #settings-modal .chessis-row select {
-            width: auto !important; min-width: 95px !important; max-width: 155px !important;
-            padding: 6px 8px !important; margin: 0 !important; text-align: left !important; flex-shrink: 0 !important;
-            background: #161512 !important; border: 1px solid #3c3934 !important; color: #fff !important;
-        }
+        #settings-modal .chessis-row select { width: auto !important; min-width: 95px !important; max-width: 155px !important; padding: 6px 8px !important; margin: 0 !important; text-align: left !important; flex-shrink: 0 !important; background: #161512 !important; border: 1px solid #3c3934 !important; color: #fff !important; }
         #settings-modal #engine-radio-list { width: 100% !important; text-align: left !important; }
-        #settings-modal .engine-radio-item {
-            display: flex !important; flex-direction: row !important; justify-content: space-between !important;
-            align-items: center !important; padding: 9px 10px !important; background: #181715 !important;
-            border: 1px solid #2e2c29 !important; border-radius: 5px !important; margin-bottom: 6px !important;
-            cursor: pointer !important; text-align: left !important; width: 100% !important; box-sizing: border-box !important;
-        }
+        #settings-modal .engine-radio-item { display: flex !important; flex-direction: row !important; justify-content: space-between !important; align-items: center !important; padding: 9px 10px !important; background: #181715 !important; border: 1px solid #2e2c29 !important; border-radius: 5px !important; margin-bottom: 6px !important; cursor: pointer !important; text-align: left !important; width: 100% !important; box-sizing: border-box !important; }
         #settings-modal .engine-radio-item > div:first-child { text-align: left !important; flex: 1 !important; }
         #settings-modal .engine-radio-item > div:last-child { text-align: right !important; margin-left: 8px !important; flex-shrink: 0 !important; }
         #settings-modal .engine-radio-item.active-eng { border-color: #81b64c !important; background: #1e261a !important; }
@@ -552,11 +536,7 @@
         #settings-modal input:checked + .switch-slider:before { transform: translateX(18px) !important; }
 
         /* THEMES */
-        .square {
-            position: relative; display: flex; justify-content: center; align-items: center;
-            width: 100% !important; height: 100% !important; font-size: 32px; cursor: pointer; box-sizing: border-box !important;
-        }
-
+        .square { position: relative; display: flex; justify-content: center; align-items: center; width: 100% !important; height: 100% !important; font-size: 32px; cursor: pointer; box-sizing: border-box !important; }
         body.theme-green .square.light { background-color: #eeeed2; }
         body.theme-green .square.dark  { background-color: #769656; }
         body.theme-wood .square.light  { background-color: #f0d9b5; }
@@ -616,7 +596,7 @@
 </head>
 <body class="theme-green">
 
-    <!-- FAST STARTUP SPLASH SCREEN (Older 32-bit Browser Safe) -->
+    <!-- FAST STARTUP SPLASH SCREEN -->
     <div id="app-splash-screen" style="position:fixed; top:0; right:0; bottom:0; left:0; background:#161512; z-index:999999; display:flex; flex-direction:column; align-items:center; justify-content:center; font-family:sans-serif; transition: opacity 0.25s ease;">
         <div style="font-size:46px; margin-bottom:12px; color:#81b64c;">♔</div>
         <div style="font-size:16px; font-weight:bold; color:#fff; letter-spacing:0.8px; margin-bottom:4px;">CHESS AI PRO</div>
@@ -672,6 +652,7 @@
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openOpeningTrainerModal();"><span>📖 Opening Explorer</span><span>→</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openMatchVaultModal();"><span>🗂 Saved Games Archive</span><span>→</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openShareModal();"><span>📤 Export / Share PGN</span><span>→</span></button>
+        <button class="sidebar-nav-item" style="border-color:#ca3431; color:#ff8080; margin-top:8px;" onclick="window.shutdownJohnnyServer()"><span>⏻ Exit App (Stop Server)</span><span>✕</span></button>
     </div>
 
     <!-- 1. MATCH OVER MODAL -->
@@ -748,13 +729,11 @@
                 </select>
             </div>
 
-            <!-- Single Player Name -->
             <div class="setup-group" id="setup-username-group">
                 <label>Your Name:</label>
                 <input type="text" id="setup-username" value="Player" class="custom-input">
             </div>
 
-            <!-- PLAY SIDE TILES & LABELS -->
             <div class="setup-group" id="setup-color-group">
                 <label>Play Side:</label>
                 <div class="color-selector">
@@ -776,7 +755,6 @@
                 </div>
             </div>
 
-            <!-- Pass & Play 2-Player Names -->
             <div id="setup-pvp-names-group" style="display: none; flex-direction: column; width: 100%;">
                 <div class="setup-group">
                     <label style="color:#81b64c;">White Name:</label>
@@ -792,7 +770,6 @@
                 </div>
             </div>
 
-            <!-- Engine vs Engine Selectors -->
             <div class="setup-group" id="setup-eve-group" style="display: none; flex-direction: column; gap: 8px;">
                 <div>
                     <label style="color:#81b64c; font-size:11.5px;">White Engine:</label>
@@ -808,7 +785,6 @@
                 </div>
             </div>
 
-            <!-- Bot Selectors -->
             <div class="setup-group" id="setup-white-bot-group" style="display: none;">
                 <label style="color:#81b64c;">White Bot Level & Name:</label>
                 <div style="display: flex; gap: 5px;">
@@ -845,7 +821,6 @@
                 </div>
             </div>
 
-            <!-- Bot Playing Style -->
             <div class="setup-group" id="setup-personality-group">
                 <label>Bot Playing Style:</label>
                 <select id="setup-personality">
@@ -857,13 +832,11 @@
                 </select>
             </div>
 
-            <!-- Bot Think Time Slider (Pentium-friendly default 0.5s) -->
             <div class="setup-group" id="setup-think-group">
                 <label>Bot Think Time per Move: <span id="setup-think-label" style="color:#5c9ded; font-weight:bold;">0.5s / move</span></label>
                 <input type="range" id="setup-think-time" min="0.1" max="3.0" step="0.1" value="0.5" style="width:100%;" oninput="document.getElementById('setup-think-label').innerText=this.value+'s / move'">
             </div>
 
-            <!-- Engine Calculation Depth Slider (Pentium-friendly default Depth 12) -->
             <div class="setup-group" id="setup-depth-group">
                 <label>Engine Calculation Depth: <span id="setup-depth-label" style="color:#81b64c; font-weight:bold;">Depth 12</span></label>
                 <input type="range" id="setup-depth-slider" min="4" max="20" step="1" value="12" style="width:100%;" oninput="document.getElementById('setup-depth-label').innerText='Depth '+this.value">
@@ -951,7 +924,7 @@
         </div>
     </div>
 
-    <!-- 5. SETTINGS MODAL (1GB RAM / 32-BIT PC SAFE DEFAULTS) -->
+    <!-- 5. SETTINGS MODAL -->
     <div id="settings-modal" class="modal-overlay" style="display: none;">
         <div class="modal-content setup-box">
             <div class="sticky-top-bar">
@@ -962,7 +935,7 @@
                 <div>Active Engine: <b id="active-engine-realname" style="color:#81b64c;">Stockfish 15</b> (<span id="active-engine-proto" style="color:#5c9ded;">UCI</span>)</div>
                 <div style="margin-top:3px;">Live Hardware: <b id="live-hw-status" style="color:#f0c15c;">1 Core • 32 MB Hash • NNUE OFF</b></div>
             </div>
-            
+
             <div class="chessis-sec-title">Select Chess Engine</div>
             <div id="engine-radio-list"></div>
             <button id="btn-install-engines" onclick="installExtraEnginesOneClick()" style="width:100%; background:#252c36; border:1px solid #5c9ded; color:#fff; padding:7px; border-radius:4px; font-size:11px; cursor:pointer; margin-bottom:5px;">Download Extra Engines (Linux only / Manual on Windows)</button>
@@ -1118,7 +1091,7 @@
         </div>
     </div>
 
-    <!-- MAIN WORKSPACE (AUTO-RESPONSIVE: MOBILE VERTICAL / DESKTOP CHESS.COM SIDE-BY-SIDE) -->
+    <!-- MAIN WORKSPACE (AUTO-RESPONSIVE: MOBILE VERTICAL / DESKTOP CHESS.COM ZERO-GAP) -->
     <div class="main-wrapper">
         <div class="top-info-panel">
             <div class="top-header-row">
@@ -1170,10 +1143,13 @@
         </div>
 
         <div class="bottom-controls-panel">
-            <!-- DESKTOP-ONLY MOVE HISTORY PANEL (AUTO-HIDDEN ON MOBILE) -->
+            <!-- DESKTOP-ONLY FULL-HEIGHT CHESS.COM MOVE HISTORY TABLE (HIDDEN ON MOBILE) -->
             <div id="desktop-moves-panel">
-                <div class="desktop-moves-header">Move History (Click any move to view)</div>
-                <div id="desktop-moves-list"><span style="color:#666;">No moves played yet.</span></div>
+                <div class="desktop-moves-header">
+                    <span>Move History</span>
+                    <span style="color:#666; font-weight:600; font-size:9px;">Click move to jump</span>
+                </div>
+                <div id="desktop-moves-list"><div style="color:#666; padding:10px; font-size:11px;">Make your first move to start...</div></div>
             </div>
 
             <div id="multipv-bar" style="display: none;">Engine Lines: Waiting for move...</div>
@@ -1225,25 +1201,35 @@
         </div>
     </div>
 
-    <!-- SCRIPTS: FIXED OFFLINE JQUERY FILENAME + CLEAN MODULE LOAD ORDER -->
+    <!-- SCRIPTS -->
     <script src="/static/js/jquery-3.5.1.min.js"></script>
     <script src="/static/js/chess.min.js"></script>
-    <script src="/static/mod_core.js?v=pc32r"></script>
-    <script src="/static/mod_openings.js?v=pc32r"></script>
-    <script src="/static/mod_analysis.js?v=pc32r"></script>
-    <script src="/static/mod_drawing.js?v=pc32r"></script>
-    <script src="/static/mod_extras.js?v=pc32r"></script>
-    <script src="/static/mod_share_vault.js?v=pc32r"></script>
+    <script src="/static/mod_core.js?v=pc32r2"></script>
+    <script src="/static/mod_openings.js?v=pc32r2"></script>
+    <script src="/static/mod_analysis.js?v=pc32r2"></script>
+    <script src="/static/mod_drawing.js?v=pc32r2"></script>
+    <script src="/static/mod_extras.js?v=pc32r2"></script>
+    <script src="/static/mod_share_vault.js?v=pc32r2"></script>
 
-    <!-- MASTER CONTROLLER SCRIPT (RESPONSIVE DESKTOP + MOBILE) -->
+    <!-- MASTER CONTROLLER SCRIPT -->
     <script>
         (function() {
             var _extrasOpenDeepReport = window.openDeepReport;
             var _extrasSaveSettings = window.saveSettings;
 
             // ================================================================
-            // 0. DESKTOP MOVE HISTORY PANEL SYNC (CHESS.COM CLICKABLE MOVES)
+            // 0. DESKTOP 2-COLUMN CHESS.COM MOVE HISTORY TABLE + CLEAN EXIT
             // ================================================================
+            window.shutdownJohnnyServer = function() {
+                if (typeof toggleSidebarDrawer === 'function') toggleSidebarDrawer(false);
+                $.post('/shutdown_server', {}, function() {
+                    document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;flex-direction:column;color:#ccc;font-family:sans-serif;background:#161512;"><h2 style="color:#81b64c;margin-bottom:8px;">Johnny Chess Stopped</h2><p style="font-size:13px;color:#888;">Background engine closed safely. You can close this tab now.</p></div>';
+                    try { window.close(); } catch (e) {}
+                }).fail(function() {
+                    try { window.close(); } catch (e) {}
+                });
+            };
+
             window.jumpToHistoryPly = function(idx) {
                 if (typeof gameHistory === 'undefined' || !gameHistory || idx < 0 || idx >= gameHistory.length) return;
                 historyIndex = idx;
@@ -1257,21 +1243,28 @@
 
             window.syncDesktopMovesList = function() {
                 var box = document.getElementById('desktop-moves-list');
-                if (!box || box.offsetParent === null) return; // Skip work on mobile where hidden
+                if (!box || box.offsetParent === null) return;
                 if (typeof gameHistory === 'undefined' || !Array.isArray(gameHistory) || gameHistory.length <= 1) {
-                    box.innerHTML = '<span style="color:#666;">No moves played yet.</span>';
+                    box.innerHTML = '<div style="color:#666; padding:10px; font-size:11px;">Make your first move to start...</div>';
                     return;
                 }
                 var curIdx = (typeof historyIndex !== 'undefined') ? historyIndex : (gameHistory.length - 1);
                 var html = '';
-                for (var i = 1; i < gameHistory.length; i++) {
-                    var rec = gameHistory[i];
-                    if (!rec || !rec.moveObj) continue;
-                    if (i % 2 === 1) {
-                        html += '<span class="d-move-num">' + Math.ceil(i / 2) + '.</span>';
-                    }
-                    var cls = (i === curIdx) ? 'd-move-chip active-ply' : 'd-move-chip';
-                    html += '<span class="' + cls + '" onclick="window.jumpToHistoryPly(' + i + ')">' + rec.moveObj.san + '</span>';
+                for (var i = 1; i < gameHistory.length; i += 2) {
+                    var moveNo = Math.ceil(i / 2);
+                    var wRec = gameHistory[i];
+                    var bRec = (i + 1 < gameHistory.length) ? gameHistory[i + 1] : null;
+
+                    var wSan = (wRec && wRec.moveObj) ? wRec.moveObj.san : '';
+                    var bSan = (bRec && bRec.moveObj) ? bRec.moveObj.san : '';
+                    var wCls = (i === curIdx) ? 'd-move-chip active-ply' : 'd-move-chip';
+                    var bCls = ((i + 1) === curIdx) ? 'd-move-chip active-ply' : 'd-move-chip';
+
+                    html += '<div class="d-move-row">';
+                    html += '<span class="d-move-num">' + moveNo + '.</span>';
+                    html += '<span>' + (wSan ? '<span class="' + wCls + '" onclick="window.jumpToHistoryPly(' + i + ')">' + wSan + '</span>' : '') + '</span>';
+                    html += '<span>' + (bSan ? '<span class="' + bCls + '" onclick="window.jumpToHistoryPly(' + (i + 1) + ')">' + bSan + '</span>' : '') + '</span>';
+                    html += '</div>';
                 }
                 box.innerHTML = html;
                 var activeEl = box.querySelector('.active-ply');
@@ -1513,7 +1506,7 @@
             }
 
             // ================================================================
-            // 5. AJAX PREFILTER: THINK TIME & DEPTH SLIDERS (PENTIUM DEFAULTS)
+            // 5. AJAX PREFILTER: THINK TIME & DEPTH SLIDERS
             // ================================================================
             $.ajaxPrefilter(function(options) {
                 if (options.url && options.url.includes('/ai_move')) {
@@ -1692,7 +1685,7 @@
             };
 
             // ================================================================
-            // 8. SETUP MODAL & START (CLEAN EvE ENGINE PARSING)
+            // 8. SETUP MODAL & START
             // ================================================================
             function parseSetupEngineVal(rawVal) {
                 if (!rawVal) return { path: "", preset: "sf15", name: "Stockfish 15" };
