@@ -47,6 +47,11 @@ import chess
 import chess.engine
 from flask import Flask, render_template, request, jsonify, send_from_directory
 
+try:
+    import chess_classifier
+except ImportError:
+    chess_classifier = None
+
 IS_FROZEN = getattr(sys, 'frozen', False)
 BUNDLE_DIR = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if IS_FROZEN else os.path.dirname(os.path.abspath(__file__))
@@ -83,6 +88,32 @@ HW_CONFIG_FILE = os.path.join(APP_DIR, 'engine_hw_config.json')
 OPENINGS_CACHE_FILE = os.path.join(APP_DIR, 'eco_openings_full.json')
 if not os.path.exists(OPENINGS_CACHE_FILE):
     OPENINGS_CACHE_FILE = os.path.join(BUNDLE_DIR, 'eco_openings_full.json')
+
+OPENING_FEN_INDEX = {}
+_opening_index_ready = False
+
+
+def _build_opening_fen_index_bg():
+    global OPENING_FEN_INDEX, _opening_index_ready
+    if chess_classifier is None:
+        return
+    data = []
+    if os.path.exists(OPENINGS_CACHE_FILE):
+        try:
+            with open(OPENINGS_CACHE_FILE, 'r', encoding='utf-8') as f:
+                loaded = json.load(f)
+            if isinstance(loaded, list):
+                data = loaded
+        except Exception:
+            data = []
+    try:
+        OPENING_FEN_INDEX = chess_classifier.build_opening_fen_index(data)
+        _opening_index_ready = True
+    except Exception:
+        pass
+
+
+threading.Thread(target=_build_opening_fen_index_bg, daemon=True).start()
 
 SUPABASE_URL = "https://fgywwlynrzwmjjiezqbj.supabase.co"
 SUPABASE_KEY = "sb_publishable_L1C1cD_0p6L9qg0k4qHCZQ_UkJy_cGe"
@@ -930,6 +961,7 @@ def evaluate_position():
                 'engine': engine_state["real_name"]
             })
 
+        want_mpv2 = str(request.form.get('mpv2', '1')).lower() not in ('0', 'false', 'off')
         with engine_lock:
             if req_engine_path or req_engine_preset or engine is None:
                 ensure_Engine_Loaded(req_engine_path, req_engine_preset)
@@ -937,10 +969,11 @@ def evaluate_position():
                 return jsonify({'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '', 'depth': 0, 'nps': 0})
             if engine_state["protocol"] != "uci":
                 ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
-            info = engine.analyse(board, chess.engine.Limit(time=req_time, depth=req_depth))
+            use_mpv = 2 if (want_mpv2 and "MultiPV" in engine.options) else 1
+            raw_info = engine.analyse(board, chess.engine.Limit(time=req_time, depth=req_depth), multipv=use_mpv)
 
-        if isinstance(info, list):
-            info = info[0]
+        info_list = raw_info if isinstance(raw_info, list) else [raw_info]
+        info = info_list[0]
         if "nps" in info:
             engine_state["last_nps"] = info["nps"]
         if "depth" in info:
@@ -953,12 +986,32 @@ def evaluate_position():
             best_san = board.san(bm)
 
         cp_val, score_pct, text = score_to_cp_and_winpct(info["score"].white())
+
+        second_cp, second_uci = None, ""
+        if len(info_list) >= 2 and "score" in info_list[1]:
+            second_cp, _, _ = score_to_cp_and_winpct(info_list[1]["score"].white())
+            if "pv" in info_list[1] and len(info_list[1]["pv"]) > 0:
+                second_uci = info_list[1]["pv"][0].uci()
+
+        in_book = False
+        opening_label = ""
+        if chess_classifier is not None and OPENING_FEN_INDEX:
+            fkey = " ".join(board.fen().split(" ")[:4])
+            if fkey in OPENING_FEN_INDEX:
+                in_book = True
+                eco, op_name = OPENING_FEN_INDEX[fkey]
+                opening_label = f"{eco}: {op_name}"
+
         return jsonify({
             'score': score_pct,
             'text': text,
             'cp': cp_val,
             'best_uci': best_uci,
             'best_san': best_san,
+            'second_cp': second_cp,
+            'second_uci': second_uci,
+            'in_book': in_book,
+            'opening': opening_label,
             'nps': engine_state["last_nps"],
             'depth': engine_state["last_depth"],
             'engine': engine_state["real_name"]
@@ -1009,6 +1062,69 @@ def multipv():
         })
     except Exception:
         return jsonify({"lines": []})
+
+
+@app.route('/classify_move', methods=['POST'])
+def classify_single_move():
+    if chess_classifier is None:
+        return jsonify({"status": "error", "message": "chess_classifier.py missing"}), 500
+    try:
+        fen_before = request.form.get('fen_before', '').strip()
+        move_uci = request.form.get('move_uci', '').strip()
+        cp_before = float(request.form.get('cp_before', 0))
+        cp_after = float(request.form.get('cp_after', cp_before))
+        best_uci = request.form.get('best_uci', '').strip()
+        sec_raw = request.form.get('second_cp', '').strip()
+        second_cp = float(sec_raw) if sec_raw not in ('', 'null', 'None', 'undefined') else None
+        prev_mistake = str(request.form.get('prev_was_mistake', 'false')).lower() in ('true', '1', 'yes')
+        in_book_so_far = str(request.form.get('in_book_so_far', 'true')).lower() in ('true', '1', 'yes')
+        player_elo = int(float(request.form.get('player_elo', 1200) or 1200))
+        ply = int(request.form.get('ply', 1) or 1)
+        sh_raw = request.form.get('shallow_cp', '').strip()
+        shallow_cp = float(sh_raw) if sh_raw not in ('', 'null', 'None', 'undefined') else None
+        shallow_best = request.form.get('shallow_best_uci', '').strip() or None
+
+        b = chess.Board(fen_before)
+        mv = chess.Move.from_uci(move_uci)
+        result = chess_classifier.classify_move_chesscom(
+            board_before=b,
+            move=mv,
+            cp_before_white=cp_before,
+            cp_after_white=cp_after,
+            best_move_uci=best_uci,
+            second_best_cp_white=second_cp,
+            prev_move_was_mistake=prev_mistake,
+            opening_fen_index=OPENING_FEN_INDEX,
+            in_book_so_far=in_book_so_far,
+            player_elo=player_elo,
+            ply_number=ply,
+            shallow_cp_white=shallow_cp,
+            shallow_best_uci=shallow_best,
+        )
+        return jsonify({"status": "ok", "classification": result})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
+
+
+@app.route('/classify_game', methods=['POST'])
+def classify_whole_game():
+    if chess_classifier is None:
+        return jsonify({"status": "error", "message": "chess_classifier.py missing"}), 500
+    try:
+        payload = request.get_json(silent=True) or {}
+        moves_list = payload.get('moves')
+        if moves_list is None:
+            raw_m = request.form.get('moves', '[]')
+            moves_list = json.loads(raw_m)
+        player_elo = int(float(payload.get('player_elo', request.form.get('player_elo', 1200)) or 1200))
+        out = chess_classifier.classify_full_game(
+            moves_list,
+            opening_fen_index=OPENING_FEN_INDEX,
+            player_elo=player_elo,
+        )
+        return jsonify({"status": "ok", "moves": out["moves"], "summary": out["summary"]})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
 
 
 @app.route('/update_engine', methods=['POST'])
