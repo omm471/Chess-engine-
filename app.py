@@ -279,14 +279,22 @@ def save_hw_config():
 
 
 def _popen_engine_proto(bin_path, mode):
-    kwargs = {"timeout": 8.0}
-    if os.name == 'nt' and hasattr(subprocess, 'CREATE_NO_WINDOW'):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     fn = chess.engine.SimpleEngine.popen_uci if mode == "uci" else chess.engine.SimpleEngine.popen_xboard
-    try:
-        return fn(bin_path, **kwargs)
-    except TypeError:
-        return fn(bin_path, timeout=8.0)
+    attempts = []
+    if os.name == 'nt' and hasattr(subprocess, 'CREATE_NO_WINDOW'):
+        attempts.append({"timeout": 8.0, "creationflags": subprocess.CREATE_NO_WINDOW, "stderr": subprocess.DEVNULL})
+        attempts.append({"timeout": 8.0, "creationflags": subprocess.CREATE_NO_WINDOW})
+    else:
+        attempts.append({"timeout": 8.0, "stderr": subprocess.DEVNULL})
+    attempts.append({"timeout": 8.0})
+    last_err = None
+    for kw in attempts:
+        try:
+            return fn(bin_path, **kw)
+        except TypeError as te:
+            last_err = te
+            continue
+    raise last_err if last_err else RuntimeError("Engine spawn failed")
 
 
 def open_any_chess_engine(bin_path):
@@ -1157,16 +1165,43 @@ def save_to_device_storage():
 
 
 # ============================================================================
-# DEDICATED CHROMELESS APP-WINDOW LAUNCHER (CHROME/EDGE + FIREFOX ZERO-TABS)
+# DUAL LAUNCHER: DEDICATED NATIVE-LOOK APP WINDOW + NORMAL FIREFOX BROWSER
+# Fixes Windows 7 PyInstaller --windowed WinError 6 via DEVNULL handles + winreg
 # ============================================================================
-def _is_existing_server_running(port=5000):
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ping_johnny", timeout=0.6) as resp:
-            if resp.status == 200 and b"johnny_chess" in resp.read():
-                return True
-    except Exception:
-        pass
-    return False
+def _log_launch(msg):
+    """Write lightweight startup diagnostics to johnny_launcher.log."""
+    line = f"[{datetime.now().strftime('%H:%M:%S')}] {msg}\n"
+    for base in (APP_DIR, os.path.join(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir(), 'JohnnyChess')):
+        try:
+            os.makedirs(base, exist_ok=True)
+            with open(os.path.join(base, 'johnny_launcher.log'), 'a', encoding='utf-8') as lf:
+                lf.write(line)
+            return
+        except Exception:
+            continue
+
+
+def _reset_launch_log():
+    for base in (APP_DIR, os.path.join(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir(), 'JohnnyChess')):
+        try:
+            p = os.path.join(base, 'johnny_launcher.log')
+            if os.path.isfile(p):
+                with open(p, 'w', encoding='utf-8') as lf:
+                    lf.write("")
+                return
+        except Exception:
+            continue
+
+
+def _find_running_server_port(start_port=5000, max_tries=6):
+    for p in range(start_port, start_port + max_tries):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{p}/ping_johnny", timeout=0.45) as resp:
+                if resp.status == 200 and b"johnny_chess" in resp.read():
+                    return p
+        except Exception:
+            pass
+    return None
 
 
 def _pick_free_port(start_port=5000, max_tries=10):
@@ -1179,6 +1214,63 @@ def _pick_free_port(start_port=5000, max_tries=10):
         except OSError:
             s.close()
     return start_port
+
+
+def _find_windows_app_path(exe_name):
+    """Locate firefox.exe / chrome.exe / msedge.exe via Windows Registry App Paths."""
+    if os.name != 'nt':
+        return ""
+    try:
+        import winreg
+        subkey = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\\" + exe_name
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(hive, subkey) as k:
+                    val, _ = winreg.QueryValueEx(k, None)
+                    if val:
+                        val = val.strip().strip('"')
+                        if os.path.isfile(val):
+                            return val
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return ""
+
+
+def _find_firefox_exe():
+    reg_path = _find_windows_app_path("firefox.exe")
+    if reg_path:
+        return reg_path
+    candidates = [
+        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Mozilla Firefox\firefox.exe'),
+        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Mozilla Firefox\firefox.exe'),
+        os.path.join(os.environ.get('LocalAppData', ''), r'Mozilla Firefox\firefox.exe'),
+        shutil.which('firefox') or ''
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def _find_chromium_exe():
+    for name in ("chrome.exe", "msedge.exe", "brave.exe"):
+        rp = _find_windows_app_path(name)
+        if rp:
+            return rp
+    candidates = [
+        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Google\Chrome\Application\chrome.exe'),
+        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Google\Chrome\Application\chrome.exe'),
+        os.path.join(os.environ.get('LocalAppData', ''), r'Google\Chrome\Application\chrome.exe'),
+        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Microsoft\Edge\Application\msedge.exe'),
+        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Microsoft\Edge\Application\msedge.exe'),
+        os.path.join(os.environ.get('LocalAppData', ''), r'Chromium\Application\chrome.exe'),
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    return ""
 
 
 def _prepare_firefox_app_profile():
@@ -1203,24 +1295,28 @@ def _prepare_firefox_app_profile():
         'user_pref("browser.startup.homepage_override.mstone", "ignore");\n'
         'user_pref("browser.startup.page", 0);\n'
         'user_pref("browser.startup.firstrunSkipsHomepage", true);\n'
+        'user_pref("browser.rights.3.shown", true);\n'
+        'user_pref("browser.migration.version", 999);\n'
         'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);\n'
         'user_pref("datareporting.policy.firstRunURL", "");\n'
         'user_pref("trailhead.firstrun.didSeeAboutWelcome", true);\n'
         'user_pref("browser.aboutwelcome.enabled", false);\n'
         'user_pref("browser.sessionstore.resume_from_crash", false);\n'
+        'user_pref("browser.sessionstore.max_resumed_crashes", 0);\n'
         'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);\n'
         'user_pref("app.normandy.first_run", false);\n'
         'user_pref("browser.messaging-system.whatsNewPanel.enabled", false);\n'
         'user_pref("browser.newtabpage.enabled", false);\n'
     )
     user_chrome_css = (
-        '/* Johnny Chess Dedicated App Window: Hide all browser tabs & address bars */\n'
+        '/* Johnny Chess Dedicated Native-Look App Window: Hide all Firefox chrome */\n'
         '#TabsToolbar,\n'
         '#nav-bar,\n'
         '#PersonalToolbar,\n'
         '#toolbar-menubar,\n'
         '#sidebar-box,\n'
-        '#sidebar-splitter {\n'
+        '#sidebar-splitter,\n'
+        '#titlebar {\n'
         '  visibility: collapse !important;\n'
         '  display: none !important;\n'
         '}\n'
@@ -1236,8 +1332,8 @@ def _prepare_firefox_app_profile():
             f.write(user_js)
         with open(os.path.join(profile_dir, 'chrome', 'userChrome.css'), 'w', encoding='utf-8') as f:
             f.write(user_chrome_css)
-    except Exception:
-        pass
+    except Exception as e:
+        _log_launch(f"Profile write error: {e}")
     return profile_dir
 
 
@@ -1248,14 +1344,54 @@ def _watch_window_and_exit(proc):
         proc.wait()
     except Exception:
         return
-    if time.time() - t0 > 3.0:
+    if time.time() - t0 > 5.0:
+        _log_launch("App window closed; shutting down engine and server.")
         _cleanup_engine()
         os._exit(0)
 
 
-def _open_desktop_app_window(port, force_normal_browser=False, is_owner=True):
+def _safe_popen(cmd, maximized=False):
+    """Spawn GUI process safely from PyInstaller --windowed on Windows 7 (fixes WinError 6)."""
+    kwargs = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
+    if os.name == 'nt' and maximized:
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 3  # SW_SHOWMAXIMIZED
+        kwargs["startupinfo"] = si
+    return subprocess.Popen(cmd, **kwargs)
+
+
+def _open_url_in_normal_firefox(url):
+    ff_exe = _find_firefox_exe()
+    if ff_exe:
+        try:
+            _log_launch(f"Opening normal Firefox: {ff_exe} {url}")
+            _safe_popen([ff_exe, url], maximized=False)
+            return True
+        except Exception as e:
+            _log_launch(f"Normal Firefox spawn failed: {e}")
+    if os.name == 'nt':
+        try:
+            os.startfile(url)
+            return True
+        except Exception as e:
+            _log_launch(f"os.startfile failed: {e}")
+    try:
+        webbrowser.open(url)
+        return True
+    except Exception as e:
+        _log_launch(f"webbrowser.open failed: {e}")
+    return False
+
+
+def _open_desktop_app_window(port, force_normal_firefox=False, is_owner=True):
     url = f"http://127.0.0.1:{port}"
-    for _ in range(35):
+    for _ in range(40):
         try:
             s = socket.create_connection(('127.0.0.1', port), timeout=0.3)
             s.close()
@@ -1263,85 +1399,67 @@ def _open_desktop_app_window(port, force_normal_browser=False, is_owner=True):
         except OSError:
             time.sleep(0.2)
 
-    if force_normal_browser or os.name != 'nt':
-        try:
-            webbrowser.open(url)
-        except Exception:
-            pass
+    if force_normal_firefox or os.name != 'nt':
+        _open_url_in_normal_firefox(url)
         return
 
     # 1. Try Chromium / Chrome / Edge in native --app mode (Zero Tabs, Zero URL Bar, Maximized)
-    chrome_candidates = [
-        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Google\Chrome\Application\chrome.exe'),
-        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Google\Chrome\Application\chrome.exe'),
-        os.path.join(os.environ.get('LocalAppData', ''), r'Google\Chrome\Application\chrome.exe'),
-        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Microsoft\Edge\Application\msedge.exe'),
-        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Microsoft\Edge\Application\msedge.exe'),
-        os.path.join(os.environ.get('LocalAppData', ''), r'Chromium\Application\chrome.exe'),
-    ]
-    for exe in chrome_candidates:
-        if exe and os.path.isfile(exe):
-            try:
-                app_prof = os.path.join(APP_DIR, 'chrome_app_profile')
-                os.makedirs(app_prof, exist_ok=True)
-                proc = subprocess.Popen([
-                    exe,
-                    f'--app={url}',
-                    f'--user-data-dir={app_prof}',
-                    '--start-maximized',
-                    '--no-first-run',
-                    '--no-default-browser-check'
-                ])
-                if is_owner:
-                    threading.Thread(target=_watch_window_and_exit, args=(proc,), daemon=True).start()
-                return
-            except Exception:
-                pass
+    chrome_exe = _find_chromium_exe()
+    if chrome_exe:
+        try:
+            app_prof = os.path.join(APP_DIR, 'chrome_app_profile')
+            os.makedirs(app_prof, exist_ok=True)
+            _log_launch(f"Launching Chromium App Mode: {chrome_exe}")
+            proc = _safe_popen([
+                chrome_exe,
+                f'--app={url}',
+                f'--user-data-dir={app_prof}',
+                '--start-maximized',
+                '--no-first-run',
+                '--no-default-browser-check'
+            ])
+            if is_owner:
+                threading.Thread(target=_watch_window_and_exit, args=(proc,), daemon=True).start()
+            return
+        except Exception as e:
+            _log_launch(f"Chromium App Mode failed: {e}")
 
-    # 2. Try Firefox in Dedicated Chromeless App Window (Zero Tabs, Zero URL Bar, Native Win7 Titlebar, Maximized)
-    firefox_candidates = [
-        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Mozilla Firefox\firefox.exe'),
-        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Mozilla Firefox\firefox.exe'),
-        os.path.join(os.environ.get('LocalAppData', ''), r'Mozilla Firefox\firefox.exe'),
-        shutil.which('firefox') or ''
-    ]
-    for ff_exe in firefox_candidates:
-        if ff_exe and os.path.isfile(ff_exe):
-            try:
-                ff_prof = _prepare_firefox_app_profile()
-                si = subprocess.STARTUPINFO()
-                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                si.wShowWindow = 3  # SW_SHOWMAXIMIZED (Full 16:9 screen above taskbar)
-                proc = subprocess.Popen(
-                    [ff_exe, '-no-remote', '-profile', ff_prof, '-new-window', url],
-                    startupinfo=si
-                )
-                if is_owner:
-                    threading.Thread(target=_watch_window_and_exit, args=(proc,), daemon=True).start()
-                return
-            except Exception:
-                pass
+    # 2. Try Firefox in Dedicated Chromeless Native-Look App Window (Zero Tabs, Zero URL Bar, Maximized)
+    ff_exe = _find_firefox_exe()
+    if ff_exe:
+        try:
+            ff_prof = _prepare_firefox_app_profile()
+            _log_launch(f"Launching Firefox App Window: {ff_exe} (profile: {ff_prof})")
+            proc = _safe_popen([ff_exe, '-no-remote', '-profile', ff_prof, url], maximized=True)
+            if is_owner:
+                threading.Thread(target=_watch_window_and_exit, args=(proc,), daemon=True).start()
+            return
+        except Exception as e:
+            _log_launch(f"Firefox App Window failed: {e}")
 
-    # 3. Last-resort fallback
-    try:
-        webbrowser.open(url)
-    except Exception:
-        pass
+    # 3. Last-resort fallback to default browser
+    _open_url_in_normal_firefox(url)
 
 
 if __name__ == '__main__':
-    use_normal_browser = ('--browser' in sys.argv)
+    _reset_launch_log()
+    use_normal_firefox = ('--firefox' in sys.argv) or ('--browser' in sys.argv)
+    _log_launch(f"Start JohnnyChess | frozen={IS_FROZEN} | firefox_mode={use_normal_firefox} | app_dir={APP_DIR}")
 
-    if _is_existing_server_running(5000):
-        _open_desktop_app_window(5000, force_normal_browser=use_normal_browser, is_owner=False)
+    existing_port = _find_running_server_port(5000, 6)
+    if existing_port is not None:
+        _log_launch(f"Reusing existing server on port {existing_port}")
+        _open_desktop_app_window(existing_port, force_normal_firefox=use_normal_firefox, is_owner=False)
         sys.exit(0)
 
     _boot_initial_engine()
+    _log_launch(f"Engine state: {engine_state['real_name']} | path={engine_state['path']}")
     port = _pick_free_port(5000)
+    _log_launch(f"Serving on http://127.0.0.1:{port}")
 
     threading.Thread(
         target=_open_desktop_app_window,
-        args=(port, use_normal_browser, True),
+        args=(port, use_normal_firefox, True),
         daemon=True
     ).start()
 
