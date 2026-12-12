@@ -1,4 +1,4 @@
-name: Build Pure Native Windows 32-bit EXE (Zero Browser + Zero CMD)
+name: Build JohnnyChess Windows 32-bit Setup Installer (Full Web App)
 
 on:
   workflow_dispatch:
@@ -11,17 +11,9 @@ on:
         options:
           - sf_11
           - sf_14.1
-      build_mode:
-        description: 'Output Type (onefile = Single .exe, onedir = Faster Folder)'
-        required: true
-        default: 'onefile'
-        type: choice
-        options:
-          - onefile
-          - onedir
 
 jobs:
-  build-win32:
+  build-win32-installer:
     runs-on: windows-2022
 
     steps:
@@ -84,66 +76,117 @@ jobs:
           python-version: '3.7.9'
           architecture: 'x86'
 
-      - name: Install Native Desktop Dependencies (Zero Browser)
+      - name: Install Python 3.7 Dependencies & Win7-Safe PyInstaller
         run: |
           python -m pip install --upgrade "pip<24.1"
-          pip install "Pillow==9.5.0" "chess==1.9.4" "pyinstaller==5.13.2"
-          python -c "import tkinter, PIL, chess; print('ALL NATIVE DEPS OK')"
+          pip install "flask==2.2.5" "werkzeug==2.2.3" "chess==1.9.4" "waitress==2.1.2" "pyinstaller==5.13.2"
 
-      - name: Build Pure Native JohnnyChess.exe (Zero Chrome/Firefox, Zero CMD)
+      - name: Build Full-Feature JohnnyChess (app.py + Responsive UI + All Static Assets)
         shell: pwsh
         run: |
-          $mode = "${{ inputs.build_mode }}"
-          if ([string]::IsNullOrWhiteSpace($mode)) { $mode = "onefile" }
-
           $argsList = @(
             "--noconfirm",
             "--clean",
-            "--$mode",
-            "--windowed",
+            "--onedir",
+            "--console",
             "--name", "JohnnyChess",
+            "--add-data", "templates;templates",
+            "--add-data", "static;static",
             "--add-binary", "engines/stockfish.exe;engines"
           )
 
-          if (Test-Path "static/img") {
-            $argsList += @("--add-data", "static/img;static/img")
-          }
-          if (Test-Path "static/sounds") {
-            $argsList += @("--add-data", "static/sounds;static/sounds")
-          }
           if (Test-Path "eco_openings_full.json") {
             $argsList += @("--add-data", "eco_openings_full.json;.")
           }
-
-          pyinstaller @argsList desktop_app.py
-
-          if ($mode -eq "onefile") {
-            New-Item -ItemType Directory -Force -Path "release_pkg" | Out-Null
-            Copy-Item "dist/JohnnyChess.exe" "release_pkg/JohnnyChess.exe" -Force
-            if (Test-Path "engine_hw_config.json") {
-              Copy-Item "engine_hw_config.json" "release_pkg/engine_hw_config.json" -Force
-            }
-          } else {
-            New-Item -ItemType Directory -Force -Path "dist/JohnnyChess/engines" | Out-Null
-            Copy-Item "engines/stockfish.exe" "dist/JohnnyChess/engines/stockfish.exe" -Force
-            if (Test-Path "engine_hw_config.json") {
-              Copy-Item "engine_hw_config.json" "dist/JohnnyChess/engine_hw_config.json" -Force
-            }
-            Compress-Archive -Path "dist/JohnnyChess" -DestinationPath "release_pkg_folder.zip" -Force
+          if (Test-Path "chessthemes.zip") {
+            $argsList += @("--add-data", "chessthemes.zip;.")
           }
 
-      - name: Upload Pure Native Single EXE Artifact
-        if: ${{ inputs.build_mode == 'onefile' || inputs.build_mode == '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: JohnnyChess_PureNative_Win32_EXE
-          path: release_pkg/
-          retention-days: 30
+          pyinstaller @argsList app.py
 
-      - name: Upload Pure Native Portable Folder Artifact
-        if: ${{ inputs.build_mode == 'onedir' }}
+          New-Item -ItemType Directory -Force -Path "dist/JohnnyChess/engines" | Out-Null
+          Copy-Item "engines/stockfish.exe" "dist/JohnnyChess/engines/stockfish.exe" -Force
+
+          if (Test-Path "engine_hw_config.json") {
+            Copy-Item "engine_hw_config.json" "dist/JohnnyChess/engine_hw_config.json" -Force
+          }
+
+      - name: Create Windows 7 32-bit Setup Installer (Program Files + Auto Desktop Shortcut)
+        shell: pwsh
+        run: |
+          $nsisExe = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $nsisExe)) {
+            choco install nsis -y
+          }
+
+          $nsiScript = @'
+          !include "MUI2.nsh"
+
+          Name "Johnny Chess"
+          OutFile "JohnnyChess_Setup.exe"
+          InstallDir "$PROGRAMFILES\JohnnyChess"
+          InstallDirRegKey HKLM "Software\JohnnyChess" "InstallDir"
+          RequestExecutionLevel admin
+
+          !define MUI_ABORTWARNING
+          !define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess.exe"
+          !define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess now"
+
+          !insertmacro MUI_PAGE_WELCOME
+          !insertmacro MUI_PAGE_DIRECTORY
+          !insertmacro MUI_PAGE_INSTFILES
+          !insertmacro MUI_PAGE_FINISH
+
+          !insertmacro MUI_UNPAGE_CONFIRM
+          !insertmacro MUI_UNPAGE_INSTFILES
+
+          !insertmacro MUI_LANGUAGE "English"
+
+          Section "Install"
+            SetShellVarContext all
+            SetOutPath "$INSTDIR"
+            File /r "dist\JohnnyChess\*"
+
+            ; Allow saving PGNs, match database & themes inside C:\Program Files\JohnnyChess on Win7
+            nsExec::ExecToLog 'icacls "$INSTDIR" /grant *S-1-5-32-545:(OI)(CI)F /T /Q'
+
+            WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+            CreateDirectory "$SMPROGRAMS\Johnny Chess"
+            CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess.lnk" "$INSTDIR\JohnnyChess.exe"
+            CreateShortCut "$SMPROGRAMS\Johnny Chess\Uninstall Johnny Chess.lnk" "$INSTDIR\Uninstall.exe"
+            CreateShortCut "$DESKTOP\Johnny Chess.lnk" "$INSTDIR\JohnnyChess.exe"
+
+            WriteRegStr HKLM "Software\JohnnyChess" "InstallDir" "$INSTDIR"
+            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Offline 32-bit)"
+            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "InstallLocation" "$INSTDIR"
+            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "Publisher" "Johnny Chess"
+            WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "NoModify" 1
+            WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "NoRepair" 1
+          SectionEnd
+
+          Section "Uninstall"
+            SetShellVarContext all
+            Delete "$DESKTOP\Johnny Chess.lnk"
+            RMDir /r "$SMPROGRAMS\Johnny Chess"
+            RMDir /r "$INSTDIR"
+            DeleteRegKey HKLM "Software\JohnnyChess"
+            DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess"
+          SectionEnd
+          '@
+
+          Set-Content -Path "installer.nsi" -Value $nsiScript -Encoding ASCII
+
+          & $nsisExe "installer.nsi"
+          if (-not (Test-Path "JohnnyChess_Setup.exe")) {
+            throw "Failed to generate JohnnyChess_Setup.exe!"
+          }
+          Get-Item "JohnnyChess_Setup.exe" | Select-Object Name, Length
+
+      - name: Upload JohnnyChess_Setup.exe Installer
         uses: actions/upload-artifact@v4
         with:
-          name: JohnnyChess_PureNative_Win32_Folder
-          path: release_pkg_folder.zip
+          name: JohnnyChess_Win32_Setup_Installer
+          path: JohnnyChess_Setup.exe
           retention-days: 30
