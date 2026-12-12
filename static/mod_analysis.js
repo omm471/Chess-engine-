@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_analysis.js (v131 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   static/mod_analysis.js (v132 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
        Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
        Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
@@ -519,7 +519,7 @@ window.applyKundliClassifierSummary = function(summary) {
         var bNm = (bNameEl && bNameEl.innerText) ? bNameEl.innerText.trim() : 'Black';
         var summaryHtml = '<b>Coach Summary:</b> ' + wNm + ' played at <b>' + w.accuracy + '%</b> accuracy (Est. ' + w.est_elo +
                           ' ELO) while ' + bNm + ' played at <b>' + b.accuracy + '%</b> accuracy (Est. ' + b.est_elo + ' ELO).';
-        var csById = document.getElementById('kundli-coach-summary') || document.getElementById('k-coach-summary') || document.getElementById('coach-summary-text');
+        var csById = document.getElementById('kundli-verdict-text') || document.getElementById('kundli-coach-summary') || document.getElementById('k-coach-summary') || document.getElementById('coach-summary-text');
         if (csById) {
             csById.innerHTML = summaryHtml;
         } else {
