@@ -1,10 +1,10 @@
 /* ============================================================================
-   static/mod_core.js (v131 - 32-bit / 1GB RAM Pentium PC Optimized)
+   static/mod_core.js (v132 - 32-bit / 1GB RAM PC + Chess.com Classifier Wiring)
    - Offline-Safe Piece Theme Fallback (zero broken images offline)
    - Low-RAM Audio Engine (1 Audio instance per sound, no WebAudio RAM bloat)
    - Zero-Lag Dragging on Intel Pentium (removed heavy CSS drop-shadow filters)
    - Safe Pentium Defaults (Think Time 0.5s, Depth 12, Eval Depth 10)
-   - Older 32-bit Browser Fixes (replaced CSS inset:0, safe Fullscreen Promise)
+   - Wired for /eval MultiPV-2 + FEN Book + /classify_move (Book/Brilliant/Great/Miss)
    - Local Elo Rating Calibration, Single Match Session & PvP/PvB/BvB/EvE Support
    ============================================================================ */
 
@@ -39,7 +39,10 @@ window.currentMatchSessionId = localStorage.getItem('chess_current_session_id') 
 
 var gameHistory = [{
     fen: game.fen(), move: null, moveObj: null, soundType: 'move',
-    evalScore: 50.0, evalText: "0.0", cp: 0, bestMoveUci: "", bestMoveSan: ""
+    evalScore: 51.8, evalText: "+0.2", cp: 20,
+    bestMoveUci: "", bestMoveSan: "",
+    nextBestUci: "e2e4", nextBestSan: "e4", nextSecondCp: 15,
+    in_book: true
 }];
 var historyIndex = 0;
 
@@ -93,7 +96,7 @@ const soundPaths = {
 };
 
 function getAudioCtx() {
-    return null; // Disabled WebAudio PCM decoding to save RAM on 1GB PC
+    return null;
 }
 
 function preloadAllSounds() {
@@ -359,7 +362,6 @@ window.applySetupAndStart = function() {
         blackIncrement = inc;
     }
 
-    // Bot Think & Depth Settings (capped safely for Pentium CPU)
     let thinkEl = safeEl('setup-think-time');
     if (thinkEl) {
         engineThinkTime = parseFloat(thinkEl.value) || 0.5;
@@ -450,7 +452,20 @@ function renderBoard() {
     let lastMove = (historyIndex > 0 && gameHistory[historyIndex]) ? gameHistory[historyIndex].move : null;
     let lastClassification = (historyIndex > 0 && gameHistory[historyIndex]) ? gameHistory[historyIndex].classification : null;
 
-    let showBadgesNow = isMatchOver() || isAnalysisBranchMode || liveFeedbackEnabled;
+    let liveSel = safeEl('setting-live-feedback');
+    let liveOn = liveSel ? (liveSel.value === 'on') : liveFeedbackEnabled;
+    let isReviewing = (!isLiveTip) || isMatchOver() || isAnalysisBranchMode;
+    let isSpecialBadge = Boolean(
+        lastClassification && (
+            lastClassification.key === 'book' ||
+            lastClassification.key === 'brilliant' ||
+            lastClassification.key === 'great' ||
+            lastClassification.label === 'Book' ||
+            lastClassification.label === 'Brilliant' ||
+            lastClassification.label === 'Great'
+        )
+    );
+    let showBadgesNow = isReviewing || liveOn || isSpecialBadge;
 
     for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
@@ -473,9 +488,23 @@ function renderBoard() {
                 });
             }
 
+            // Crisp Chess.com SVG Badge (Book / Brilliant / Great / Best / Miss / Blunder)
             if (lastMove && lastMove.to === sqName && lastClassification && showBadgesNow) {
-                sqDiv.append($('<div>').addClass('move-badge').css('background-color', lastClassification.color).text(lastClassification.symbol));
+                let meta = (window.JC_BADGE_META && lastClassification.key && window.JC_BADGE_META[lastClassification.key])
+                    ? window.JC_BADGE_META[lastClassification.key]
+                    : lastClassification;
+                let badgeDiv = $('<div>')
+                    .addClass('jc-chesscom-badge' + (lastClassification.key === 'brilliant' ? ' jc-badge-brilliant' : ''))
+                    .attr('title', (lastClassification.label || '') + (lastClassification.reason ? (' — ' + lastClassification.reason) : ''))
+                    .css({ 'background-color': meta.color || '#81b64c', 'color': meta.text || '#ffffff' });
+                if (meta.svg) {
+                    badgeDiv.html(meta.svg);
+                } else {
+                    badgeDiv.text(meta.symbol || '');
+                }
+                sqDiv.append(badgeDiv);
             }
+
             let moveOption = currentLegalMoves.find(m => m.to === sqName);
             if (moveOption) {
                 sqDiv.append($('<div>').addClass(moveOption.flags && (moveOption.flags.includes('c') || moveOption.flags.includes('e')) ? 'legal-capture' : 'legal-dot'));
@@ -500,6 +529,10 @@ function renderBoard() {
             }
             boardEl.append(sqDiv);
         }
+    }
+
+    if (typeof window.syncMoveHistoryBadges === 'function') {
+        try { window.syncMoveHistoryBadges(); } catch (e) {}
     }
 }
 
@@ -627,7 +660,6 @@ function showGhostPiece(imgUrl, clientX, clientY) {
     let anySq = document.querySelector('.square');
     let sqSize = anySq ? anySq.clientWidth : 40;
 
-    // Removed heavy CSS filter:drop-shadow for smooth 32-bit Pentium CPU dragging
     ghost.style.cssText = `
         position: fixed !important;
         pointer-events: none !important;
@@ -913,10 +945,20 @@ function executeHumanMove(fromSq, toSq, promoPiece = null) {
         soundType: sndType,
         bestMoveUci: prevRec && prevRec.nextBestUci ? prevRec.nextBestUci : "",
         bestMoveSan: prevRec && prevRec.nextBestSan ? prevRec.nextBestSan : "",
+        prevSecondCp: (prevRec && prevRec.nextSecondCp !== undefined) ? prevRec.nextSecondCp : null,
         evalScore: instantEv.score, evalText: instantEv.text, cp: instantEv.cp
     });
     historyIndex = gameHistory.length - 1;
     let movedIdx = historyIndex;
+
+    // Puzzle mode intercept
+    if (window.activePuzzle && window.activePuzzle.isRunning && typeof window.checkPuzzlePlayerMove === 'function') {
+        let mvUci = moveObj.from + moveObj.to + (moveObj.promotion || '');
+        if (window.checkPuzzlePlayerMove(mvUci)) {
+            renderBoard();
+            return;
+        }
+    }
 
     processMoveVisuals(moveObj, movedIdx);
 
@@ -964,7 +1006,12 @@ function makeAiMove() {
             if (!data || !data.move || isAnalysisBranchMode || isMatchOver()) return;
 
             let prevIdx = gameHistory.length - 1;
-            if (data.prev_cp !== undefined && gameHistory[prevIdx]) gameHistory[prevIdx].cp = data.prev_cp;
+            let prevRec = gameHistory[prevIdx];
+            if (prevRec) {
+                if (data.prev_cp !== undefined) prevRec.cp = data.prev_cp;
+                if (data.best_uci) prevRec.nextBestUci = data.best_uci;
+                if (data.best_san) prevRec.nextBestSan = data.best_san;
+            }
 
             let moveObj = parseAndApplyUciMove(data.move);
             if (!moveObj) {
@@ -983,7 +1030,9 @@ function makeAiMove() {
             gameHistory.push({
                 fen: game.fen(), move: { from: moveObj.from, to: moveObj.to }, moveObj: moveObj,
                 soundType: sndType,
-                bestMoveUci: data.best_uci || "", bestMoveSan: data.best_san || "",
+                bestMoveUci: data.best_uci || (prevRec && prevRec.nextBestUci ? prevRec.nextBestUci : ""),
+                bestMoveSan: data.best_san || (prevRec && prevRec.nextBestSan ? prevRec.nextBestSan : ""),
+                prevSecondCp: (prevRec && prevRec.nextSecondCp !== undefined) ? prevRec.nextSecondCp : null,
                 evalScore: instantEv.score, evalText: instantEv.text, cp: instantEv.cp
             });
             historyIndex = gameHistory.length - 1;
@@ -1034,18 +1083,42 @@ function processMoveVisuals(moveObj, targetIndex) {
     try { if (window.updateOpeningExplorer) window.updateOpeningExplorer(); } catch (e) {}
     try { if (window.classifyMoveByEval) window.classifyMoveByEval(targetIndex); } catch (e) {}
 
-    // Lightweight background eval depth for 32-bit Pentium CPU
-    $.post('/eval', { fen: rec.fen, depth: (isAutoBotMode() ? 8 : 10), time: 0.12, _t: Date.now() }, function(data) {
+    // Lightweight background MultiPV-2 + FEN Book eval (Pentium 32-bit safe)
+    $.post('/eval', { fen: rec.fen, depth: (isAutoBotMode() ? 8 : 10), time: 0.14, mpv2: 1, _t: Date.now() }, function(data) {
         if (data && gameHistory[targetIndex]) {
-            gameHistory[targetIndex].evalScore = data.score;
-            gameHistory[targetIndex].evalText = data.text;
-            if (data.cp !== undefined) gameHistory[targetIndex].cp = data.cp;
+            let cur = gameHistory[targetIndex];
+            cur.evalScore = data.score;
+            cur.evalText = data.text;
+            if (data.cp !== undefined) cur.cp = data.cp;
             if (data.best_san) {
-                gameHistory[targetIndex].nextBestSan = data.best_san;
-                gameHistory[targetIndex].nextBestUci = data.best_uci || "";
+                cur.nextBestSan = data.best_san;
+                cur.nextBestUci = data.best_uci || "";
             }
+            if (data.second_cp !== undefined && data.second_cp !== null) {
+                cur.nextSecondCp = Number(data.second_cp);
+            }
+            if (data.in_book !== undefined) cur.in_book = Boolean(data.in_book);
+            if (data.opening) {
+                cur.opening_book = data.opening;
+                if (historyIndex === targetIndex) {
+                    let opBar = safeEl('opening-bar');
+                    if (opBar) opBar.innerText = data.opening;
+                }
+            }
+            // Also keep next ply's bestMoveUci/prevSecondCp synced if user moved quickly
+            if (gameHistory[targetIndex + 1]) {
+                if (cur.nextBestUci && !gameHistory[targetIndex + 1].bestMoveUci) {
+                    gameHistory[targetIndex + 1].bestMoveUci = cur.nextBestUci;
+                    gameHistory[targetIndex + 1].bestMoveSan = cur.nextBestSan || "";
+                }
+                if (cur.nextSecondCp !== undefined) {
+                    gameHistory[targetIndex + 1].prevSecondCp = cur.nextSecondCp;
+                }
+            }
+
             if (historyIndex === targetIndex) updateEvalBar(targetIndex);
             try { if (window.classifyMoveByEval) window.classifyMoveByEval(targetIndex); } catch (e) {}
+            try { if (window.classifyMoveFromServer) window.classifyMoveFromServer(targetIndex); } catch (e) {}
             try { if (window.drawAllEvalGraphs) window.drawAllEvalGraphs(); } catch (e) {}
         }
     });
@@ -1243,7 +1316,8 @@ function updateStatus() {
 
 function triggerGameOverSequence(title, subtitle) {
     syncEloBadgeVisibility();
-    if (window.updateAccuracySummary) window.updateAccuracySummary();
+    if (window.runFullGameClassifierSync) window.runFullGameClassifierSync();
+    else if (window.updateAccuracySummary) window.updateAccuracySummary();
     if (window.saveCurrentMatchToVault) window.saveCurrentMatchToVault(title);
     safeText('modal-title', title);
     safeText('modal-subtitle', subtitle);
@@ -1283,10 +1357,13 @@ window.startGame = function(fromSetup = false) {
     localStorage.removeItem('chess_current_db_id');
 
     game.reset();
-    let initEv = window.computeInstantEvalFromFen ? window.computeInstantEvalFromFen(game.fen()) : { score: 50.0, text: "0.0", cp: 0 };
+    let initEv = window.computeInstantEvalFromFen ? window.computeInstantEvalFromFen(game.fen()) : { score: 51.8, text: "+0.2", cp: 20 };
     gameHistory = [{
         fen: game.fen(), move: null, moveObj: null, soundType: 'move',
-        evalScore: initEv.score, evalText: initEv.text, cp: 0, bestMoveUci: "", bestMoveSan: ""
+        evalScore: initEv.score, evalText: initEv.text, cp: initEv.cp || 20,
+        bestMoveUci: "", bestMoveSan: "",
+        nextBestUci: "e2e4", nextBestSan: "e4", nextSecondCp: 15,
+        in_book: true
     }];
     historyIndex = 0;
     syncEloBadgeVisibility();
@@ -1369,9 +1446,16 @@ function showAnalysisStatus() {
     if (window.updateOpeningExplorer) window.updateOpeningExplorer();
     if (historyIndex === 0) { $('#status').text("Start of Game (Click Hint or move a piece to analyze)"); return; }
     let rec = gameHistory[historyIndex];
+    if (rec && rec.opening_book) {
+        let opBar = safeEl('opening-bar');
+        if (opBar) opBar.innerText = rec.opening_book;
+    }
     if (rec && rec.moveObj) {
-        let clsTxt = rec.classification ? ` (${rec.classification.label})` : "";
-        let bestTxt = rec.bestMoveSan ? ` • Best was ${rec.bestMoveSan}` : "";
+        let cls = rec.classification;
+        let clsTxt = cls ? ` (${cls.label}${cls.symbol ? ' ' + cls.symbol : ''})` : "";
+        let bestTxt = (rec.bestMoveSan && (!cls || (cls.key !== 'book' && cls.key !== 'best' && cls.key !== 'brilliant' && cls.key !== 'great')))
+            ? ` • Best: ${rec.bestMoveSan}`
+            : (cls && cls.reason ? ` • ${cls.reason}` : "");
         $('#status').text(`Move ${historyIndex}: ${rec.moveObj.san}${clsTxt}${bestTxt}`);
     }
 }
@@ -1417,38 +1501,50 @@ window.offerDrawToBot = function() {
     }
 };
 
-window.requestHint = function() {
-    if (isMatchOver() || (gameMode === 'pvb' && game.turn() !== playerColor)) return;
-    let lastRec = gameHistory[gameHistory.length - 1];
-    if (lastRec && lastRec.bestMoveUci && lastRec.bestMoveUci.length >= 4) {
-        let from = lastRec.bestMoveUci.substring(0, 2);
-        let to = lastRec.bestMoveUci.substring(2, 4);
-        selectedSquare = from;
-        currentLegalMoves = game.moves({ square: from, verbose: true });
-        updateSelectionAndDotsInPlace();
-        let fromCoord = sqToSvgCoords(from), toCoord = sqToSvgCoords(to);
-        let svg = safeEl('arrow-overlay');
-        if (svg) {
-            svg.innerHTML = `<line x1="${fromCoord.x}" y1="${fromCoord.y}" x2="${toCoord.x}" y2="${toCoord.y}" stroke="#f0c15c" stroke-width="4.5" stroke-linecap="round" opacity="0.9" />`;
+window.fetchEngineHint = function() {
+    let activeRec = gameHistory[historyIndex] || gameHistory[gameHistory.length - 1];
+    let targetFen = activeRec ? activeRec.fen : game.fen();
+    if (!isAnalysisBranchMode && isMatchOver() && historyIndex === gameHistory.length - 1) return;
+
+    function _renderHint(from, to, label) {
+        if (historyIndex === gameHistory.length - 1 && !isMatchOver()) {
+            selectedSquare = from;
+            currentLegalMoves = game.moves({ square: from, verbose: true });
+            updateSelectionAndDotsInPlace();
         }
-        $('#status').text(`Hint: ${lastRec.bestMoveSan || lastRec.bestMoveUci}`);
-    } else {
-        $.post('/eval', { fen: game.fen(), depth: 10, time: 0.18 }, function(data) {
-            if (data && data.best_uci && data.best_uci.length >= 4) {
-                let from = data.best_uci.substring(0, 2);
-                let to = data.best_uci.substring(2, 4);
-                selectedSquare = from;
-                currentLegalMoves = game.moves({ square: from, verbose: true });
-                updateSelectionAndDotsInPlace();
-                let fromCoord = sqToSvgCoords(from), toCoord = sqToSvgCoords(to);
-                let svg = safeEl('arrow-overlay');
-                if (svg) {
-                    svg.innerHTML = `<line x1="${fromCoord.x}" y1="${fromCoord.y}" x2="${toCoord.x}" y2="${toCoord.y}" stroke="#f0c15c" stroke-width="4.5" stroke-linecap="round" opacity="0.9" />`;
-                }
-                $('#status').text(`Hint: ${data.best_san || data.best_uci}`);
+        if (typeof window.drawArrow === 'function') {
+            window.drawArrow(from, to, 'rgba(240, 193, 92, 0.92)');
+        } else {
+            let fromCoord = sqToSvgCoords(from), toCoord = sqToSvgCoords(to);
+            let svg = safeEl('arrow-overlay');
+            if (svg) {
+                svg.innerHTML = `<line x1="${fromCoord.x}" y1="${fromCoord.y}" x2="${toCoord.x}" y2="${toCoord.y}" stroke="#f0c15c" stroke-width="4.5" stroke-linecap="round" opacity="0.9" />`;
             }
-        });
+        }
+        $('#status').text(`Hint: ${label}`);
     }
+
+    if (activeRec && activeRec.nextBestUci && activeRec.nextBestUci.length >= 4) {
+        _renderHint(activeRec.nextBestUci.substring(0, 2), activeRec.nextBestUci.substring(2, 4), activeRec.nextBestSan || activeRec.nextBestUci);
+        return;
+    }
+
+    $('#status').text('Calculating best hint...');
+    $.post('/eval', { fen: targetFen, depth: 10, time: 0.18, mpv2: 1 }, function(data) {
+        if (data && data.best_uci && data.best_uci.length >= 4) {
+            if (activeRec) {
+                activeRec.nextBestUci = data.best_uci;
+                activeRec.nextBestSan = data.best_san || data.best_uci;
+            }
+            _renderHint(data.best_uci.substring(0, 2), data.best_uci.substring(2, 4), data.best_san || data.best_uci);
+        }
+    });
+};
+
+window.requestHint = function() {
+    if (isMatchOver() && !isAnalysisBranchMode) return;
+    if (gameMode === 'pvb' && !isAnalysisBranchMode && game.turn() !== playerColor && historyIndex === gameHistory.length - 1) return;
+    window.fetchEngineHint();
 };
 
 window.openToolsMenuModal = function() {
@@ -1458,6 +1554,7 @@ window.openToolsMenuModal = function() {
 window.openDeepReport = function() {
     safeDisplay('kundli-modal', 'flex');
     if (window.runDeepKundliScan) window.runDeepKundliScan(false);
+    if (window.runFullGameClassifierSync) window.runFullGameClassifierSync();
 };
 
 window.toggleSidebarDrawer = function(force) {
@@ -1617,7 +1714,6 @@ function autoResumePreviousMatch() {
 $(document).ready(function() {
     bindPieceDragAndDropEvents();
 
-    // Lightweight selection highlight (no heavy CSS filter/drop-shadow)
     $('head').append(`
         <style>
             .square.selected .piece {
