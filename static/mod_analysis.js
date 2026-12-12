@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_analysis.js (v128 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   static/mod_analysis.js (v129 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
        Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
        Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
@@ -311,6 +311,7 @@ window.classifyMoveFromServer = function(idx, force) {
         }
 
         window.renderBoardMoveBadge();
+        window.updateCoachReasoningBanner();
         window.syncMoveHistoryBadges();
         window.updateAccuracySummary();
         window.drawAllEvalGraphs();
@@ -388,6 +389,7 @@ window.runFullGameClassifierSync = function(onDone) {
                 window.applyKundliClassifierSummary(resp.summary);
             }
             window.renderBoardMoveBadge();
+            window.updateCoachReasoningBanner();
             window.syncMoveHistoryBadges();
             window.drawAllEvalGraphs();
             if (typeof onDone === 'function') onDone(resp);
@@ -596,6 +598,42 @@ window.renderBoardMoveBadge = function() {
         'style="background:' + (meta.color || '#81b64c') + ';color:' + (meta.text || '#fff') + ';">' +
         innerHtml + '</div>'
     );
+};
+
+
+window.updateCoachReasoningBanner = function() {
+    var bubble = document.getElementById('coach-bubble');
+    if (!bubble || typeof gameHistory === 'undefined' || !gameHistory || typeof historyIndex === 'undefined') return;
+
+    var isReviewing = (historyIndex < gameHistory.length - 1) ||
+                      (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
+                      (typeof isMatchOver === 'function' && isMatchOver());
+    var liveSel = document.getElementById('setting-live-feedback');
+    var liveOn = liveSel ? (liveSel.value === 'on') : (localStorage.getItem('chess_live_feedback') === 'on');
+
+    if (historyIndex <= 0 || historyIndex >= gameHistory.length || (!isReviewing && !liveOn)) {
+        return;
+    }
+
+    var rec = gameHistory[historyIndex];
+    if (!rec || !rec.moveObj) return;
+    var cls = rec.classification || window.classifyMoveByEval(historyIndex);
+    if (!cls) return;
+
+    var meta = window.JC_BADGE_META[cls.key] || cls;
+    var iconHtml = '<span class="jc-k-icon" style="width:18px;height:18px;margin-right:6px;background:' + (meta.color || '#81b64c') + ';color:' + (meta.text || '#fff') + ';">' +
+                   window.jcBuildBadgeInnerHtml(cls.key, cls) + '</span>';
+    var depthTag = rec.evalDepth ? (' <span style="color:#888;font-size:10px;">(D' + rec.evalDepth + ')</span>') : '';
+    var reasonText = cls.reason || cls.label || '';
+
+    bubble.style.display = 'flex';
+    bubble.style.borderLeftColor = meta.color || '#81b64c';
+    bubble.innerHTML = iconHtml +
+        '<div style="line-height:1.35;min-width:0;">' +
+        '<b style="color:' + (meta.color || '#fff') + ';">' + (cls.label || '') + '</b>' +
+        ' <span style="color:#aaa;">(' + rec.moveObj.san + ')</span>' + depthTag +
+        ' <span style="color:#e4e4e4;">· ' + reasonText + '</span>' +
+        '</div>';
 };
 
 window.syncMoveHistoryBadges = function() {
@@ -955,6 +993,11 @@ window.injectPgnAnalyzerBox = function() {
             '<button type="button" onclick="document.getElementById(\'jc-pgn-import-input\').value=\'\';" style="background:#2c2a27;color:#ccc;border:1px solid #444;padding:7px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Clear</button>' +
         '</div>';
     progWrap.parentNode.insertBefore(box, progWrap);
+    var dSel = document.getElementById('report-depth-select');
+    if (dSel) {
+        if (!dSel.querySelector('option[value="16"]')) { var o16 = document.createElement('option'); o16.value = '16'; o16.text = 'Depth 16 (Pro NNUE)'; dSel.appendChild(o16); }
+        dSel.value = '14';
+    }
 
     var fileInput = document.getElementById('jc-pgn-file-input');
     var dropZone = document.getElementById('jc-pgn-dropzone');
@@ -1098,43 +1141,62 @@ window.runFullPgnStockfishScan = function() {
     _jcPgnScanToken++;
     var myToken = _jcPgnScanToken;
     var depthSel = document.getElementById('report-depth-select');
+    if (depthSel && !depthSel.querySelector('option[value="16"]')) {
+        var opt16 = document.createElement('option');
+        opt16.value = '16';
+        opt16.text = 'Depth 16 (Pro NNUE)';
+        depthSel.appendChild(opt16);
+    }
     var scanDepth = depthSel ? parseInt(depthSel.value, 10) : 14;
-    if (isNaN(scanDepth) || scanDepth < 8) scanDepth = 14;
+    if (isNaN(scanDepth) || scanDepth < 10) scanDepth = 12;
 
     var modeSel = document.getElementById('jc-deep-engine-mode');
     var engMode = modeSel ? modeSel.value : 'cloud';
+    var activeMode = engMode;
 
     var total = gameHistory.length;
     var progTxt = document.getElementById('kundli-progress-text');
     var progFill = document.getElementById('kundli-progress-fill');
-    var lastSrc = engMode;
+    var lastSrc = activeMode;
+    var lastDepth = scanDepth;
 
     function scanStep(idx) {
         if (myToken !== _jcPgnScanToken) return;
         if (idx >= total) {
-            if (progTxt) progTxt.innerText = 'Classifying Brilliants, Greats, Books & Blunders...';
+            if (progTxt) progTxt.innerText = 'Running Tactical Concepts, Sacrifices & Coach Reasoning...';
             if (progFill) progFill.style.width = '100%';
-            // Release Local SF18 NNUE from RAM after deep scan completes (1GB RAM PC protection)
             $.post('/release_deep_engine', {});
             window.runFullGameClassifierSync(function() {
-                if (progTxt) progTxt.innerText = 'Deep Analysis Complete (' + lastSrc + ' • D' + scanDepth + ')!';
+                if (progTxt) progTxt.innerText = 'Deep Analysis Complete (' + lastSrc + ' • D' + lastDepth + ')!';
+                window.updateCoachReasoningBanner();
             });
             return;
         }
 
         var pct = Math.round(((idx + 1) / total) * 100);
-        if (progTxt) progTxt.innerText = 'Analyzing ' + (idx + 1) + '/' + total + ' via ' + lastSrc + '...';
+        if (progTxt) progTxt.innerText = 'Analyzing ' + (idx + 1) + '/' + total + ' via ' + lastSrc + ' (D' + lastDepth + ')...';
         if (progFill) progFill.style.width = pct + '%';
+
+        // Generous safety timeout so Pentium PC finishes true Depth 12-16 (fixes -2.3 -> +3.8 horizon bug!)
+        var stepTime = (activeMode === 'local_fast') ? 3.5 : 4.5;
 
         $.post('/deep_eval', {
             fen: gameHistory[idx].fen,
             depth: scanDepth,
-            time: (engMode === 'local_fast' ? 0.16 : 0.35),
-            mode: engMode
+            time: stepTime,
+            mode: activeMode
         }, function(data) {
             if (myToken !== _jcPgnScanToken) return;
             if (data && gameHistory[idx]) {
                 if (data.source) lastSrc = data.source;
+                if (data.depth) {
+                    lastDepth = Number(data.depth);
+                    gameHistory[idx].evalDepth = lastDepth;
+                }
+                // If PC is offline, switch remaining moves directly to local_deep to avoid waiting on cloud timeout
+                if (data.cloud_offline && activeMode === 'cloud') {
+                    activeMode = 'local_deep';
+                }
                 gameHistory[idx].cp = (data.cp !== undefined) ? Number(data.cp) : 0;
                 gameHistory[idx].evalScore = (data.score !== undefined) ? Number(data.score) : 50.0;
                 gameHistory[idx].evalText = data.text || '0.0';
@@ -1192,6 +1254,7 @@ $(document).ready(function() {
                     window.classifyMoveFromServer(historyIndex);
                 }
                 window.renderBoardMoveBadge();
+                window.updateCoachReasoningBanner();
                 window.syncMoveHistoryBadges();
             } catch (e) {}
             return out;
