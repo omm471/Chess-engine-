@@ -1,4 +1,4 @@
-name: Build JohnnyChess Windows 32-bit Dual Setup (Web + Pure Native)
+name: Build JohnnyChess Windows 32-bit Setup (Full 16-9 Dedicated App)
 
 on:
   workflow_dispatch:
@@ -76,110 +76,33 @@ jobs:
           python-version: '3.7.9'
           architecture: 'x86'
 
-      - name: Install Python 3.7 Dependencies (Web + Pure Native)
+      - name: Install Python 3.7 Dependencies & Win7-Safe PyInstaller
         run: |
           python -m pip install --upgrade "pip<24.1"
-          pip install "flask==2.2.5" "werkzeug==2.2.3" "chess==1.9.4" "waitress==2.1.2" "Pillow==9.5.0" "pyinstaller==5.13.2"
-          python -c "import flask, waitress, tkinter, PIL, chess; print('ALL DEPS OK')"
+          pip install "flask==2.2.5" "werkzeug==2.2.3" "chess==1.9.4" "waitress==2.1.2" "pyinstaller==5.13.2"
 
-      - name: Build Dual Zero-CMD EXEs (JohnnyChess_Web.exe + JohnnyChess_Native.exe)
+      - name: Build Zero-CMD JohnnyChess.exe (100% Full Original App + Themes)
         shell: pwsh
         run: |
-          $specContent = @'
-          # -*- mode: python ; coding: utf-8 -*-
-          import os
-
-          shared_datas = [
-              ('templates', 'templates'),
-              ('static', 'static'),
-          ]
-          if os.path.exists('eco_openings_full.json'):
-              shared_datas.append(('eco_openings_full.json', '.'))
-          if os.path.exists('chessthemes.zip'):
-              shared_datas.append(('chessthemes.zip', '.'))
-
-          shared_binaries = [
-              ('engines/stockfish.exe', 'engines'),
-          ]
-
-          a_web = Analysis(
-              ['app.py'],
-              pathex=[],
-              binaries=shared_binaries,
-              datas=shared_datas,
-              hiddenimports=[],
-              hookspath=[],
-              runtime_hooks=[],
-              excludes=[],
-              noarchive=False,
-          )
-          pyz_web = PYZ(a_web.pure, a_web.zipped_data)
-          exe_web = EXE(
-              pyz_web,
-              a_web.scripts,
-              [],
-              exclude_binaries=True,
-              name='JohnnyChess_Web',
-              debug=False,
-              bootloader_ignore_signals=False,
-              strip=False,
-              upx=False,
-              console=False,
+          $argsList = @(
+            "--noconfirm",
+            "--clean",
+            "--onedir",
+            "--windowed",
+            "--name", "JohnnyChess",
+            "--add-data", "templates;templates",
+            "--add-data", "static;static",
+            "--add-binary", "engines/stockfish.exe;engines"
           )
 
-          has_native = os.path.exists('desktop_app.py')
-          if has_native:
-              a_nat = Analysis(
-                  ['desktop_app.py'],
-                  pathex=[],
-                  binaries=[],
-                  datas=[],
-                  hiddenimports=[],
-                  hookspath=[],
-                  runtime_hooks=[],
-                  excludes=[],
-                  noarchive=False,
-              )
-              pyz_nat = PYZ(a_nat.pure, a_nat.zipped_data)
-              exe_nat = EXE(
-                  pyz_nat,
-                  a_nat.scripts,
-                  [],
-                  exclude_binaries=True,
-                  name='JohnnyChess_Native',
-                  debug=False,
-                  bootloader_ignore_signals=False,
-                  strip=False,
-                  upx=False,
-                  console=False,
-              )
-              coll = COLLECT(
-                  exe_web,
-                  a_web.binaries,
-                  a_web.zipfiles,
-                  a_web.datas,
-                  exe_nat,
-                  a_nat.binaries,
-                  a_nat.zipfiles,
-                  a_nat.datas,
-                  strip=False,
-                  upx=False,
-                  name='JohnnyChess',
-              )
-          else:
-              coll = COLLECT(
-                  exe_web,
-                  a_web.binaries,
-                  a_web.zipfiles,
-                  a_web.datas,
-                  strip=False,
-                  upx=False,
-                  name='JohnnyChess',
-              )
-          '@
+          if (Test-Path "eco_openings_full.json") {
+            $argsList += @("--add-data", "eco_openings_full.json;.")
+          }
+          if (Test-Path "chessthemes.zip") {
+            $argsList += @("--add-data", "chessthemes.zip;.")
+          }
 
-          Set-Content -Path "JohnnyChessDual.spec" -Value $specContent -Encoding UTF8
-          pyinstaller --noconfirm --clean JohnnyChessDual.spec
+          pyinstaller @argsList app.py
 
           New-Item -ItemType Directory -Force -Path "dist/JohnnyChess/engines" | Out-Null
           Copy-Item "engines/stockfish.exe" "dist/JohnnyChess/engines/stockfish.exe" -Force
@@ -188,9 +111,7 @@ jobs:
             Copy-Item "engine_hw_config.json" "dist/JohnnyChess/engine_hw_config.json" -Force
           }
 
-          Get-ChildItem "dist/JohnnyChess/*.exe" | Select-Object Name, Length
-
-      - name: Create Dual Windows 7 32-bit Setup Installer (2 Desktop Shortcuts + Zero CMD)
+      - name: Create Windows 7 32-bit Setup Installer (Program Files + Auto Shortcuts)
         shell: pwsh
         run: |
           $nsisExe = "C:\Program Files (x86)\NSIS\makensis.exe"
@@ -208,8 +129,8 @@ jobs:
           RequestExecutionLevel admin
 
           !define MUI_ABORTWARNING
-          !define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess_Web.exe"
-          !define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess (Full Web UI) now"
+          !define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess.exe"
+          !define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess now"
 
           !insertmacro MUI_PAGE_WELCOME
           !insertmacro MUI_PAGE_DIRECTORY
@@ -226,23 +147,23 @@ jobs:
             SetOutPath "$INSTDIR"
             File /r "dist\JohnnyChess\*"
 
-            ; Allow saving PGNs, match database & custom themes inside C:\Program Files\JohnnyChess
+            ; Remove old mismatched shortcuts from previous installs
+            Delete "$DESKTOP\Johnny Chess (Web).lnk"
+            Delete "$DESKTOP\Johnny Chess (Pure Native).lnk"
+
+            ; Allow saving PGNs, match database & app profile inside C:\Program Files\JohnnyChess
             nsExec::ExecToLog 'icacls "$INSTDIR" /grant *S-1-5-32-545:(OI)(CI)F /T /Q'
 
             WriteUninstaller "$INSTDIR\Uninstall.exe"
 
             CreateDirectory "$SMPROGRAMS\Johnny Chess"
-            CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Web).lnk" "$INSTDIR\JohnnyChess_Web.exe"
-            CreateShortCut "$DESKTOP\Johnny Chess (Web).lnk" "$INSTDIR\JohnnyChess_Web.exe"
-
-            IfFileExists "$INSTDIR\JohnnyChess_Native.exe" 0 +3
-              CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Pure Native).lnk" "$INSTDIR\JohnnyChess_Native.exe"
-              CreateShortCut "$DESKTOP\Johnny Chess (Pure Native).lnk" "$INSTDIR\JohnnyChess_Native.exe"
-
+            CreateShortCut "$DESKTOP\Johnny Chess.lnk" "$INSTDIR\JohnnyChess.exe"
+            CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess.lnk" "$INSTDIR\JohnnyChess.exe"
+            CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Normal Browser).lnk" "$INSTDIR\JohnnyChess.exe" "--browser"
             CreateShortCut "$SMPROGRAMS\Johnny Chess\Uninstall Johnny Chess.lnk" "$INSTDIR\Uninstall.exe"
 
             WriteRegStr HKLM "Software\JohnnyChess" "InstallDir" "$INSTDIR"
-            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Web + Pure Native 32-bit)"
+            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Offline 32-bit)"
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "UninstallString" '"$INSTDIR\Uninstall.exe"'
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "InstallLocation" "$INSTDIR"
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "Publisher" "Johnny Chess"
@@ -269,9 +190,9 @@ jobs:
           }
           Get-Item "JohnnyChess_Setup.exe" | Select-Object Name, Length
 
-      - name: Upload JohnnyChess_Setup.exe Dual Installer
+      - name: Upload JohnnyChess_Setup.exe Installer
         uses: actions/upload-artifact@v4
         with:
-          name: JohnnyChess_Win32_Dual_Setup
+          name: JohnnyChess_Win32_Setup_Installer
           path: JohnnyChess_Setup.exe
           retention-days: 30
