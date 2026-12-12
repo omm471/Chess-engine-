@@ -1944,6 +1944,14 @@
                 };
                 window.syncDesktopBoardSize();
                 window.syncDesktopMovesList();
+                setTimeout(function() {
+                    window.syncDesktopBoardSize();
+                    window.syncDesktopMovesList();
+                }, 350);
+                window.addEventListener('load', function() {
+                    window.syncDesktopBoardSize();
+                    window.syncDesktopMovesList();
+                });
                 window.addEventListener('resize', function() {
                     window.syncDesktopBoardSize();
                     window.syncDesktopMovesList();
