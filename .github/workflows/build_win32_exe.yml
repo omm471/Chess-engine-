@@ -1,4 +1,4 @@
-name: Build Windows 32-bit Single EXE (Auto Stockfish + Win7 Safe)
+name: Build Pure Native Windows 32-bit EXE (Zero Browser + Zero CMD)
 
 on:
   workflow_dispatch:
@@ -84,12 +84,13 @@ jobs:
           python-version: '3.7.9'
           architecture: 'x86'
 
-      - name: Install Python 3.7 Dependencies & Win7-Safe PyInstaller
+      - name: Install Native Desktop Dependencies (Zero Browser)
         run: |
           python -m pip install --upgrade "pip<24.1"
-          pip install "flask==2.2.5" "werkzeug==2.2.3" "chess==1.9.4" "waitress==2.1.2" "pyinstaller==5.13.2"
+          pip install "Pillow==9.5.0" "chess==1.9.4" "pyinstaller==5.13.2"
+          python -c "import tkinter, PIL, chess; print('ALL NATIVE DEPS OK')"
 
-      - name: Build JohnnyChess.exe (Python 3.7 + UI + Compiled 32-bit Stockfish)
+      - name: Build Pure Native JohnnyChess.exe (Zero Chrome/Firefox, Zero CMD)
         shell: pwsh
         run: |
           $mode = "${{ inputs.build_mode }}"
@@ -99,18 +100,22 @@ jobs:
             "--noconfirm",
             "--clean",
             "--$mode",
-            "--console",
+            "--windowed",
             "--name", "JohnnyChess",
-            "--add-data", "templates;templates",
-            "--add-data", "static;static",
             "--add-binary", "engines/stockfish.exe;engines"
           )
 
+          if (Test-Path "static/img") {
+            $argsList += @("--add-data", "static/img;static/img")
+          }
+          if (Test-Path "static/sounds") {
+            $argsList += @("--add-data", "static/sounds;static/sounds")
+          }
           if (Test-Path "eco_openings_full.json") {
             $argsList += @("--add-data", "eco_openings_full.json;.")
           }
 
-          pyinstaller @argsList app.py
+          pyinstaller @argsList desktop_app.py
 
           if ($mode -eq "onefile") {
             New-Item -ItemType Directory -Force -Path "release_pkg" | Out-Null
@@ -127,18 +132,18 @@ jobs:
             Compress-Archive -Path "dist/JohnnyChess" -DestinationPath "release_pkg_folder.zip" -Force
           }
 
-      - name: Upload Single EXE Artifact
+      - name: Upload Pure Native Single EXE Artifact
         if: ${{ inputs.build_mode == 'onefile' || inputs.build_mode == '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: JohnnyChess_Win32_SingleEXE
+          name: JohnnyChess_PureNative_Win32_EXE
           path: release_pkg/
           retention-days: 30
 
-      - name: Upload Portable Folder Artifact
+      - name: Upload Pure Native Portable Folder Artifact
         if: ${{ inputs.build_mode == 'onedir' }}
         uses: actions/upload-artifact@v4
         with:
-          name: JohnnyChess_Win32_PortableFolder
+          name: JohnnyChess_PureNative_Win32_Folder
           path: release_pkg_folder.zip
           retention-days: 30
