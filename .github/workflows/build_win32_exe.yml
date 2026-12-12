@@ -2,6 +2,12 @@ name: Build Johnny Chess Dual Setup (Win7 32-bit 1GB RAM)
 
 on:
   workflow_dispatch:
+    inputs:
+      stockfish_tag:
+        description: 'Stockfish GitHub Release Tag (e.g. sf_15.1, sf_15, or sf_11)'
+        required: true
+        default: 'sf_15.1'
+        type: string
   push:
     branches: [ main ]
     paths:
@@ -19,76 +25,6 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
-
-      - name: Setup MSYS2 MinGW32 (To Compile 32-bit Stockfish for Pentium / Win7)
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW32
-          update: false
-          install: >-
-            mingw-w64-i686-gcc
-            make
-            unzip
-            curl
-
-      - name: Compile 32-bit Static Stockfish 11 from Official Source (Pentium / Win7 Safe)
-        shell: msys2 {0}
-        run: |
-          set -e
-          mkdir -p engines
-          if [ ! -f "engines/stockfish.exe" ]; then
-            echo "Downloading official Stockfish 11 source code from GitHub..."
-            curl -L --fail --retry 3 -o /tmp/sf_11.tar.gz "https://github.com/official-stockfish/Stockfish/archive/refs/tags/sf_11.tar.gz"
-            rm -rf /tmp/sf11_src
-            mkdir -p /tmp/sf11_src
-            tar -xzf /tmp/sf_11.tar.gz -C /tmp/sf11_src
-            SRC_DIR=$(find /tmp/sf11_src -maxdepth 2 -type d -name "src" | head -n 1)
-            echo "Building 32-bit classical Stockfish (ARCH=x86-32-old) in $SRC_DIR ..."
-            cd "$SRC_DIR"
-            # Ensure GCC 13/14 header compatibility
-            sed -i '1i #include <cstdint>' types.h
-            make -j$(nproc) build ARCH=x86-32-old COMP=mingw || make -j$(nproc) build ARCH=x86-32 COMP=mingw CXX=g++
-            strip stockfish.exe || true
-            cp -f stockfish.exe "$OLDPWD/engines/stockfish.exe"
-            cd "$OLDPWD"
-          else
-            echo "Using repository engines/stockfish.exe"
-          fi
-          ls -lh engines/stockfish.exe
-
-      - name: Verify Compiled 32-bit Stockfish Responds to UCI
-        shell: powershell
-        run: |
-          $ErrorActionPreference = "Stop"
-          $sf = Join-Path (Get-Location).Path "engines\stockfish.exe"
-          if (-not (Test-Path $sf)) {
-            throw "CRITICAL: engines\stockfish.exe is missing!"
-          }
-          $sz = (Get-Item $sf).Length
-          Write-Host "Found engines\stockfish.exe ($sz bytes)"
-          if ($sz -lt 200000) {
-            throw "CRITICAL: engines\stockfish.exe is too small ($sz bytes)!"
-          }
-          # Use pure ASCII ProcessStartInfo stdin so PowerShell never injects a UTF-8 BOM before "uci"
-          $psi = New-Object System.Diagnostics.ProcessStartInfo
-          $psi.FileName = $sf
-          $psi.UseShellExecute = $false
-          $psi.RedirectStandardInput = $true
-          $psi.RedirectStandardOutput = $true
-          $psi.RedirectStandardError = $true
-          $psi.CreateNoWindow = $true
-          $proc = [System.Diagnostics.Process]::Start($psi)
-          $rawAscii = [System.Text.Encoding]::ASCII.GetBytes("uci`nisready`nquit`n")
-          $proc.StandardInput.BaseStream.Write($rawAscii, 0, $rawAscii.Length)
-          $proc.StandardInput.BaseStream.Flush()
-          $proc.StandardInput.Close()
-          $uciOut = $proc.StandardOutput.ReadToEnd()
-          $proc.WaitForExit(10000) | Out-Null
-          Write-Host $uciOut
-          if (-not ($uciOut -match "uciok")) {
-            throw "CRITICAL: stockfish.exe failed UCI handshake!"
-          }
-          Write-Host "Stockfish 32-bit UCI check PASSED!"
 
       - name: Install Python 3.7.9 (32-bit x86 for Windows 7 Compatibility)
         shell: powershell
@@ -121,6 +57,91 @@ jobs:
             "PyQt5==5.15.2" `
             "PyQtWebEngine==5.15.2" `
             "pyinstaller==5.13.2"
+
+      - name: Download Official 32-bit Windows Stockfish Binary (SF 15 / 15.1 / 11)
+        shell: powershell
+        env:
+          SF_TAG: ${{ github.event.inputs.stockfish_tag || 'sf_15.1' }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "engines" | Out-Null
+          $targetSf = Join-Path (Get-Location).Path "engines\stockfish.exe"
+          if (-not (Test-Path $targetSf)) {
+            $tag = if ($env:SF_TAG) { $env:SF_TAG.Trim() } else { "sf_15.1" }
+            Write-Host "Fetching official Stockfish release metadata for tag: $tag ..."
+            $headers = @{ "User-Agent" = "JohnnyChess-Builder" }
+            $assetUrl = $null
+            $assetName = $null
+
+            foreach ($tryTag in @($tag, "sf_15.1", "sf_15", "sf_11")) {
+              try {
+                $apiUrl = "https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/$tryTag"
+                $rel = Invoke-RestMethod -Uri $apiUrl -Headers $headers -TimeoutSec 30
+                $zipAsset = $rel.assets | Where-Object {
+                  $_.name -match "\.zip$" -and ($_.name -match "win" -or $_.name -match "windows") -and ($_.name -match "32")
+                } | Select-Object -First 1
+                if ($zipAsset) {
+                  $assetUrl = $zipAsset.browser_download_url
+                  $assetName = $zipAsset.name
+                  Write-Host "Matched official 32-bit Windows asset: $assetName ($tryTag)"
+                  break
+                }
+              } catch {
+                Write-Host "Tag $tryTag query skipped: $($_.Exception.Message)"
+              }
+            }
+
+            if (-not $assetUrl) {
+              $assetUrl = "https://github.com/official-stockfish/Stockfish/releases/download/sf_11/stockfish-11-win.zip"
+              $assetName = "stockfish-11-win.zip"
+            }
+
+            $sfZip = Join-Path $env:TEMP $assetName
+            Write-Host "Downloading $assetUrl ..."
+            Invoke-WebRequest -Uri $assetUrl -OutFile $sfZip -UseBasicParsing -TimeoutSec 120
+            if (-not (Test-Path $sfZip) -or ((Get-Item $sfZip).Length -lt 500000)) {
+              throw "CRITICAL: Downloaded Stockfish archive is missing or too small!"
+            }
+
+            $extractDir = Join-Path $env:TEMP "sf_official_extract"
+            if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+            Expand-Archive -Path $sfZip -DestinationPath $extractDir -Force
+
+            # Prefer general-32 / x86-32 / 32bit binary compatible with older Pentium & Win7 32-bit
+            $allExes = Get-ChildItem -Path $extractDir -Recurse -Filter "*.exe"
+            $exe = $allExes | Where-Object { $_.Name -match "general-32" } | Select-Object -First 1
+            if (-not $exe) { $exe = $allExes | Where-Object { $_.Name -match "x86-32|32bit|win32" } | Select-Object -First 1 }
+            if (-not $exe) { $exe = $allExes | Select-Object -First 1 }
+            if (-not $exe) {
+              throw "CRITICAL: No .exe found inside $assetName!"
+            }
+
+            Copy-Item -Path $exe.FullName -Destination $targetSf -Force
+            Write-Host "Installed 32-bit Stockfish binary: $($exe.Name)"
+          } else {
+            Write-Host "Using repository engines\stockfish.exe"
+          }
+          Get-Item $targetSf | Select-Object Name, Length
+
+      - name: Verify 32-bit Stockfish UCI Handshake & Move Search via python-chess
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PY = "C:\Py37x86\python.exe"
+          $checkLines = @(
+            'import os, chess, chess.engine',
+            'sf = os.path.abspath(os.path.join("engines", "stockfish.exe"))',
+            'assert os.path.isfile(sf) and os.path.getsize(sf) > 200000, "Missing or invalid stockfish.exe"',
+            'eng = chess.engine.SimpleEngine.popen_uci(sf, timeout=15.0)',
+            'print("Engine ID:", eng.id.get("name"))',
+            'res = eng.play(chess.Board(), chess.engine.Limit(depth=4))',
+            'print("Test move:", res.move.uci())',
+            'assert res.move is not None',
+            'eng.quit()',
+            'print("Stockfish 32-bit python-chess UCI check PASSED!")'
+          )
+          Set-Content -Path "verify_sf.py" -Value $checkLines -Encoding ASCII
+          & $PY verify_sf.py
 
       - name: Verify Python 3.7 Syntax, PyQt5 WebEngine & Classifier Self-Test
         shell: powershell
