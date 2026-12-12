@@ -63,9 +63,10 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path "engines" | Out-Null
-          if (-not (Test-Path "engines\stockfish.exe")) {
-            Write-Host "engines\stockfish.exe not found in repo — downloading Stockfish 11 (32-bit classical)..."
-            $sfZip = "$env:TEMP\stockfish_11_win.zip"
+          $targetSf = Join-Path (Get-Location).Path "engines\stockfish.exe"
+          if (-not (Test-Path $targetSf)) {
+            Write-Host "engines\stockfish.exe not found in repo - downloading Stockfish 11 (32-bit classical)..."
+            $sfZip = Join-Path $env:TEMP "stockfish_11_win.zip"
             $urls = @(
               "https://github.com/official-stockfish/Stockfish/releases/download/sf_11/stockfish-11-win.zip",
               "https://stockfishchess.org/files/stockfish_11_win.zip"
@@ -74,20 +75,24 @@ jobs:
             foreach ($u in $urls) {
               try {
                 Invoke-WebRequest -Uri $u -OutFile $sfZip -UseBasicParsing -TimeoutSec 60
-                if ((Get-Item $sfZip).Length -gt 500000) { $downloaded = $true; break }
+                if ((Test-Path $sfZip) -and ((Get-Item $sfZip).Length -gt 500000)) {
+                  $downloaded = $true
+                  break
+                }
               } catch {
-                Write-Host "Mirror failed ($u): $_"
+                Write-Host "Mirror failed ($u)"
               }
             }
             if ($downloaded) {
-              $extractDir = "$env:TEMP\sf11_extract"
+              $extractDir = Join-Path $env:TEMP "sf11_extract"
+              if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
               Expand-Archive -Path $sfZip -DestinationPath $extractDir -Force
               $exe = Get-ChildItem -Path $extractDir -Recurse -Filter "*32bit.exe" | Select-Object -First 1
               if (-not $exe) {
                 $exe = Get-ChildItem -Path $extractDir -Recurse -Filter "*.exe" | Select-Object -First 1
               }
               if ($exe) {
-                Copy-Item -Path $exe.FullName -Destination "engines\stockfish.exe" -Force
+                Copy-Item -Path $exe.FullName -Destination $targetSf -Force
                 Write-Host "Installed 32-bit Stockfish from $($exe.Name)"
               }
             } else {
