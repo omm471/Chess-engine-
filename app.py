@@ -16,10 +16,15 @@ try:
 except ImportError:
     import json
 
+OFFLINE_MODE = True  # <-- Yahan add karo
+
 try:
     import requests
 except ImportError:
     requests = None
+
+if OFFLINE_MODE:
+    requests = None  # <-- Isse Supabase cloud sync disable ho jayega
 
 import chess
 import chess.engine
