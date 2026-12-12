@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_analysis.js (v129 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   static/mod_analysis.js (v130 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
        Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
        Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
@@ -491,6 +491,32 @@ window.applyKundliClassifierSummary = function(summary) {
         listEl.innerHTML = itemsHtml;
         setT('k-turning-point', turningTxt);
     }
+
+    // Sync bottom Coach Summary bar inside #kundli-modal so stale numbers never appear!
+    try {
+        var wNameEl = document.getElementById('kundli-w-name') || document.getElementById('bottom-player-name');
+        var bNameEl = document.getElementById('kundli-b-name') || document.getElementById('top-player-name');
+        var wNm = (wNameEl && wNameEl.innerText) ? wNameEl.innerText.trim() : 'White';
+        var bNm = (bNameEl && bNameEl.innerText) ? bNameEl.innerText.trim() : 'Black';
+        var summaryHtml = '<b>Coach Summary:</b> ' + wNm + ' played at <b>' + w.accuracy + '%</b> accuracy (Est. ' + w.est_elo +
+                          ' ELO) while ' + bNm + ' played at <b>' + b.accuracy + '%</b> accuracy (Est. ' + b.est_elo + ' ELO).';
+        var csById = document.getElementById('kundli-coach-summary') || document.getElementById('k-coach-summary') || document.getElementById('coach-summary-text');
+        if (csById) {
+            csById.innerHTML = summaryHtml;
+        } else {
+            var km = document.getElementById('kundli-modal');
+            if (km) {
+                var nodes = km.querySelectorAll('div, p');
+                for (var ci = 0; ci < nodes.length; ci++) {
+                    var txt = nodes[ci].innerText || '';
+                    if (txt.indexOf('Coach Summary:') === 0 && nodes[ci].children.length <= 2) {
+                        nodes[ci].innerHTML = summaryHtml;
+                        break;
+                    }
+                }
+            }
+        }
+    } catch (e) {}
 };
 
 window.jumpToClassifiedMoment = function(plyIdx) {
@@ -623,7 +649,8 @@ window.updateCoachReasoningBanner = function() {
     var meta = window.JC_BADGE_META[cls.key] || cls;
     var iconHtml = '<span class="jc-k-icon" style="width:18px;height:18px;margin-right:6px;background:' + (meta.color || '#81b64c') + ';color:' + (meta.text || '#fff') + ';">' +
                    window.jcBuildBadgeInnerHtml(cls.key, cls) + '</span>';
-    var depthTag = rec.evalDepth ? (' <span style="color:#888;font-size:10px;">(D' + rec.evalDepth + ')</span>') : '';
+    var smartTag = (rec.smartTier === 'sharp') ? ' ⚡Sharp' : '';
+    var depthTag = rec.evalDepth ? (' <span style="color:#888;font-size:10px;">(D' + rec.evalDepth + smartTag + ')</span>') : '';
     var reasonText = cls.reason || cls.label || '';
 
     bubble.style.display = 'flex';
@@ -972,13 +999,22 @@ window.injectPgnAnalyzerBox = function() {
     box.id = 'jc-pgn-analyzer-box';
     box.style.cssText = 'background:#181715;border:1px solid #312f2c;border-radius:6px;padding:8px;margin-bottom:8px;text-align:left;';
     box.innerHTML = '' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;">' +
-            '<span style="font-size:10.5px;color:#1baca6;font-weight:700;text-transform:uppercase;">PGN File & Deep Analysis (SF 18)</span>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;flex-wrap:wrap;">' +
+            '<span style="font-size:10.5px;color:#1baca6;font-weight:700;text-transform:uppercase;">PGN File & Smart Analysis</span>' +
             '<select id="jc-deep-engine-mode" style="width:auto;max-width:190px;background:#121110;color:#f0c15c;border:1px solid #3a3732;padding:3px 6px;border-radius:4px;font-size:10px;font-weight:bold;">' +
                 '<option value="cloud" selected>☁ Cloud SF18 + Auto Offline</option>' +
                 '<option value="local_deep">🧠 Local SF18 NNUE (Offline)</option>' +
                 '<option value="local_fast">⚡ Local SF11 (Ultra Fast)</option>' +
             '</select>' +
+        '</div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;background:#121110;border:1px solid #2b2926;border-radius:5px;padding:6px 8px;margin-bottom:6px;gap:8px;">' +
+            '<div style="min-width:0;">' +
+                '<div style="font-size:11px;color:#8cc8ff;font-weight:700;">✨ Smart Analysis (Adaptive Depth)</div>' +
+                '<div style="font-size:9.5px;color:#888;">Boosts depth (+2/+3) on sharp tactics & king attacks; faster on book/simple moves.</div>' +
+            '</div>' +
+            '<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;font-size:11px;font-weight:bold;color:#81b64c;">' +
+                '<input type="checkbox" id="jc-smart-analysis-toggle" checked style="width:16px;height:16px;accent-color:#1baca6;cursor:pointer;"> ON' +
+            '</label>' +
         '</div>' +
         '<div id="jc-pgn-dropzone" style="border:1.5px dashed #4a5568;border-radius:5px;padding:8px;text-align:center;background:#131210;cursor:pointer;margin-bottom:6px;transition:border-color 0.15s;">' +
             '<div id="jc-pgn-drop-label" style="font-size:11px;color:#90c2ff;font-weight:700;">📂 Drag & Drop .PGN File Here (or Click to Browse)</div>' +
@@ -995,7 +1031,15 @@ window.injectPgnAnalyzerBox = function() {
     progWrap.parentNode.insertBefore(box, progWrap);
     var dSel = document.getElementById('report-depth-select');
     if (dSel) {
-        if (!dSel.querySelector('option[value="16"]')) { var o16 = document.createElement('option'); o16.value = '16'; o16.text = 'Depth 16 (Pro NNUE)'; dSel.appendChild(o16); }
+        var extraDepths = [['15', 'Depth 15 (Sharp)'], ['16', 'Depth 16 (Pro NNUE)'], ['18', 'Depth 18 (Master)']];
+        for (var di = 0; di < extraDepths.length; di++) {
+            if (!dSel.querySelector('option[value="' + extraDepths[di][0] + '"]')) {
+                var optD = document.createElement('option');
+                optD.value = extraDepths[di][0];
+                optD.text = extraDepths[di][1];
+                dSel.appendChild(optD);
+            }
+        }
         dSel.value = '14';
     }
 
@@ -1098,13 +1142,18 @@ window.loadAndAnalyzePastedPGN = function() {
         if (typeof safeText === 'function') safeText(['top-player-name', 'kundli-b-name'], headers.Black);
     }
 
-    game.reset();
+    var startFen = (headers && headers.FEN) ? String(headers.FEN).trim() : '';
+    if (startFen) {
+        game.load(startFen);
+    } else {
+        game.reset();
+    }
     gameHistory = [{
         fen: game.fen(), move: null, moveObj: null, soundType: 'move',
-        evalScore: 51.8, evalText: '+0.2', cp: 20,
+        evalScore: startFen ? 50.0 : 51.8, evalText: startFen ? '0.0' : '+0.2', cp: startFen ? 0 : 20,
         bestMoveUci: '', bestMoveSan: '',
-        nextBestUci: 'e2e4', nextBestSan: 'e4', nextSecondCp: 15,
-        in_book: true
+        nextBestUci: startFen ? '' : 'e2e4', nextBestSan: startFen ? '' : 'e4', nextSecondCp: startFen ? null : 15,
+        in_book: !startFen
     }];
 
     for (var i = 0; i < verboseMoves.length; i++) {
@@ -1153,12 +1202,15 @@ window.runFullPgnStockfishScan = function() {
     var modeSel = document.getElementById('jc-deep-engine-mode');
     var engMode = modeSel ? modeSel.value : 'cloud';
     var activeMode = engMode;
+    var smartChk = document.getElementById('jc-smart-analysis-toggle');
+    var smartOn = smartChk ? (smartChk.checked ? 1 : 0) : 1;
 
     var total = gameHistory.length;
     var progTxt = document.getElementById('kundli-progress-text');
     var progFill = document.getElementById('kundli-progress-fill');
     var lastSrc = activeMode;
     var lastDepth = scanDepth;
+    var lastTier = 'standard';
 
     function scanStep(idx) {
         if (myToken !== _jcPgnScanToken) return;
@@ -1167,33 +1219,39 @@ window.runFullPgnStockfishScan = function() {
             if (progFill) progFill.style.width = '100%';
             $.post('/release_deep_engine', {});
             window.runFullGameClassifierSync(function() {
-                if (progTxt) progTxt.innerText = 'Deep Analysis Complete (' + lastSrc + ' • D' + lastDepth + ')!';
+                var smartLbl = smartOn ? ' • Smart ON' : '';
+                if (progTxt) progTxt.innerText = 'Deep Analysis Complete (' + lastSrc + ' • Base D' + scanDepth + smartLbl + ')!';
                 window.updateCoachReasoningBanner();
             });
             return;
         }
 
         var pct = Math.round(((idx + 1) / total) * 100);
-        if (progTxt) progTxt.innerText = 'Analyzing ' + (idx + 1) + '/' + total + ' via ' + lastSrc + ' (D' + lastDepth + ')...';
+        var tierBadge = (smartOn && lastTier === 'sharp') ? ' 🔥Sharp' : ((smartOn && lastTier === 'book') ? ' 📖Book' : '');
+        if (progTxt) progTxt.innerText = 'Analyzing ' + (idx + 1) + '/' + total + ' via ' + lastSrc + ' (D' + lastDepth + tierBadge + ')...';
         if (progFill) progFill.style.width = pct + '%';
 
-        // Generous safety timeout so Pentium PC finishes true Depth 12-16 (fixes -2.3 -> +3.8 horizon bug!)
         var stepTime = (activeMode === 'local_fast') ? 3.5 : 4.5;
+        var prevCpParam = (idx > 0 && gameHistory[idx - 1] && gameHistory[idx - 1].cp !== undefined) ? gameHistory[idx - 1].cp : '';
 
         $.post('/deep_eval', {
             fen: gameHistory[idx].fen,
             depth: scanDepth,
             time: stepTime,
-            mode: activeMode
+            mode: activeMode,
+            smart: smartOn,
+            ply: idx,
+            prev_cp: prevCpParam
         }, function(data) {
             if (myToken !== _jcPgnScanToken) return;
             if (data && gameHistory[idx]) {
                 if (data.source) lastSrc = data.source;
+                if (data.smart_tier) lastTier = data.smart_tier;
                 if (data.depth) {
                     lastDepth = Number(data.depth);
                     gameHistory[idx].evalDepth = lastDepth;
                 }
-                // If PC is offline, switch remaining moves directly to local_deep to avoid waiting on cloud timeout
+                if (data.smart_tier) gameHistory[idx].smartTier = data.smart_tier;
                 if (data.cloud_offline && activeMode === 'cloud') {
                     activeMode = 'local_deep';
                 }
@@ -1203,6 +1261,8 @@ window.runFullPgnStockfishScan = function() {
                 if (data.best_uci) gameHistory[idx].nextBestUci = data.best_uci;
                 if (data.best_san) gameHistory[idx].nextBestSan = data.best_san;
                 if (data.second_cp !== undefined && data.second_cp !== null) gameHistory[idx].nextSecondCp = Number(data.second_cp);
+                if (data.shallow_cp !== undefined && data.shallow_cp !== null) gameHistory[idx].shallow_cp = Number(data.shallow_cp);
+                if (data.shallow_best_uci) gameHistory[idx].shallow_best_uci = data.shallow_best_uci;
                 if (data.in_book !== undefined) gameHistory[idx].in_book = !!data.in_book;
                 if (data.opening) gameHistory[idx].opening_book = data.opening;
                 if (gameHistory[idx + 1]) {
