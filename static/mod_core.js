@@ -1,14 +1,11 @@
 /* ============================================================================
-   static/mod_core.js (v130 - Local Elo Rating Calibration & Integration)
-   - Local Elo-style rating: logistic expected score and dynamic opponent strength
-   - Interactive Rating Reset: Hooks into custom rating setup & picker modals
-   - Real-time Time Control: Bullet (1m), Blitz (3m/5m), Rapid synced directly
-   - Live Think Time & Depth: Sliders values passed dynamically to AI engine
-   - Glitch Fix: AI strictly prevented from playing human's turn in PvB
-   - Single Match ID Session: Eliminates multiple duplicate match rows
-   - 2-Player Pass & Play: Independent White & Black custom name handling
-   - Front Controls: Resign, Offer Draw, Hint, Flip, and Menu actions wired
-   - 1.45x Enlarged Floating Tactile Touch Controls (Zero-Drift)
+   static/mod_core.js (v131 - 32-bit / 1GB RAM Pentium PC Optimized)
+   - Offline-Safe Piece Theme Fallback (zero broken images offline)
+   - Low-RAM Audio Engine (1 Audio instance per sound, no WebAudio RAM bloat)
+   - Zero-Lag Dragging on Intel Pentium (removed heavy CSS drop-shadow filters)
+   - Safe Pentium Defaults (Think Time 0.5s, Depth 12, Eval Depth 10)
+   - Older 32-bit Browser Fixes (replaced CSS inset:0, safe Fullscreen Promise)
+   - Local Elo Rating Calibration, Single Match Session & PvP/PvB/BvB/EvE Support
    ============================================================================ */
 
 var game = new Chess();
@@ -21,8 +18,8 @@ var autoFlipPvP = true;
 var currentWhiteElo = "1500";
 var currentBlackElo = "2500";
 
-var whiteEngineCfg = { path: "", preset: "sf19", name: "Stockfish 19" };
-var blackEngineCfg = { path: "", preset: "sf18", name: "Stockfish 18" };
+var whiteEngineCfg = { path: "", preset: "sf15", name: "Stockfish 15" };
+var blackEngineCfg = { path: "", preset: "sf15", name: "Stockfish 15" };
 
 var whiteTime = 600, blackTime = 600;
 var whiteIncrement = 0, blackIncrement = 0;
@@ -62,8 +59,11 @@ var showAccuracyBar = false;
 var soundEnabled = true;
 var showHintButton = true;
 var showEvalBar = true;
-var engineThinkTime = 0.8;
-var engineMaxDepth = 20;
+var engineThinkTime = 0.5;
+var engineMaxDepth = 12;
+
+// Keep 100% offline local pieces on 32-bit offline PC
+var OFFLINE_UI_MODE = true;
 
 const defaultBotNames = {
     "400": "Beginner Bot", "600": "Rookie Bot", "850": "Novice Bot",
@@ -73,70 +73,47 @@ const defaultBotNames = {
 
 const pieceThemeUrls = {
     "wikipedia": "/static/img/chesspieces/wikipedia/{piece}.png",
-    "cburnett": "https://raw.githubusercontent.com/lichess-org/lila/master/public/piece/cburnett/{piece}.svg",
-    "merida": "https://raw.githubusercontent.com/lichess-org/lila/master/public/piece/merida/{piece}.svg"
+    "cburnett": "/static/img/chesspieces/wikipedia/{piece}.png",
+    "merida": "/static/img/chesspieces/wikipedia/{piece}.png"
 };
 
-var audioCtx = null;
-var audioBuffers = {};
-var audioPools = {};
+// Lightweight Low-RAM Audio Manager (1 lazy Audio element per sound)
+var audioElements = {};
 const soundPaths = {
     move: '/sound/move-self.mp3',
     capture: '/sound/capture.mp3',
     check: '/sound/move-check.mp3',
     castle: '/sound/castle.mp3',
     promote: '/sound/promote.mp3',
-    gameover: '/sound/game-end.mp3',
+    gameover: '/sound/gameover.mp3',
     start: '/sound/game-start.mp3',
     illegal: '/sound/illegal.mp3',
     notify: '/sound/notify.mp3',
     tenseconds: '/sound/tenseconds.mp3'
 };
 
-Object.keys(soundPaths).forEach(k => {
-    audioPools[k] = { idx: 0, items: [new Audio(soundPaths[k]), new Audio(soundPaths[k]), new Audio(soundPaths[k])] };
-    audioPools[k].items.forEach(a => { a.preload = 'auto'; });
-});
-
 function getAudioCtx() {
-    if (!audioCtx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) audioCtx = new AC();
-    }
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-    return audioCtx;
+    return null; // Disabled WebAudio PCM decoding to save RAM on 1GB PC
 }
 
 function preloadAllSounds() {
-    let ctx = getAudioCtx();
-    if (!ctx) return;
-    Object.keys(soundPaths).forEach(key => {
-        fetch(soundPaths[key])
-            .then(r => (r.ok && r.status === 200) ? r.arrayBuffer() : Promise.reject())
-            .then(buf => ctx.decodeAudioData(buf))
-            .then(decoded => { audioBuffers[key] = decoded; })
-            .catch(() => {});
-    });
+    // Lazy-loaded on demand to keep 1GB RAM usage minimal
 }
 
 function playSnd(type) {
     if (!soundEnabled) return;
     let key = soundPaths[type] ? type : 'move';
     try {
-        let ctx = getAudioCtx();
-        if (ctx && audioBuffers[key]) {
-            let src = ctx.createBufferSource();
-            src.buffer = audioBuffers[key];
-            src.connect(ctx.destination);
-            src.start(0);
-            return;
+        if (!audioElements[key]) {
+            let a = new Audio(soundPaths[key]);
+            a.preload = 'none';
+            audioElements[key] = a;
         }
-        let pool = audioPools[key];
-        if (pool) {
-            let a = pool.items[pool.idx];
-            pool.idx = (pool.idx + 1) % pool.items.length;
-            a.currentTime = 0;
-            a.play().catch(() => {});
+        let snd = audioElements[key];
+        snd.currentTime = 0;
+        let playPromise = snd.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(function() {});
         }
     } catch (e) {}
 }
@@ -346,8 +323,8 @@ window.applySetupAndStart = function() {
     } else if (mode === 'eve') {
         let wEngineSel = safeEl('setup-white-engine');
         let bEngineSel = safeEl('setup-black-engine');
-        let wName = wEngineSel ? wEngineSel.value : "Stockfish 19";
-        let bName = bEngineSel ? bEngineSel.value : "Stockfish 18";
+        let wName = wEngineSel ? wEngineSel.value : "Stockfish 15";
+        let bName = bEngineSel ? bEngineSel.value : "Stockfish 15";
 
         currentBoardOrientation = 'w';
         safeText('bottom-player-name', wName);
@@ -382,15 +359,15 @@ window.applySetupAndStart = function() {
         blackIncrement = inc;
     }
 
-    // Bot Think & Depth Settings
+    // Bot Think & Depth Settings (capped safely for Pentium CPU)
     let thinkEl = safeEl('setup-think-time');
     if (thinkEl) {
-        engineThinkTime = parseFloat(thinkEl.value) || 0.8;
+        engineThinkTime = parseFloat(thinkEl.value) || 0.5;
         window.engineThinkTime = engineThinkTime;
     }
     let depthEl = safeEl('setup-depth-slider');
     if (depthEl) {
-        engineMaxDepth = parseInt(depthEl.value) || 20;
+        engineMaxDepth = parseInt(depthEl.value) || 12;
         window.engineMaxDepth = engineMaxDepth;
     }
 
@@ -437,6 +414,9 @@ function getVirtualPremoveGame() {
 }
 
 function getPieceImageUrl(color, type) {
+    if (OFFLINE_UI_MODE) {
+        return "/static/img/chesspieces/wikipedia/" + color + type.toUpperCase() + ".png";
+    }
     let pStyle = (safeEl('setting-piece-style') || {}).value || 'wikipedia';
     let urlTemplate = pieceThemeUrls[pStyle] || pieceThemeUrls['wikipedia'];
     return urlTemplate.replace('{piece}', color + type.toUpperCase());
@@ -523,7 +503,7 @@ function renderBoard() {
     }
 }
 
-// Vertical Promotion Popup
+// Vertical Promotion Popup (Older 32-bit browser safe: no CSS inset:0)
 function showPromotionModal(color, toSq, onSelect) {
     let existing = document.getElementById('promotion-choice-modal');
     if (existing) existing.remove();
@@ -537,7 +517,7 @@ function showPromotionModal(color, toSq, onSelect) {
     let handled = false;
     let cancelOverlay = document.createElement('div');
     cancelOverlay.id = 'promotion-cancel-overlay';
-    cancelOverlay.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,0.18);';
+    cancelOverlay.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:99998;background:rgba(0,0,0,0.18);';
 
     function doCancel(e) {
         if (e) { e.preventDefault(); e.stopPropagation(); }
@@ -563,7 +543,7 @@ function showPromotionModal(color, toSq, onSelect) {
     modal.style.width = sqW + 'px';
     modal.style.height = totalH + 'px';
     modal.style.background = '#ffffff';
-    modal.style.boxShadow = '0 6px 20px rgba(0,0,0,0.7)';
+    modal.style.boxShadow = '0 4px 12px rgba(0,0,0,0.6)';
     modal.style.borderRadius = '4px';
     modal.style.overflow = 'hidden';
     modal.style.zIndex = '99999';
@@ -613,7 +593,7 @@ function showPromotionModal(color, toSq, onSelect) {
 }
 
 // ============================================================================
-// ZERO-DRIFT TOUCH ENGINE
+// LIGHTWEIGHT ZERO-LAG DRAG & CLICK ENGINE (PENTIUM SOFTWARE-RENDER SAFE)
 // ============================================================================
 
 var dragPieceState = { active: false, fromSq: null, currentSq: null, startX: 0, startY: 0, isDragging: false };
@@ -622,7 +602,7 @@ function getSquareAtPoint(clientX, clientY) {
     if (clientX === undefined || clientY === undefined) return null;
     let el = document.elementFromPoint(clientX, clientY);
     if (el) {
-        let sqEl = el.closest('.square');
+        let sqEl = el.closest ? el.closest('.square') : null;
         if (sqEl) return sqEl.getAttribute('data-square');
     }
     let boardEl = document.getElementById('board');
@@ -645,8 +625,9 @@ function showGhostPiece(imgUrl, clientX, clientY) {
         document.body.appendChild(ghost);
     }
     let anySq = document.querySelector('.square');
-    let sqSize = anySq ? anySq.clientWidth : 46;
+    let sqSize = anySq ? anySq.clientWidth : 40;
 
+    // Removed heavy CSS filter:drop-shadow for smooth 32-bit Pentium CPU dragging
     ghost.style.cssText = `
         position: fixed !important;
         pointer-events: none !important;
@@ -657,14 +638,12 @@ function showGhostPiece(imgUrl, clientX, clientY) {
         background-size: contain !important;
         background-repeat: no-repeat !important;
         background-position: center !important;
-        transform: translate(-50%, -65%) scale(1.45) !important;
+        transform: translate(-50%, -50%) scale(1.15) !important;
         margin: 0 !important;
         padding: 0 !important;
         top: ${clientY}px !important;
         left: ${clientX}px !important;
-        opacity: 0.98 !important;
-        filter: drop-shadow(0 16px 28px rgba(0,0,0,0.75)) !important;
-        transition: transform 0.06s ease-out !important;
+        opacity: 0.95 !important;
     `;
     if (imgUrl) ghost.style.backgroundImage = `url('${imgUrl}')`;
 }
@@ -679,7 +658,7 @@ function hideGhostPiece() {
 function ensureBranchReadyForMove() {
     if (historyIndex < gameHistory.length - 1) {
         if (!isMatchOver() && !isAnalysisBranchMode) {
-            $('#status').text("Viewing past move — Tap 'Live' button to continue match");
+            $('#status').text("Viewing past move — Click 'Live' button to continue match");
             return false;
         }
         gameHistory = gameHistory.slice(0, historyIndex + 1);
@@ -781,8 +760,8 @@ function handlePieceTouchMove(clientX, clientY) {
     if (!dragPieceState.active) return;
     let dx = clientX - dragPieceState.startX;
     let dy = clientY - dragPieceState.startY;
-    let dist = Math.hypot(dx, dy);
-    if (dist > 8) {
+    let dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > 6) {
         dragPieceState.isDragging = true;
     }
 
@@ -833,7 +812,6 @@ function bindPieceDragAndDropEvents() {
     boardEl.dataset.pieceDragBound = "1";
 
     boardEl.addEventListener('touchstart', function(e) {
-        getAudioCtx();
         if (document.getElementById('promotion-choice-modal')) return;
         if (e.touches && e.touches.length === 1) {
             let t = e.touches[0];
@@ -866,7 +844,6 @@ function bindPieceDragAndDropEvents() {
 
     boardEl.addEventListener('mousedown', function(e) {
         if (e.button !== 0) return;
-        getAudioCtx();
         let sq = getSquareAtPoint(e.clientX, e.clientY);
         if (sq) {
             e.preventDefault();
@@ -949,7 +926,7 @@ function executeHumanMove(fromSq, toSq, promoPiece = null) {
 
     if (!isAnalysisBranchMode && !isMatchOver() && (isAutoBotMode() || (gameMode === 'pvb' && game.turn() !== playerColor))) {
         if (aiMoveTimerId) clearTimeout(aiMoveTimerId);
-        aiMoveTimerId = setTimeout(makeAiMove, 120);
+        aiMoveTimerId = setTimeout(makeAiMove, 140);
     }
 }
 
@@ -1022,7 +999,7 @@ function makeAiMove() {
 
             if (!isMatchOver() && !isAnalysisBranchMode && isAutoBotMode()) {
                 if (aiMoveTimerId) clearTimeout(aiMoveTimerId);
-                aiMoveTimerId = setTimeout(makeAiMove, 250);
+                aiMoveTimerId = setTimeout(makeAiMove, 300);
                 return;
             }
 
@@ -1039,7 +1016,7 @@ function makeAiMove() {
         error: function() {
             activeAiXhr = null;
             if (!isMatchOver() && !isAnalysisBranchMode && isAutoBotMode()) {
-                aiMoveTimerId = setTimeout(makeAiMove, 500);
+                aiMoveTimerId = setTimeout(makeAiMove, 600);
             }
         }
     });
@@ -1057,7 +1034,8 @@ function processMoveVisuals(moveObj, targetIndex) {
     try { if (window.updateOpeningExplorer) window.updateOpeningExplorer(); } catch (e) {}
     try { if (window.classifyMoveByEval) window.classifyMoveByEval(targetIndex); } catch (e) {}
 
-    $.post('/eval', { fen: rec.fen, depth: (isAutoBotMode() ? 12 : 15), time: 0.14, _t: Date.now() }, function(data) {
+    // Lightweight background eval depth for 32-bit Pentium CPU
+    $.post('/eval', { fen: rec.fen, depth: (isAutoBotMode() ? 8 : 10), time: 0.12, _t: Date.now() }, function(data) {
         if (data && gameHistory[targetIndex]) {
             gameHistory[targetIndex].evalScore = data.score;
             gameHistory[targetIndex].evalText = data.text;
@@ -1121,7 +1099,6 @@ function updateMaterial(fen) {
 // ============================================================================
 // LOCAL ELO-STYLE CALCULATOR: K * (SCORE - LOGISTIC EXPECTED SCORE)
 // ============================================================================
-// Per-page/session guard. No additional persistent storage keys are introduced.
 const appliedCareerRatingSessions = new Set();
 
 window.calculateEloChange = function(playerElo, opponentElo, score, kFactor = 32) {
@@ -1133,7 +1110,6 @@ window.calculateEloChange = function(playerElo, opponentElo, score, kFactor = 32
     if (!Number.isFinite(k) || k < 0) k = 32;
     let expected = 1 / (1 + Math.pow(10, (oElo - pElo) / 400));
     let delta = Math.round(k * (result - expected));
-    // A tiny expected change may legitimately round to zero; do not force +/-1.
     return delta === 0 ? 0 : delta;
 };
 
@@ -1149,14 +1125,11 @@ window.updateCareerRatingOnGameEnd = function(winnerColor) {
     if (!Number.isFinite(currentElo) || currentElo < 100 || currentElo > 3000) currentElo = 1200;
     currentElo = Math.round(currentElo);
 
-    // In this app PvB's selected opponent strength is currentBlackElo,
-    // including when the human chooses Black. Do not read a stale setup selection first.
     let botElo = Number(currentBlackElo);
     if (!Number.isFinite(botElo) || botElo <= 0) botElo = Number((safeEl('setup-black-bot') || {}).value);
     if (!Number.isFinite(botElo) || botElo <= 0) botElo = 2500;
     let score = winnerColor === 'draw' ? 0.5 : winnerColor === playerColor ? 1 : 0;
     let requestedDelta = window.calculateEloChange(currentElo, botElo, score, 32);
-    // Preserve the application's existing earned-rating bounds (picker remains 200-2800).
     let newElo = Math.max(100, Math.min(3000, currentElo + requestedDelta));
     let appliedDelta = newElo - currentElo;
     try { localStorage.setItem('chess_player_elo', String(newElo)); }
@@ -1176,8 +1149,6 @@ window.updateCareerRatingOnGameEnd = function(winnerColor) {
     return window.lastCareerRatingChange;
 };
 
-// Keep the canonical rating functions available when older mod_extras.js files
-// assign legacy career_elo handlers later in the existing script load order.
 window.chessCareerRatingEngine = Object.freeze({
     calculateEloChange: window.calculateEloChange,
     updateCareerRatingOnGameEnd: window.updateCareerRatingOnGameEnd
@@ -1198,7 +1169,7 @@ function finishMatchWithAnimation(winnerColor, reasonType, title, subtitle, alre
     gameOverModalTimerId = setTimeout(() => {
         playSnd('notify');
         triggerGameOverSequence(title, subtitle);
-    }, 2200);
+    }, 1800);
 }
 
 function startTimer() {
@@ -1396,7 +1367,7 @@ window.goLive = function() {
 function showAnalysisStatus() {
     clearArrows(); updateEvalBar(historyIndex); updateMaterial(gameHistory[historyIndex].fen);
     if (window.updateOpeningExplorer) window.updateOpeningExplorer();
-    if (historyIndex === 0) { $('#status').text("Start of Game (Tap Hint or move a piece to analyze)"); return; }
+    if (historyIndex === 0) { $('#status').text("Start of Game (Click Hint or move a piece to analyze)"); return; }
     let rec = gameHistory[historyIndex];
     if (rec && rec.moveObj) {
         let clsTxt = rec.classification ? ` (${rec.classification.label})` : "";
@@ -1462,7 +1433,7 @@ window.requestHint = function() {
         }
         $('#status').text(`Hint: ${lastRec.bestMoveSan || lastRec.bestMoveUci}`);
     } else {
-        $.post('/eval', { fen: game.fen(), depth: 14, time: 0.15 }, function(data) {
+        $.post('/eval', { fen: game.fen(), depth: 10, time: 0.18 }, function(data) {
             if (data && data.best_uci && data.best_uci.length >= 4) {
                 let from = data.best_uci.substring(0, 2);
                 let to = data.best_uci.substring(2, 4);
@@ -1515,12 +1486,22 @@ window.toggleDrawMode = function() {
 };
 
 window.toggleFocusMode = function() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
-        document.body.classList.add('focus-fullscreen-mode');
-    } else {
-        document.exitFullscreen().catch(() => {});
-        document.body.classList.remove('focus-fullscreen-mode');
+    try {
+        if (!document.fullscreenElement) {
+            if (document.documentElement.requestFullscreen) {
+                let p = document.documentElement.requestFullscreen();
+                if (p && typeof p.catch === 'function') p.catch(function() {});
+            }
+            document.body.classList.add('focus-fullscreen-mode');
+        } else {
+            if (document.exitFullscreen) {
+                let p = document.exitFullscreen();
+                if (p && typeof p.catch === 'function') p.catch(function() {});
+            }
+            document.body.classList.remove('focus-fullscreen-mode');
+        }
+    } catch (e) {
+        document.body.classList.toggle('focus-fullscreen-mode');
     }
     syncOptionalPanelsVisibility();
 };
@@ -1634,21 +1615,16 @@ function autoResumePreviousMatch() {
 // ============================================================================
 
 $(document).ready(function() {
-    preloadAllSounds();
     bindPieceDragAndDropEvents();
-    document.body.addEventListener('touchstart', () => getAudioCtx(), { once: true });
-    document.body.addEventListener('click', () => getAudioCtx(), { once: true });
 
+    // Lightweight selection highlight (no heavy CSS filter/drop-shadow)
     $('head').append(`
         <style>
             .square.selected .piece {
-                transform: scale(1.20) !important;
-                transition: transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1.4) !important;
-                filter: drop-shadow(0 6px 12px rgba(0,0,0,0.55)) !important;
+                transform: scale(1.10) !important;
             }
             .dragging-source-piece {
-                opacity: 0.20 !important;
-                filter: grayscale(60%) !important;
+                opacity: 0.25 !important;
             }
         </style>
     `);
@@ -1667,7 +1643,6 @@ $(document).ready(function() {
         if (pSel) pSel.value = savedPieces;
     }
 
-    // SYNC STORED ELO RATING ON APP STARTUP
     let curElo = localStorage.getItem('chess_player_elo') || "1200";
     safeText('sidebar-elo-val', `${curElo} ELO`);
     safeText('live-player-elo-pill', `${curElo} ELO`);
