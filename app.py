@@ -119,14 +119,16 @@ deps = {
     "chess.min.js": "https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"
 }
 
-for fname, url in deps.items():
-    fpath = os.path.join(JS_DIR, fname)
-    if not os.path.exists(fpath):
-        try:
-            urllib.request.urlretrieve(url, fpath)
-            print(f"[✔] Downloaded dependency: {fname}", flush=True)
-        except Exception as e:
-            print(f"[!] Could not download {fname}:", e, flush=True)
+if not OFFLINE_MODE:
+    for fname, url in deps.items():
+        fpath = os.path.join(JS_DIR, fname)
+        if not os.path.exists(fpath):
+            try:
+                urllib.request.urlretrieve(url, fpath)
+                print(f"[✔] Downloaded dependency: {fname}", flush=True)
+            except Exception as e:
+                print(f"[!] Could not download {fname}:", e, flush=True)
+
 
 ENGINES_DIR = os.path.abspath('engines')
 os.makedirs(ENGINES_DIR, exist_ok=True)
@@ -974,6 +976,6 @@ if __name__ == '__main__':
         from waitress import serve
         print("[✔] Production WSGI Server (Waitress) active!", flush=True)
         print("* Running on http://127.0.0.1:5000", flush=True)
-        serve(app, host='0.0.0.0', port=5000, threads=8, channel_timeout=120)
+        serve(app, host='0.0.0.0', port=5000, threads=2, channel_timeout=120)
     except ImportError:
         app.run(host='0.0.0.0', port=5000, debug=False)
