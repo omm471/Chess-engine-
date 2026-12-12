@@ -69,9 +69,23 @@ jobs:
           if ($sz -lt 200000) {
             throw "CRITICAL: engines\stockfish.exe is too small ($sz bytes)!"
           }
-          $uciOut = "uci`nquit`n" | & $sf
-          Write-Host ($uciOut -join "`n")
-          if (-not (($uciOut -join "`n") -match "uciok")) {
+          # Use pure ASCII ProcessStartInfo stdin so PowerShell never injects a UTF-8 BOM before "uci"
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = $sf
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $psi.CreateNoWindow = $true
+          $proc = [System.Diagnostics.Process]::Start($psi)
+          $rawAscii = [System.Text.Encoding]::ASCII.GetBytes("uci`nisready`nquit`n")
+          $proc.StandardInput.BaseStream.Write($rawAscii, 0, $rawAscii.Length)
+          $proc.StandardInput.BaseStream.Flush()
+          $proc.StandardInput.Close()
+          $uciOut = $proc.StandardOutput.ReadToEnd()
+          $proc.WaitForExit(10000) | Out-Null
+          Write-Host $uciOut
+          if (-not ($uciOut -match "uciok")) {
             throw "CRITICAL: stockfish.exe failed UCI handshake!"
           }
           Write-Host "Stockfish 32-bit UCI check PASSED!"
@@ -136,7 +150,7 @@ jobs:
             'img.save("johnny_chess.ico", format="ICO", sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])',
             'print("Generated johnny_chess.ico OK")'
           )
-          Set-Content -Path "make_icon.py" -Value $lines -Encoding UTF8
+          Set-Content -Path "make_icon.py" -Value $lines -Encoding ASCII
           & $PY make_icon.py
 
       - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish)
