@@ -1,4 +1,4 @@
-name: Build JohnnyChess Windows 32-bit Dual Setup (Native App + Firefox)
+name: Build JohnnyChess Windows 32-bit Dual Setup (Pure Native + Firefox)
 
 on:
   workflow_dispatch:
@@ -76,33 +76,114 @@ jobs:
           python-version: '3.7.9'
           architecture: 'x86'
 
-      - name: Install Python 3.7 Dependencies & Win7-Safe PyInstaller
+      - name: Install Python 3.7 Dependencies (Firefox Web + Pure Native)
         run: |
           python -m pip install --upgrade "pip<24.1"
-          pip install "flask==2.2.5" "werkzeug==2.2.3" "chess==1.9.4" "waitress==2.1.2" "pyinstaller==5.13.2"
+          pip install "flask==2.2.5" "werkzeug==2.2.3" "chess==1.9.4" "waitress==2.1.2" "Pillow==9.5.0" "pyinstaller==5.13.2"
+          python -c "import flask, waitress, tkinter, PIL, chess; print('ALL DEPS OK')"
 
-      - name: Build Zero-CMD JohnnyChess.exe (Exact Same Full App + All 14 Themes)
+      - name: Build Dual Zero-CMD EXEs (JohnnyChess_Firefox.exe + JohnnyChess_Native.exe)
         shell: pwsh
         run: |
-          $argsList = @(
-            "--noconfirm",
-            "--clean",
-            "--onedir",
-            "--windowed",
-            "--name", "JohnnyChess",
-            "--add-data", "templates;templates",
-            "--add-data", "static;static",
-            "--add-binary", "engines/stockfish.exe;engines"
+          $specContent = @'
+          # -*- mode: python ; coding: utf-8 -*-
+          import os
+
+          shared_datas = [
+              ('templates', 'templates'),
+              ('static', 'static'),
+          ]
+          if os.path.exists('eco_openings_full.json'):
+              shared_datas.append(('eco_openings_full.json', '.'))
+          if os.path.exists('chessthemes.zip'):
+              shared_datas.append(('chessthemes.zip', '.'))
+
+          shared_binaries = [
+              ('engines/stockfish.exe', 'engines'),
+          ]
+
+          hidden_mods = []
+          if os.path.exists('chess_classifier.py'):
+              hidden_mods.append('chess_classifier')
+
+          a_web = Analysis(
+              ['app.py'],
+              pathex=['.'],
+              binaries=shared_binaries,
+              datas=shared_datas,
+              hiddenimports=hidden_mods,
+              hookspath=[],
+              runtime_hooks=[],
+              excludes=[],
+              noarchive=False,
+          )
+          pyz_web = PYZ(a_web.pure, a_web.zipped_data)
+          exe_web = EXE(
+              pyz_web,
+              a_web.scripts,
+              [],
+              exclude_binaries=True,
+              name='JohnnyChess_Firefox',
+              debug=False,
+              bootloader_ignore_signals=False,
+              strip=False,
+              upx=False,
+              console=False,
           )
 
-          if (Test-Path "eco_openings_full.json") {
-            $argsList += @("--add-data", "eco_openings_full.json;.")
-          }
-          if (Test-Path "chessthemes.zip") {
-            $argsList += @("--add-data", "chessthemes.zip;.")
-          }
+          has_native = os.path.exists('desktop_app.py')
+          if has_native:
+              a_nat = Analysis(
+                  ['desktop_app.py'],
+                  pathex=['.'],
+                  binaries=[],
+                  datas=[],
+                  hiddenimports=[],
+                  hookspath=[],
+                  runtime_hooks=[],
+                  excludes=[],
+                  noarchive=False,
+              )
+              pyz_nat = PYZ(a_nat.pure, a_nat.zipped_data)
+              exe_nat = EXE(
+                  pyz_nat,
+                  a_nat.scripts,
+                  [],
+                  exclude_binaries=True,
+                  name='JohnnyChess_Native',
+                  debug=False,
+                  bootloader_ignore_signals=False,
+                  strip=False,
+                  upx=False,
+                  console=False,
+              )
+              coll = COLLECT(
+                  exe_web,
+                  a_web.binaries,
+                  a_web.zipfiles,
+                  a_web.datas,
+                  exe_nat,
+                  a_nat.binaries,
+                  a_nat.zipfiles,
+                  a_nat.datas,
+                  strip=False,
+                  upx=False,
+                  name='JohnnyChess',
+              )
+          else:
+              coll = COLLECT(
+                  exe_web,
+                  a_web.binaries,
+                  a_web.zipfiles,
+                  a_web.datas,
+                  strip=False,
+                  upx=False,
+                  name='JohnnyChess',
+              )
+          '@
 
-          pyinstaller @argsList app.py
+          Set-Content -Path "JohnnyChessDual.spec" -Value $specContent -Encoding UTF8
+          pyinstaller --noconfirm --clean JohnnyChessDual.spec
 
           New-Item -ItemType Directory -Force -Path "dist/JohnnyChess/engines" | Out-Null
           Copy-Item "engines/stockfish.exe" "dist/JohnnyChess/engines/stockfish.exe" -Force
@@ -110,6 +191,8 @@ jobs:
           if (Test-Path "engine_hw_config.json") {
             Copy-Item "engine_hw_config.json" "dist/JohnnyChess/engine_hw_config.json" -Force
           }
+
+          Get-ChildItem "dist/JohnnyChess/*.exe" | Select-Object Name, Length
 
       - name: Create Dual Windows 7 32-bit Setup Installer (Auto-Close + Both Desktop Shortcuts)
         shell: pwsh
@@ -129,8 +212,8 @@ jobs:
           RequestExecutionLevel admin
 
           !define MUI_ABORTWARNING
-          !define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess.exe"
-          !define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess (Native App) now"
+          !define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess_Native.exe"
+          !define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess (Pure Native) now"
 
           !insertmacro MUI_PAGE_WELCOME
           !insertmacro MUI_PAGE_DIRECTORY
@@ -148,6 +231,7 @@ jobs:
             ; Auto-close any running old instance so VCRUNTIME140.dll is never locked
             nsExec::ExecToLog 'taskkill /F /IM JohnnyChess.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Web.exe /T'
+            nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Firefox.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Native.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM stockfish.exe /T'
             Sleep 600
@@ -158,28 +242,28 @@ jobs:
             ; Clean up older shortcut names
             Delete "$DESKTOP\Johnny Chess.lnk"
             Delete "$DESKTOP\Johnny Chess (Web).lnk"
-            Delete "$DESKTOP\Johnny Chess (Pure Native).lnk"
+            Delete "$DESKTOP\Johnny Chess (Native App).lnk"
 
-            ; Allow saving PGNs, match database, themes & app profile inside C:\Program Files\JohnnyChess
+            ; Allow saving PGNs, match database & custom themes inside C:\Program Files\JohnnyChess
             nsExec::ExecToLog 'icacls "$INSTDIR" /grant *S-1-5-32-545:(OI)(CI)F /T /Q'
 
             WriteUninstaller "$INSTDIR\Uninstall.exe"
 
             CreateDirectory "$SMPROGRAMS\Johnny Chess"
 
-            ; Dual Shortcuts — BOTH open your EXACT same full-feature app:
-            ; 1. Native App (Dedicated Chromeless 16:9 Window — Zero Tabs, Zero URL Bar, Zero CMD)
-            CreateShortCut "$DESKTOP\Johnny Chess (Native App).lnk" "$INSTDIR\JohnnyChess.exe"
-            CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Native App).lnk" "$INSTDIR\JohnnyChess.exe"
+            ; 1. Pure Native Windows Desktop App (desktop_app.py — ZERO Firefox, ZERO Browser, ZERO CMD)
+            IfFileExists "$INSTDIR\JohnnyChess_Native.exe" 0 +3
+              CreateShortCut "$DESKTOP\Johnny Chess (Pure Native).lnk" "$INSTDIR\JohnnyChess_Native.exe"
+              CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Pure Native).lnk" "$INSTDIR\JohnnyChess_Native.exe"
 
-            ; 2. Firefox Browser (Normal Mozilla Firefox Tab — Zero CMD)
-            CreateShortCut "$DESKTOP\Johnny Chess (Firefox).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox"
-            CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Firefox).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox"
+            ; 2. Full Web UI in Mozilla Firefox (app.py — ZERO CMD)
+            CreateShortCut "$DESKTOP\Johnny Chess (Firefox).lnk" "$INSTDIR\JohnnyChess_Firefox.exe" "--firefox"
+            CreateShortCut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Firefox).lnk" "$INSTDIR\JohnnyChess_Firefox.exe" "--firefox"
 
             CreateShortCut "$SMPROGRAMS\Johnny Chess\Uninstall Johnny Chess.lnk" "$INSTDIR\Uninstall.exe"
 
             WriteRegStr HKLM "Software\JohnnyChess" "InstallDir" "$INSTDIR"
-            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Native App + Firefox 32-bit)"
+            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Pure Native + Firefox 32-bit)"
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "UninstallString" '"$INSTDIR\Uninstall.exe"'
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "InstallLocation" "$INSTDIR"
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "Publisher" "Johnny Chess"
@@ -190,12 +274,14 @@ jobs:
           Section "Uninstall"
             SetShellVarContext all
             nsExec::ExecToLog 'taskkill /F /IM JohnnyChess.exe /T'
+            nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Firefox.exe /T'
+            nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Native.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM stockfish.exe /T'
             Sleep 400
             Delete "$DESKTOP\Johnny Chess.lnk"
             Delete "$DESKTOP\Johnny Chess (Web).lnk"
-            Delete "$DESKTOP\Johnny Chess (Pure Native).lnk"
             Delete "$DESKTOP\Johnny Chess (Native App).lnk"
+            Delete "$DESKTOP\Johnny Chess (Pure Native).lnk"
             Delete "$DESKTOP\Johnny Chess (Firefox).lnk"
             RMDir /r "$SMPROGRAMS\Johnny Chess"
             RMDir /r "$INSTDIR"
