@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_analysis.js (v127 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   static/mod_analysis.js (v128 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
        Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
        Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
@@ -30,48 +30,72 @@ window.activePuzzle = {
 window.JC_BADGE_META = {
     book: {
         key: "book", label: "Book", symbol: "📖", color: "#a88865", text: "#ffffff",
+        img: "/static/img/badges/book.png",
         svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v16H4.5A2.5 2.5 0 0 0 2 21V5.5z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v16h7.5A2.5 2.5 0 0 1 22 21V5.5z"/></svg>'
     },
     brilliant: {
         key: "brilliant", label: "Brilliant", symbol: "!!", color: "#1baca6", text: "#ffffff",
+        img: "/static/img/badges/brilliant.png",
         svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="16">!!</text></svg>'
     },
     great: {
         key: "great", label: "Great", symbol: "!", color: "#5c8bb0", text: "#ffffff",
+        img: "/static/img/badges/great.png",
         svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="18">!</text></svg>'
     },
     best: {
         key: "best", label: "Best", symbol: "★", color: "#96bc4b", text: "#ffffff",
+        img: "/static/img/badges/best.png",
         svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="#fff"><polygon points="12,2.5 14.9,8.7 21.7,9.5 16.6,14.2 18,20.9 12,17.5 6,20.9 7.4,14.2 2.3,9.5 9.1,8.7"/></svg>'
     },
     excellent: {
-        key: "excellent", label: "Excellent", symbol: "✓", color: "#81b64c", text: "#ffffff",
-        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6.5"/></svg>'
+        key: "excellent", label: "Excellent", symbol: "👍", color: "#81b64c", text: "#ffffff",
+        img: "/static/img/badges/excellent.png",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="#fff"><path d="M2 20h4V10H2v10zm20-9c0-1.1-.9-2-2-2h-6.3l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.17 2 7.59 7.59C7.22 7.95 7 8.45 7 9v9c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l2.02-4.72c.09-.23.14-.47.14-.73v-2.33z"/></svg>'
     },
     good: {
-        key: "good", label: "Good", symbol: "○", color: "#96af8b", text: "#ffffff",
-        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 13 9.5 17.5 19 7.5"/></svg>'
+        key: "good", label: "Good", symbol: "✓", color: "#96af8b", text: "#ffffff",
+        img: "/static/img/badges/good.png",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6.5"/></svg>'
     },
     forced: {
         key: "forced", label: "Forced", symbol: "➡", color: "#7b8a74", text: "#ffffff",
+        img: "/static/img/badges/forced.png",
         svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>'
     },
     inaccuracy: {
-        key: "inaccuracy", label: "Inaccuracy", symbol: "?!", color: "#f0c15c", text: "#161512",
-        svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="17.5" text-anchor="middle" fill="#161512" font-family="Arial,sans-serif" font-weight="900" font-size="14">?!</text></svg>'
+        key: "inaccuracy", label: "Inaccuracy", symbol: "?!", color: "#f0c15c", text: "#ffffff",
+        img: "/static/img/badges/inaccuracy.png",
+        svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="14">?!</text></svg>'
     },
     mistake: {
         key: "mistake", label: "Mistake", symbol: "?", color: "#e6912c", text: "#ffffff",
+        img: "/static/img/badges/mistake.png",
         svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="17">?</text></svg>'
     },
     miss: {
         key: "miss", label: "Miss", symbol: "✕", color: "#ee6b5b", text: "#ffffff",
+        img: "/static/img/badges/miss.png",
         svg: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>'
     },
     blunder: {
         key: "blunder", label: "Blunder", symbol: "??", color: "#ca3431", text: "#ffffff",
+        img: "/static/img/badges/blunder.png",
         svg: '<svg viewBox="0 0 24 24" width="13" height="13"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">??</text></svg>'
     }
+};
+
+// Track missing PNGs so fallback to crisp inline SVG is instant & zero-lag
+window._jcMissingBadgePng = {};
+
+window.jcBuildBadgeInnerHtml = function(key, clsObj) {
+    var meta = (key && window.JC_BADGE_META[key]) ? window.JC_BADGE_META[key] : (clsObj || {});
+    var fallback = meta.svg || ('<span style="font-size:10px;font-weight:900;color:' + (meta.text || '#fff') + ';">' + (meta.symbol || '') + '</span>');
+    if (meta.img && !window._jcMissingBadgePng[key]) {
+        return '<img class="jc-badge-img" src="' + meta.img + '" alt="' + (meta.label || key) + '" ' +
+               'onerror="window._jcMissingBadgePng[\'' + key + '\']=1; var p=this.parentNode; if(p && window.JC_BADGE_META[\'' + key + '\']){ p.innerHTML=window.JC_BADGE_META[\'' + key + '\'].svg; }">';
+    }
+    return fallback;
 };
 
 // Inject lightweight CSS for SVG Board Badges, Move History Chips & Kundli Table Icons
@@ -105,7 +129,9 @@ window.JC_BADGE_META = {
         '  margin-right: 6px !important; vertical-align: middle !important; flex-shrink: 0 !important;',
         '}',
         '.jc-k-icon svg { width: 11px !important; height: 11px !important; }',
-        '.jc-k-label-cell { display: flex !important; align-items: center !important; justify-content: flex-start !important; }'
+        '.jc-k-label-cell { display: flex !important; align-items: center !important; justify-content: flex-start !important; }',
+        '.jc-badge-img { width: 100% !important; height: 100% !important; display: block !important; object-fit: contain !important; border-radius: 50% !important; pointer-events: none !important; }',
+        '.jc-chesscom-badge { width: 22px !important; height: 22px !important; top: -5px !important; right: -5px !important; overflow: hidden !important; }'
     ].join('\n');
     document.head.appendChild(style);
 })();
@@ -414,7 +440,7 @@ window.applyKundliClassifierSummary = function(summary) {
             var wc = (w.counts && w.counts[k]) ? w.counts[k] : 0;
             var bc = (b.counts && b.counts[k]) ? b.counts[k] : 0;
             html += '<tr>';
-            html += '<td><div class="jc-k-label-cell"><span class="jc-k-icon" style="background:' + meta.color + ';color:' + meta.text + ';">' + meta.svg + '</span><span style="color:' + meta.color + ';font-weight:700;">' + meta.label + '</span></div></td>';
+            html += '<td><div class="jc-k-label-cell"><span class="jc-k-icon" style="background:' + meta.color + ';color:' + meta.text + ';">' + window.jcBuildBadgeInnerHtml(k, meta) + '</span><span style="color:' + meta.color + ';font-weight:700;">' + meta.label + '</span></div></td>';
             html += '<td style="font-weight:' + (wc > 0 ? '800' : '400') + ';color:' + (wc > 0 ? '#fff' : '#666') + ';">' + wc + '</td>';
             html += '<td style="font-weight:' + (bc > 0 ? '800' : '400') + ';color:' + (bc > 0 ? '#fff' : '#666') + ';">' + bc + '</td>';
             html += '</tr>';
@@ -450,7 +476,7 @@ window.applyKundliClassifierSummary = function(summary) {
 
             itemsHtml += '<div class="blunder-item" style="border-left-color:' + c.color + ' !important;" onclick="window.jumpToClassifiedMoment(' + j + ')">';
             itemsHtml += '<div style="display:flex;align-items:center;gap:6px;min-width:0;">';
-            itemsHtml += '<span class="jc-k-icon" style="background:' + c.color + ';color:' + c.text + ';">' + c.svg + '</span>';
+            itemsHtml += '<span class="jc-k-icon" style="background:' + c.color + ';color:' + c.text + ';">' + window.jcBuildBadgeInnerHtml(c.key, c) + '</span>';
             itemsHtml += '<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><b>' + moveNo + rec.moveObj.san + '</b> <span style="color:' + c.color + ';font-weight:700;">' + c.label + '</span></span>';
             itemsHtml += '</div>';
             itemsHtml += '<span style="color:#aaa;font-size:10px;margin-left:6px;white-space:nowrap;">' + sub + '</span>';
@@ -561,14 +587,14 @@ window.renderBoardMoveBadge = function() {
     $sq.find('.move-badge, .eval-badge, .classification-badge').remove();
 
     var meta = window.JC_BADGE_META[cls.key] || cls;
-    var svgHtml = meta.svg || ('<span style="font-size:10px;font-weight:900;color:' + (meta.text || '#fff') + ';">' + (meta.symbol || '') + '</span>');
+    var innerHtml = window.jcBuildBadgeInnerHtml(cls.key, cls);
     var extraCls = (cls.key === 'brilliant') ? ' jc-badge-brilliant' : '';
     var titleTxt = (cls.label || '') + (cls.reason ? (' — ' + cls.reason) : '');
 
     $sq.append(
         '<div class="jc-chesscom-badge' + extraCls + '" title="' + titleTxt.replace(/"/g, '&quot;') + '" ' +
         'style="background:' + (meta.color || '#81b64c') + ';color:' + (meta.text || '#fff') + ';">' +
-        svgHtml + '</div>'
+        innerHtml + '</div>'
     );
 };
 
@@ -610,7 +636,8 @@ window.syncMoveHistoryBadges = function() {
             span.style.background = meta.color;
             span.style.color = meta.text || '#fff';
             span.title = cls.label;
-            span.innerHTML = (cls.key === 'book') ? meta.svg : (meta.symbol || '');
+            span.style.width = '16px'; span.style.padding = '0'; span.style.borderRadius = '50%';
+            span.innerHTML = window.jcBuildBadgeInnerHtml(cls.key, cls);
             chip.appendChild(span);
         }
     }
