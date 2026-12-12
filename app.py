@@ -1714,12 +1714,14 @@ def save_to_device_storage():
 
 
 # ============================================================================
-# DUAL LAUNCHER: DEDICATED NATIVE-LOOK APP WINDOW + NORMAL FIREFOX BROWSER
-# Fixes Windows 7 PyInstaller --windowed WinError 6 via DEVNULL handles + winreg
+# DUAL LAUNCHER: TRUE PURE NATIVE APP WINDOW (PyQt5 WebEngine) + FIREFOX WEB
+# - Default (`JohnnyChess.exe`): Opens 100% Pure Native Desktop Window (NO browser!)
+# - `--firefox` (`JohnnyChess.exe --firefox`): Opens same UI in Firefox browser
+# - Termux / Linux headless: Runs Flask/Waitress server cleanly as usual
 # ============================================================================
 def _log_launch(msg):
     """Write lightweight startup diagnostics to johnny_launcher.log."""
-    line = f"[{datetime.now().strftime('%H:%M:%S')}] {msg}\n"
+    line = "[%s] %s\n" % (datetime.now().strftime('%H:%M:%S'), msg)
     for base in (APP_DIR, os.path.join(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir(), 'JohnnyChess')):
         try:
             os.makedirs(base, exist_ok=True)
@@ -1745,7 +1747,7 @@ def _reset_launch_log():
 def _find_running_server_port(start_port=5000, max_tries=6):
     for p in range(start_port, start_port + max_tries):
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{p}/ping_johnny", timeout=0.45) as resp:
+            with urllib.request.urlopen("http://127.0.0.1:%d/ping_johnny" % p, timeout=0.45) as resp:
                 if resp.status == 200 and b"johnny_chess" in resp.read():
                     return p
         except Exception:
@@ -1765,8 +1767,20 @@ def _pick_free_port(start_port=5000, max_tries=10):
     return start_port
 
 
+def _wait_for_port(port, timeout_sec=10.0):
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        try:
+            s = socket.create_connection(('127.0.0.1', port), timeout=0.25)
+            s.close()
+            return True
+        except OSError:
+            time.sleep(0.15)
+    return False
+
+
 def _find_windows_app_path(exe_name):
-    """Locate firefox.exe / chrome.exe / msedge.exe via Windows Registry App Paths."""
+    """Locate firefox.exe via Windows Registry App Paths."""
     if os.name != 'nt':
         return ""
     try:
@@ -1803,102 +1817,6 @@ def _find_firefox_exe():
     return ""
 
 
-def _find_chromium_exe():
-    for name in ("chrome.exe", "msedge.exe", "brave.exe"):
-        rp = _find_windows_app_path(name)
-        if rp:
-            return rp
-    candidates = [
-        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Google\Chrome\Application\chrome.exe'),
-        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Google\Chrome\Application\chrome.exe'),
-        os.path.join(os.environ.get('LocalAppData', ''), r'Google\Chrome\Application\chrome.exe'),
-        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Microsoft\Edge\Application\msedge.exe'),
-        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Microsoft\Edge\Application\msedge.exe'),
-        os.path.join(os.environ.get('LocalAppData', ''), r'Chromium\Application\chrome.exe'),
-    ]
-    for c in candidates:
-        if c and os.path.isfile(c):
-            return c
-    return ""
-
-
-def _prepare_firefox_app_profile():
-    """Create a dedicated Firefox app profile with ZERO tabs, ZERO URL bar, native Win7 titlebar."""
-    profile_dir = os.path.join(APP_DIR, 'ff_app_profile')
-    try:
-        os.makedirs(os.path.join(profile_dir, 'chrome'), exist_ok=True)
-        test_file = os.path.join(profile_dir, '.write_test')
-        with open(test_file, 'w') as tf:
-            tf.write('ok')
-        os.remove(test_file)
-    except Exception:
-        local_base = os.environ.get('LOCALAPPDATA') or tempfile.gettempdir()
-        profile_dir = os.path.join(local_base, 'JohnnyChess', 'ff_app_profile')
-        os.makedirs(os.path.join(profile_dir, 'chrome'), exist_ok=True)
-
-    user_js = (
-        'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n'
-        'user_pref("browser.tabs.inTitlebar", 0);\n'
-        'user_pref("browser.tabs.drawInTitlebar", false);\n'
-        'user_pref("browser.shell.checkDefaultBrowser", false);\n'
-        'user_pref("browser.startup.homepage_override.mstone", "ignore");\n'
-        'user_pref("browser.startup.page", 0);\n'
-        'user_pref("browser.startup.firstrunSkipsHomepage", true);\n'
-        'user_pref("browser.rights.3.shown", true);\n'
-        'user_pref("browser.migration.version", 999);\n'
-        'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);\n'
-        'user_pref("datareporting.policy.firstRunURL", "");\n'
-        'user_pref("trailhead.firstrun.didSeeAboutWelcome", true);\n'
-        'user_pref("browser.aboutwelcome.enabled", false);\n'
-        'user_pref("browser.sessionstore.resume_from_crash", false);\n'
-        'user_pref("browser.sessionstore.max_resumed_crashes", 0);\n'
-        'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);\n'
-        'user_pref("app.normandy.first_run", false);\n'
-        'user_pref("browser.messaging-system.whatsNewPanel.enabled", false);\n'
-        'user_pref("browser.newtabpage.enabled", false);\n'
-    )
-    user_chrome_css = (
-        '/* Johnny Chess Dedicated Native-Look App Window: Hide all Firefox chrome */\n'
-        '#TabsToolbar,\n'
-        '#nav-bar,\n'
-        '#PersonalToolbar,\n'
-        '#toolbar-menubar,\n'
-        '#sidebar-box,\n'
-        '#sidebar-splitter,\n'
-        '#titlebar {\n'
-        '  visibility: collapse !important;\n'
-        '  display: none !important;\n'
-        '}\n'
-        '#navigator-toolbox {\n'
-        '  border: none !important;\n'
-        '  min-height: 0 !important;\n'
-        '  max-height: 0 !important;\n'
-        '  overflow: hidden !important;\n'
-        '}\n'
-    )
-    try:
-        with open(os.path.join(profile_dir, 'user.js'), 'w', encoding='utf-8') as f:
-            f.write(user_js)
-        with open(os.path.join(profile_dir, 'chrome', 'userChrome.css'), 'w', encoding='utf-8') as f:
-            f.write(user_chrome_css)
-    except Exception as e:
-        _log_launch(f"Profile write error: {e}")
-    return profile_dir
-
-
-def _watch_window_and_exit(proc):
-    """When the dedicated app window closes, stop Stockfish and exit server automatically."""
-    t0 = time.time()
-    try:
-        proc.wait()
-    except Exception:
-        return
-    if time.time() - t0 > 5.0:
-        _log_launch("App window closed; shutting down engine and server.")
-        _cleanup_engine()
-        os._exit(0)
-
-
 def _safe_popen(cmd, maximized=False):
     """Spawn GUI process safely from PyInstaller --windowed on Windows 7 (fixes WinError 6)."""
     kwargs = {
@@ -1919,99 +1837,26 @@ def _open_url_in_normal_firefox(url):
     ff_exe = _find_firefox_exe()
     if ff_exe:
         try:
-            _log_launch(f"Opening normal Firefox: {ff_exe} {url}")
+            _log_launch("Opening normal Firefox: %s %s" % (ff_exe, url))
             _safe_popen([ff_exe, url], maximized=False)
             return True
         except Exception as e:
-            _log_launch(f"Normal Firefox spawn failed: {e}")
+            _log_launch("Normal Firefox spawn failed: %s" % e)
     if os.name == 'nt':
         try:
             os.startfile(url)
             return True
         except Exception as e:
-            _log_launch(f"os.startfile failed: {e}")
+            _log_launch("os.startfile failed: %s" % e)
     try:
         webbrowser.open(url)
         return True
     except Exception as e:
-        _log_launch(f"webbrowser.open failed: {e}")
+        _log_launch("webbrowser.open failed: %s" % e)
     return False
 
 
-def _open_desktop_app_window(port, force_normal_firefox=False, is_owner=True):
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(40):
-        try:
-            s = socket.create_connection(('127.0.0.1', port), timeout=0.3)
-            s.close()
-            break
-        except OSError:
-            time.sleep(0.2)
-
-    if force_normal_firefox or os.name != 'nt':
-        _open_url_in_normal_firefox(url)
-        return
-
-    # 1. Try Chromium / Chrome / Edge in native --app mode (Zero Tabs, Zero URL Bar, Maximized)
-    chrome_exe = _find_chromium_exe()
-    if chrome_exe:
-        try:
-            app_prof = os.path.join(APP_DIR, 'chrome_app_profile')
-            os.makedirs(app_prof, exist_ok=True)
-            _log_launch(f"Launching Chromium App Mode: {chrome_exe}")
-            proc = _safe_popen([
-                chrome_exe,
-                f'--app={url}',
-                f'--user-data-dir={app_prof}',
-                '--start-maximized',
-                '--no-first-run',
-                '--no-default-browser-check'
-            ])
-            if is_owner:
-                threading.Thread(target=_watch_window_and_exit, args=(proc,), daemon=True).start()
-            return
-        except Exception as e:
-            _log_launch(f"Chromium App Mode failed: {e}")
-
-    # 2. Try Firefox in Dedicated Chromeless Native-Look App Window (Zero Tabs, Zero URL Bar, Maximized)
-    ff_exe = _find_firefox_exe()
-    if ff_exe:
-        try:
-            ff_prof = _prepare_firefox_app_profile()
-            _log_launch(f"Launching Firefox App Window: {ff_exe} (profile: {ff_prof})")
-            proc = _safe_popen([ff_exe, '-no-remote', '-profile', ff_prof, url], maximized=True)
-            if is_owner:
-                threading.Thread(target=_watch_window_and_exit, args=(proc,), daemon=True).start()
-            return
-        except Exception as e:
-            _log_launch(f"Firefox App Window failed: {e}")
-
-    # 3. Last-resort fallback to default browser
-    _open_url_in_normal_firefox(url)
-
-
-if __name__ == '__main__':
-    _reset_launch_log()
-    use_normal_firefox = ('--firefox' in sys.argv) or ('--browser' in sys.argv)
-    _log_launch(f"Start JohnnyChess | frozen={IS_FROZEN} | firefox_mode={use_normal_firefox} | app_dir={APP_DIR}")
-
-    existing_port = _find_running_server_port(5000, 6)
-    if existing_port is not None:
-        _log_launch(f"Reusing existing server on port {existing_port}")
-        _open_desktop_app_window(existing_port, force_normal_firefox=use_normal_firefox, is_owner=False)
-        sys.exit(0)
-
-    _boot_initial_engine()
-    _log_launch(f"Engine state: {engine_state['real_name']} | path={engine_state['path']}")
-    port = _pick_free_port(5000)
-    _log_launch(f"Serving on http://127.0.0.1:{port}")
-
-    threading.Thread(
-        target=_open_desktop_app_window,
-        args=(port, use_normal_firefox, True),
-        daemon=True
-    ).start()
-
+def _run_flask_server(port):
     try:
         import logging
         logging.getLogger('waitress.queue').setLevel(logging.ERROR)
@@ -2019,4 +1864,176 @@ if __name__ == '__main__':
         from waitress import serve
         serve(app, host='127.0.0.1', port=port, threads=2, channel_timeout=120)
     except ImportError:
-        app.run(host='127.0.0.1', port=port, debug=False)
+        app.run(host='127.0.0.1', port=port, debug=False, use_reloader=False)
+
+
+def _launch_pure_native_qt_window(port, is_owner=True):
+    """
+    Open a 100% Pure Native Windows Desktop Application Window using PyQt5 + QtWebEngine.
+    - ZERO external browser (never opens Firefox / Chrome / Edge!)
+    - Own Windows 7 taskbar icon (`johnny_chess.ico`) & native titlebar
+    - Exact same modern UI, HD badges, Live Graph, Coach Reasoning & PGN Drag-and-Drop
+    - Tuned for 1GB RAM / Windows 7 32-bit (software OpenGL, low V8 heap, no sandbox)
+    Returns True if native window ran and exited cleanly, False if PyQt5 is unavailable.
+    """
+    os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+    os.environ.setdefault("QT_OPENGL", "software")
+    os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
+    os.environ.setdefault(
+        "QTWEBENGINE_CHROMIUM_FLAGS",
+        "--disable-gpu --disable-gpu-compositing --no-sandbox --disable-dev-shm-usage --js-flags=--max-old-space-size=128"
+    )
+
+    try:
+        from PyQt5.QtCore import Qt, QUrl
+        from PyQt5.QtGui import QIcon
+        from PyQt5.QtWidgets import QApplication, QMainWindow, QFileDialog
+        from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEngineProfile, QWebEnginePage, QWebEngineSettings
+    except Exception as imp_err:
+        _log_launch("PyQt5/QtWebEngine unavailable: %s" % imp_err)
+        return False
+
+    _wait_for_port(port, timeout_sec=12.0)
+    url = "http://127.0.0.1:%d" % port
+    _log_launch("Opening Pure Native QtWebEngine Window: %s" % url)
+
+    try:
+        QApplication.setAttribute(Qt.AA_UseSoftwareOpenGL, True)
+    except Exception:
+        pass
+
+    qt_app = QApplication(sys.argv)
+    qt_app.setApplicationName("Johnny Chess")
+
+    # Locate native icon
+    icon_path = ""
+    for cand in (
+        os.path.join(APP_DIR, "johnny_chess.ico"),
+        os.path.join(BUNDLE_DIR, "johnny_chess.ico"),
+    ):
+        if os.path.isfile(cand):
+            icon_path = cand
+            break
+    if icon_path:
+        qt_app.setWindowIcon(QIcon(icon_path))
+
+    # Persistent profile inside writable folder so player ELO / board themes / settings persist
+    prof_dir = os.path.join(APP_DIR, "qt_profile")
+    try:
+        os.makedirs(prof_dir, exist_ok=True)
+    except Exception:
+        local_base = os.environ.get('LOCALAPPDATA') or tempfile.gettempdir()
+        prof_dir = os.path.join(local_base, "JohnnyChess", "qt_profile")
+        os.makedirs(prof_dir, exist_ok=True)
+
+    profile = QWebEngineProfile("JohnnyChessProfile", qt_app)
+    profile.setPersistentStoragePath(os.path.join(prof_dir, "storage"))
+    profile.setCachePath(os.path.join(prof_dir, "cache"))
+    profile.setPersistentCookiesPolicy(QWebEngineProfile.ForcePersistentCookies)
+
+    # Handle PGN file downloads natively right inside Johnny Chess
+    def _on_download(download_item):
+        try:
+            pgn_dir = os.path.join(APP_DIR, "saved_pgn_matches")
+            os.makedirs(pgn_dir, exist_ok=True)
+            suggested = os.path.basename(download_item.path() or "match.pgn")
+            default_path = os.path.join(pgn_dir, suggested)
+            save_path, _ = QFileDialog.getSaveFileName(
+                win, "Save Chess File", default_path, "PGN Files (*.pgn);;All Files (*.*)"
+            )
+            if save_path:
+                download_item.setPath(save_path)
+                download_item.accept()
+            else:
+                download_item.cancel()
+        except Exception:
+            try:
+                download_item.accept()
+            except Exception:
+                pass
+
+    profile.downloadRequested.connect(_on_download)
+
+    class JohnnyMainWindow(QMainWindow):
+        def closeEvent(self, event):
+            _log_launch("Native window closed; cleaning up engines.")
+            event.accept()
+            if is_owner:
+                _cleanup_engine()
+                _cleanup_deep_engine()
+                qt_app.quit()
+                os._exit(0)
+
+    win = JohnnyMainWindow()
+    win.setWindowTitle("Johnny Chess — Offline Desktop Arena")
+    if icon_path:
+        win.setWindowIcon(QIcon(icon_path))
+    win.setMinimumSize(820, 560)
+
+    view = QWebEngineView(win)
+    page = QWebEnginePage(profile, view)
+    view.setPage(page)
+
+    settings = view.settings()
+    settings.setAttribute(QWebEngineSettings.JavascriptEnabled, True)
+    settings.setAttribute(QWebEngineSettings.LocalStorageEnabled, True)
+    settings.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, True)
+    try:
+        settings.setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
+    except Exception:
+        pass
+
+    view.setUrl(QUrl(url))
+    win.setCentralWidget(view)
+    win.showMaximized()
+
+    qt_app.exec_()
+    if is_owner:
+        _cleanup_engine()
+        _cleanup_deep_engine()
+    return True
+
+
+def run_johnny_chess():
+    _reset_launch_log()
+    use_normal_firefox = ('--firefox' in sys.argv) or ('--browser' in sys.argv)
+    _log_launch("Start JohnnyChess | frozen=%s | firefox_mode=%s | app_dir=%s" % (IS_FROZEN, use_normal_firefox, APP_DIR))
+
+    existing_port = _find_running_server_port(5000, 6)
+    if existing_port is not None:
+        _log_launch("Reusing existing server on port %d" % existing_port)
+        if use_normal_firefox or os.name != 'nt':
+            _open_url_in_normal_firefox("http://127.0.0.1:%d" % existing_port)
+        else:
+            if not _launch_pure_native_qt_window(existing_port, is_owner=False):
+                _open_url_in_normal_firefox("http://127.0.0.1:%d" % existing_port)
+        sys.exit(0)
+
+    _boot_initial_engine()
+    _log_launch("Engine state: %s | path=%s" % (engine_state['real_name'], engine_state['path']))
+    port = _pick_free_port(5000)
+    _log_launch("Serving on http://127.0.0.1:%d" % port)
+
+    # 1. Explicit Firefox Web mode OR Linux/Termux server mode
+    if use_normal_firefox or os.name != 'nt':
+        if use_normal_firefox:
+            def _open_later():
+                _wait_for_port(port, timeout_sec=10.0)
+                _open_url_in_normal_firefox("http://127.0.0.1:%d" % port)
+            threading.Thread(target=_open_later, daemon=True).start()
+        _run_flask_server(port)
+        return
+
+    # 2. Pure Native Windows Desktop Mode (Default when clicking Johnny Chess)
+    threading.Thread(target=_run_flask_server, args=(port,), daemon=True).start()
+    launched_native = _launch_pure_native_qt_window(port, is_owner=True)
+    if not launched_native:
+        # Fallback only if PyQt5 wasn't bundled (e.g. running raw python app.py without PyQt5)
+        _wait_for_port(port, timeout_sec=8.0)
+        _open_url_in_normal_firefox("http://127.0.0.1:%d" % port)
+        while True:
+            time.sleep(1.0)
+
+
+if __name__ == '__main__':
+    run_johnny_chess()
