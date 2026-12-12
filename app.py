@@ -1237,17 +1237,101 @@ def _query_chess_api_sf18(fen, board, req_depth=16):
         return None
 
 
+def _run_single_pass_analysis(eng, board, limit, use_mpv=2):
+    """
+    Single-pass Stockfish analysis that captures BOTH:
+      - Shallow Horizon snapshot at Depth 5-6 (`shallow_cp`, `shallow_best_uci`)
+        for Chessis Horizon Depth-Jump (Genius) detection
+      - Final Deep MultiPV-1 & MultiPV-2 scores, best moves, and reached depth
+    Uses ZERO extra CPU time compared to eng.analyse()!
+    """
+    shallow_cp = None
+    shallow_best = ""
+    best_by_mpv = {}
+    max_depth_seen = 0
+
+    try:
+        with eng.analysis(board, limit, multipv=use_mpv) as analysis:
+            for info in analysis:
+                mpv_idx = int(info.get("multipv", 1) or 1)
+                d_val = int(info.get("depth", 0) or 0)
+                if "score" in info:
+                    best_by_mpv[mpv_idx] = info
+                    if mpv_idx == 1 and d_val > max_depth_seen:
+                        max_depth_seen = d_val
+                    # Capture shallow horizon snapshot around Depth 5-6 (first time PV#1 reaches it)
+                    if mpv_idx == 1 and shallow_cp is None and 5 <= d_val <= 7:
+                        s_cp, _, _ = score_to_cp_and_winpct(info["score"].white())
+                        shallow_cp = s_cp
+                        if "pv" in info and info["pv"]:
+                            shallow_best = info["pv"][0].uci()
+    except Exception:
+        # Fallback cleanly to standard analyse() for older/XBoard engines
+        raw_info = eng.analyse(board, limit, multipv=use_mpv)
+        info_list = raw_info if isinstance(raw_info, list) else [raw_info]
+        for idx_i, inf in enumerate(info_list, 1):
+            best_by_mpv[idx_i] = inf
+            if idx_i == 1:
+                max_depth_seen = int(inf.get("depth", 0) or 0)
+
+    top = best_by_mpv.get(1)
+    if top is None or "score" not in top:
+        return None
+
+    cp_val, score_pct, text = score_to_cp_and_winpct(top["score"].white())
+    b_uci, b_san = "", ""
+    if "pv" in top and top["pv"]:
+        b_uci = top["pv"][0].uci()
+        try:
+            b_san = board.san(top["pv"][0])
+        except Exception:
+            b_san = b_uci
+
+    sec_cp, sec_uci = None, ""
+    second = best_by_mpv.get(2)
+    if second is not None and "score" in second:
+        sec_cp, _, _ = score_to_cp_and_winpct(second["score"].white())
+        if "pv" in second and second["pv"]:
+            sec_uci = second["pv"][0].uci()
+
+    return {
+        "score": score_pct,
+        "text": text,
+        "cp": cp_val,
+        "best_uci": b_uci,
+        "best_san": b_san,
+        "second_cp": sec_cp,
+        "second_uci": sec_uci,
+        "shallow_cp": shallow_cp,
+        "shallow_best_uci": shallow_best,
+        "depth": max_depth_seen or int(top.get("depth", 0) or 0),
+    }
+
+
 @app.route('/deep_eval', methods=['POST'])
 def deep_evaluate_position():
     """
-    Consistent Fixed-Depth Deep Analysis endpoint for PGN Scanner & Kundli Game Report.
-    Fixes the 0.35s Pentium horizon-effect whiplash by using true depth limits (D12-D16)
-    with a generous safety timeout and anchored MultiPV-2 gap.
+    Smart Adaptive Deep Analysis endpoint for PGN Scanner & Kundli Game Report.
+    - When `smart=1` (default), dynamically adjusts depth per position:
+        * Book / Forced moves -> fast pass (saves huge time)
+        * Quiet / decided positions -> base_depth - 1..-2
+        * Sharp / tactical / king-attack / check / swing positions -> base_depth + 2..+3
+    - Captures Shallow (D5-D6) + Deep MultiPV-2 in ONE single Stockfish pass for
+      accurate Chess.com/Chessis Brilliant, Genius (Horizon Jump), Great & Coach Reasoning.
     """
     fen = request.form.get('fen', '').strip()
     req_depth = int(request.form.get('depth', 14) or 14)
-    req_time = float(request.form.get('time', 4.0) or 4.0)
+    req_time = float(request.form.get('time', 4.5) or 4.5)
     mode = request.form.get('mode', 'cloud').strip().lower()
+    smart_on = str(request.form.get('smart', '1')).strip().lower() not in ('0', 'false', 'off')
+    ply_num = int(request.form.get('ply', 0) or 0)
+    prev_cp_raw = str(request.form.get('prev_cp', '')).strip()
+    prev_cp_val = None
+    if prev_cp_raw not in ('', 'null', 'None', 'undefined'):
+        try:
+            prev_cp_val = float(prev_cp_raw)
+        except Exception:
+            prev_cp_val = None
 
     try:
         board = chess.Board(fen)
@@ -1270,118 +1354,139 @@ def deep_evaluate_position():
             'text': '-M0' if board.turn == chess.WHITE else 'M0',
             'cp': cp_val, 'best_uci': '', 'best_san': '',
             'second_cp': None, 'second_uci': '',
+            'shallow_cp': None, 'shallow_best_uci': '',
             'in_book': in_book, 'opening': opening_label,
-            'depth': req_depth, 'source': 'Checkmate'
+            'depth': req_depth, 'smart_tier': 'forced', 'smart_reason': 'Checkmate',
+            'source': 'Checkmate'
         })
     if board.is_game_over():
         return jsonify({
             'score': 50.0, 'text': '0.0', 'cp': 0,
             'best_uci': '', 'best_san': '',
             'second_cp': None, 'second_uci': '',
+            'shallow_cp': None, 'shallow_best_uci': '',
             'in_book': in_book, 'opening': opening_label,
-            'depth': req_depth, 'source': 'Draw'
+            'depth': req_depth, 'smart_tier': 'forced', 'smart_reason': 'Draw',
+            'source': 'Draw'
         })
+
+    # Smart Analysis complexity evaluation
+    smart_tier = "standard"
+    smart_reason = "Fixed depth"
+    eff_depth = max(10, min(20, req_depth))
+    if smart_on and chess_classifier is not None and hasattr(chess_classifier, 'assess_position_complexity'):
+        try:
+            comp = chess_classifier.assess_position_complexity(
+                board,
+                opening_fen_index=OPENING_FEN_INDEX,
+                ply_number=ply_num,
+                prev_cp_white=prev_cp_val,
+            )
+            smart_tier = comp.get("tier", "standard")
+            smart_reason = comp.get("reason", "Balanced position")
+            delta = int(comp.get("depth_delta", 0))
+            eff_depth = max(8, min(19, req_depth + delta))
+        except Exception:
+            eff_depth = max(10, min(20, req_depth))
+
+    # Adjust time cap smartly so sharp positions get enough time while book/forced stay instant
+    if smart_tier in ("forced", "book"):
+        eff_time = min(1.5, req_time)
+    elif smart_tier == "sharp":
+        eff_time = max(5.5, req_time + 1.5)
+    else:
+        eff_time = max(3.5, req_time)
 
     cloud_offline = False
 
-    # 1. CLOUD MODE (Lichess Cloud Depth 30-50 MultiPV-2 -> Cloud SF18 Depth 14-18 -> Local Fallback)
+    # 1. CLOUD MODE (Lichess Cloud Depth 30-50 MultiPV-2 -> Cloud SF18 -> Local Fallback)
     if mode == 'cloud':
         lic = _query_lichess_cloud_eval(fen, board)
         if lic is not None:
             lic['in_book'] = in_book
             lic['opening'] = opening_label
+            lic['smart_tier'] = smart_tier
+            lic['smart_reason'] = smart_reason
+            lic['shallow_cp'] = None
+            lic['shallow_best_uci'] = ''
             return jsonify(lic)
 
-        c_sf18 = _query_chess_api_sf18(fen, board, req_depth=max(14, req_depth))
+        c_sf18 = _query_chess_api_sf18(fen, board, req_depth=max(14, min(18, eff_depth)))
         if c_sf18 is not None:
-            # Anchor MultiPV-2 relative gap safely ONLY when local engine agrees on best_uci
+            c_sf18['shallow_cp'] = None
+            c_sf18['shallow_best_uci'] = ''
+            # Anchor MultiPV-2 + capture shallow D5/D6 quickly from local engine
             with engine_lock:
                 if engine is not None and engine_state["protocol"] == "uci" and "MultiPV" in engine.options:
                     try:
-                        l_info = engine.analyse(board, chess.engine.Limit(time=0.65, depth=10), multipv=2)
-                        if isinstance(l_info, list) and len(l_info) >= 2 and "score" in l_info[0] and "score" in l_info[1]:
-                            l_best = l_info[0]["pv"][0].uci() if ("pv" in l_info[0] and l_info[0]["pv"]) else ""
-                            if l_best and l_best == c_sf18["best_uci"]:
-                                l_cp1, _, _ = score_to_cp_and_winpct(l_info[0]["score"].white())
-                                l_cp2, _, _ = score_to_cp_and_winpct(l_info[1]["score"].white())
-                                anchored_sec = int(c_sf18["cp"] + (l_cp2 - l_cp1))
-                                c_sf18["second_cp"] = max(-10000, min(10000, anchored_sec))
-                                if "pv" in l_info[1] and l_info[1]["pv"]:
-                                    c_sf18["second_uci"] = l_info[1]["pv"][0].uci()
+                        loc_quick = _run_single_pass_analysis(engine, board, chess.engine.Limit(time=0.65, depth=10), use_mpv=2)
+                        if loc_quick is not None:
+                            c_sf18['shallow_cp'] = loc_quick.get('shallow_cp')
+                            c_sf18['shallow_best_uci'] = loc_quick.get('shallow_best_uci') or ''
+                            if loc_quick.get('best_uci') == c_sf18['best_uci'] and loc_quick.get('second_cp') is not None:
+                                anchored_sec = int(c_sf18['cp'] + (loc_quick['second_cp'] - loc_quick['cp']))
+                                c_sf18['second_cp'] = max(-10000, min(10000, anchored_sec))
+                                c_sf18['second_uci'] = loc_quick.get('second_uci') or ''
                     except Exception:
                         pass
             c_sf18['in_book'] = in_book
             c_sf18['opening'] = opening_label
+            c_sf18['smart_tier'] = smart_tier
+            c_sf18['smart_reason'] = smart_reason
             return jsonify(c_sf18)
         cloud_offline = True
 
     # 2. LOCAL DEEP MODE (Dedicated Stockfish 18 32-bit NNUE: engines/stockfish_deep.exe)
-    #    True fixed depth (generous 4.5s safety cap so Pentium never stops at Depth 5!)
     if mode in ('cloud', 'local_deep'):
         with deep_engine_lock:
             d_eng = _get_or_start_deep_engine()
             if d_eng is not None:
                 try:
-                    use_mpv = 2 if "MultiPV" in d_eng.options else 1
-                    safe_t = max(4.5, req_time)
-                    raw_info = d_eng.analyse(board, chess.engine.Limit(time=safe_t, depth=max(12, req_depth)), multipv=use_mpv)
-                    info_list = raw_info if isinstance(raw_info, list) else [raw_info]
-                    top = info_list[0]
-                    cp_val, score_pct, text = score_to_cp_and_winpct(top["score"].white())
-                    b_uci, b_san = "", ""
-                    if "pv" in top and top["pv"]:
-                        b_uci = top["pv"][0].uci()
-                        b_san = board.san(top["pv"][0])
-                    sec_cp, sec_uci = None, ""
-                    if len(info_list) >= 2 and "score" in info_list[1]:
-                        sec_cp, _, _ = score_to_cp_and_winpct(info_list[1]["score"].white())
-                        if "pv" in info_list[1] and info_list[1]["pv"]:
-                            sec_uci = info_list[1]["pv"][0].uci()
-                    return jsonify({
-                        'score': score_pct, 'text': text, 'cp': cp_val,
-                        'best_uci': b_uci, 'best_san': b_san,
-                        'second_cp': sec_cp, 'second_uci': sec_uci,
-                        'in_book': in_book, 'opening': opening_label,
-                        'depth': int(top.get('depth', req_depth)),
-                        'cloud_offline': cloud_offline,
-                        'source': d_eng.id.get('name', 'Local Stockfish Deep')
-                    })
+                    use_mpv = 2 if ("MultiPV" in d_eng.options and smart_tier != "forced") else 1
+                    res = _run_single_pass_analysis(d_eng, board, chess.engine.Limit(time=eff_time, depth=eff_depth), use_mpv=use_mpv)
+                    if res is not None:
+                        res.update({
+                            'in_book': in_book, 'opening': opening_label,
+                            'cloud_offline': cloud_offline,
+                            'smart_tier': smart_tier, 'smart_reason': smart_reason,
+                            'source': d_eng.id.get('name', 'Local Stockfish Deep')
+                        })
+                        return jsonify(res)
                 except Exception:
                     _cleanup_deep_engine()
 
-    # 3. FALLBACK: Standard Local Stockfish 11 (engines/stockfish.exe) at TRUE requested depth (no 0.35s horizon bug!)
+    # 3. FALLBACK: Standard Local Stockfish (engines/stockfish.exe or Termux stockfish)
     with engine_lock:
         if engine is None:
             ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
         if engine is None:
-            return jsonify({'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '', 'in_book': in_book, 'opening': opening_label, 'depth': 0, 'cloud_offline': cloud_offline, 'source': 'No Engine'})
-        try:
-            use_mpv = 2 if ("MultiPV" in engine.options) else 1
-            safe_t = max(3.5, req_time)
-            raw_info = engine.analyse(board, chess.engine.Limit(time=safe_t, depth=max(12, req_depth)), multipv=use_mpv)
-            info_list = raw_info if isinstance(raw_info, list) else [raw_info]
-            top = info_list[0]
-            cp_val, score_pct, text = score_to_cp_and_winpct(top["score"].white())
-            b_uci, b_san = "", ""
-            if "pv" in top and top["pv"]:
-                b_uci = top["pv"][0].uci()
-                b_san = board.san(top["pv"][0])
-            sec_cp, sec_uci = None, ""
-            if len(info_list) >= 2 and "score" in info_list[1]:
-                sec_cp, _, _ = score_to_cp_and_winpct(info_list[1]["score"].white())
-                if "pv" in info_list[1] and info_list[1]["pv"]:
-                    sec_uci = info_list[1]["pv"][0].uci()
             return jsonify({
-                'score': score_pct, 'text': text, 'cp': cp_val,
-                'best_uci': b_uci, 'best_san': b_san,
-                'second_cp': sec_cp, 'second_uci': sec_uci,
-                'in_book': in_book, 'opening': opening_label,
-                'depth': int(top.get('depth', req_depth)),
-                'cloud_offline': cloud_offline,
-                'source': 'Local ' + engine_state["real_name"]
+                'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '',
+                'shallow_cp': None, 'shallow_best_uci': '',
+                'in_book': in_book, 'opening': opening_label, 'depth': 0,
+                'cloud_offline': cloud_offline, 'smart_tier': smart_tier, 'smart_reason': smart_reason,
+                'source': 'No Engine'
             })
+        try:
+            use_mpv = 2 if ("MultiPV" in engine.options and smart_tier != "forced") else 1
+            res = _run_single_pass_analysis(engine, board, chess.engine.Limit(time=eff_time, depth=eff_depth), use_mpv=use_mpv)
+            if res is not None:
+                res.update({
+                    'in_book': in_book, 'opening': opening_label,
+                    'cloud_offline': cloud_offline,
+                    'smart_tier': smart_tier, 'smart_reason': smart_reason,
+                    'source': 'Local ' + engine_state["real_name"]
+                })
+                return jsonify(res)
         except Exception:
-            return jsonify({'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '', 'in_book': in_book, 'opening': opening_label, 'depth': 0, 'cloud_offline': cloud_offline, 'source': 'Error'})
+            pass
+        return jsonify({
+            'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '',
+            'shallow_cp': None, 'shallow_best_uci': '',
+            'in_book': in_book, 'opening': opening_label, 'depth': 0,
+            'cloud_offline': cloud_offline, 'smart_tier': smart_tier, 'smart_reason': smart_reason,
+            'source': 'Error'
+        })
 
 
 @app.route('/release_deep_engine', methods=['POST'])
