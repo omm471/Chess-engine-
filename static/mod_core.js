@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_core.js (v133 - 32-bit / 1GB RAM PC + Chess.com Classifier Wiring)
+   static/mod_core.js (v134 - 32-bit / 1GB RAM PC + Chess.com Classifier Wiring)
    - Offline-Safe Piece Theme Fallback (zero broken images offline)
    - Low-RAM Audio Engine (1 Audio instance per sound, no WebAudio RAM bloat)
    - Zero-Lag Dragging on Intel Pentium (removed heavy CSS drop-shadow filters)
@@ -487,7 +487,9 @@ function renderBoard() {
                     .addClass('jc-chesscom-badge' + (lastClassification.key === 'brilliant' ? ' jc-badge-brilliant' : ''))
                     .attr('title', (lastClassification.label || '') + (lastClassification.reason ? (' — ' + lastClassification.reason) : ''))
                     .css({ 'background-color': meta.color || '#81b64c', 'color': meta.text || '#ffffff' });
-                if (meta.svg) {
+                if (typeof window.jcBuildBadgeInnerHtml === 'function') {
+                    badgeDiv.html(window.jcBuildBadgeInnerHtml(lastClassification.key, lastClassification));
+                } else if (meta.svg) {
                     badgeDiv.html(meta.svg);
                 } else {
                     badgeDiv.text(meta.symbol || '');
