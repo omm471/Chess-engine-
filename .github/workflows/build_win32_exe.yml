@@ -70,6 +70,28 @@ jobs:
           cp stockfish.exe "$GITHUB_WORKSPACE/engines/stockfish.exe"
           ls -lh "$GITHUB_WORKSPACE/engines/stockfish.exe"
 
+          # ALSO auto-compile Stockfish 18 (32-bit NNUE) ONLY for Deep PGN Analysis!
+          if [ ! -f "$GITHUB_WORKSPACE/engines/stockfish_deep.exe" ]; then
+            for DEEP_TAG in sf_18 sf_17.1 sf_14.1; do
+              echo "[*] Attempting 32-bit Deep Analysis compile: $DEEP_TAG (x86-32-sse2)..."
+              rm -rf /tmp/sf_deep_build
+              if git clone --depth 1 --branch "$DEEP_TAG" https://github.com/official-stockfish/Stockfish.git /tmp/sf_deep_build; then
+                cd /tmp/sf_deep_build/src
+                make net || true
+                if make -j2 build ARCH=x86-32-sse2 COMP=mingw EXTRACXXFLAGS="-include cstdint" EXTRALDFLAGS="-static"; then
+                  strip stockfish.exe || true
+                  if printf 'uci\nquit\n' | ./stockfish.exe | grep -q "uciok"; then
+                    cp stockfish.exe "$GITHUB_WORKSPACE/engines/stockfish_deep.exe"
+                    echo "[OK] Built 32-bit Deep Engine ($DEEP_TAG) -> engines/stockfish_deep.exe!"
+                    ls -lh "$GITHUB_WORKSPACE/engines/stockfish_deep.exe"
+                    break
+                  fi
+                fi
+              fi
+              echo "[WARN] $DEEP_TAG failed on 32-bit MinGW, trying next fallback..."
+            done
+          fi
+
       - name: Setup Python 3.7.9 (32-bit x86 - Unpatched Windows 7 Safe)
         uses: actions/setup-python@v5
         with:
@@ -101,6 +123,8 @@ jobs:
           shared_binaries = [
               ('engines/stockfish.exe', 'engines'),
           ]
+          if os.path.exists('engines/stockfish_deep.exe'):
+              shared_binaries.append(('engines/stockfish_deep.exe', 'engines'))
 
           hidden_mods = []
           if os.path.exists('chess_classifier.py'):
@@ -187,6 +211,9 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path "dist/JohnnyChess/engines" | Out-Null
           Copy-Item "engines/stockfish.exe" "dist/JohnnyChess/engines/stockfish.exe" -Force
+          if (Test-Path "engines/stockfish_deep.exe") {
+            Copy-Item "engines/stockfish_deep.exe" "dist/JohnnyChess/engines/stockfish_deep.exe" -Force
+          }
 
           if (Test-Path "engine_hw_config.json") {
             Copy-Item "engine_hw_config.json" "dist/JohnnyChess/engine_hw_config.json" -Force
@@ -234,6 +261,7 @@ jobs:
             nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Firefox.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Native.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM stockfish.exe /T'
+            nsExec::ExecToLog 'taskkill /F /IM stockfish_deep.exe /T'
             Sleep 600
 
             SetOutPath "$INSTDIR"
@@ -277,6 +305,7 @@ jobs:
             nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Firefox.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM JohnnyChess_Native.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM stockfish.exe /T'
+            nsExec::ExecToLog 'taskkill /F /IM stockfish_deep.exe /T'
             Sleep 400
             Delete "$DESKTOP\Johnny Chess.lnk"
             Delete "$DESKTOP\Johnny Chess (Web).lnk"
