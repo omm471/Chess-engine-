@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Johnny Chess — Move Classification & Tactical Motif Engine (v4.1 — Hybrid Claude + Refutation Engine)
+Johnny Chess — Master Move Classification, Smart Analysis & Full Coach Reasoning Engine (v5.0)
 =================================================================
 Chess.com Game Review + Chessis Brilliant/Genius + Lichess (lila) style classifier.
 
@@ -31,7 +31,7 @@ reported by the caller as a very large score (|cp| >= MATE_CP below).
 import math
 import chess
 
-MODULE_VERSION = "4.1"
+MODULE_VERSION = "5.0"
 
 # |cp| >= MATE_CP (white POV) is treated as "forced mate" (same convention as v3).
 MATE_CP = 8400.0
@@ -852,6 +852,135 @@ def find_overloaded_defenders(occ, defender_color, ksqs):
     return dict((d, lst) for d, lst in needs.items() if len(lst) >= 2)
 
 
+
+
+# ============================================================================
+# SMART ANALYSIS: ADAPTIVE POSITION COMPLEXITY SCORER
+# Decides whether a position is Book, Forced, Simple, Standard, or Sharp
+# so Stockfish spends extra depth (+2..+4) on tactical/critical moments and
+# breezes through trivial/book moves on 1GB RAM / Pentium PCs.
+# ============================================================================
+def _has_mate_in_one(board, attacker_color):
+    """Fast check whether `attacker_color` has a checkmate-in-1 right now (returns SAN or None)."""
+    sim = board.copy(stack=False)
+    if sim.turn != attacker_color:
+        # Cannot do null-move if attacker's king is already in check
+        sim.turn = attacker_color
+        sim.ep_square = None
+        if sim.is_check():
+            return None
+    for mv in sim.legal_moves:
+        if not sim.gives_check(mv):
+            continue
+        sim.push(mv)
+        is_m = sim.is_checkmate()
+        sim.pop()
+        if is_m:
+            return _move_label(sim, mv)
+    return None
+
+
+def assess_position_complexity(board, opening_fen_index=None, ply_number=0, prev_cp_white=None, curr_cp_hint=None):
+    """
+    Classify position complexity for Smart Analysis adaptive depth.
+    Returns dict: {"tier": "forced"|"book"|"simple"|"standard"|"sharp", "depth_delta": int, "reason": str}
+    """
+    if board.is_game_over():
+        return {"tier": "forced", "depth_delta": -4, "reason": "Game over"}
+
+    legal_cnt = board.legal_moves.count()
+    if legal_cnt <= 1:
+        return {"tier": "forced", "depth_delta": -4, "reason": "Only legal move"}
+
+    if opening_fen_index and ply_number <= 18:
+        if _board_fen_key(board) in opening_fen_index:
+            return {"tier": "book", "depth_delta": -3, "reason": "Opening theory"}
+
+    occ = _occ_of(board)
+    ks = _king_squares(occ)
+    w_mat = _material(occ, chess.WHITE)
+    b_mat = _material(occ, chess.BLACK)
+    mat_diff = abs(w_mat - b_mat)
+    non_pawn_cnt = sum(1 for v in occ.values() if v[1] not in (chess.PAWN, chess.KING))
+
+    # Sharpness signals
+    sharp_score = 0
+    reasons = []
+
+    if board.is_check():
+        sharp_score += 3
+        reasons.append("king in check")
+
+    # Count attacked non-pawn pieces & winning captures (tactical tension)
+    tension_pieces = 0
+    hanging_pieces = 0
+    turn = board.turn
+    opp = not turn
+    for sq, v in occ.items():
+        if v[1] in (chess.PAWN, chess.KING):
+            continue
+        other = not v[0]
+        if _attackers(occ, sq, other):
+            tension_pieces += 1
+            if v[0] == opp and see_on_square(occ, sq, turn, ks) >= 2:
+                hanging_pieces += 1
+            elif v[0] == turn and see_on_square(occ, sq, opp, ks) >= 2:
+                hanging_pieces += 1
+
+    if hanging_pieces >= 1:
+        sharp_score += 2
+        reasons.append("hanging/sacrifice tension")
+    if tension_pieces >= 3:
+        sharp_score += 2
+        reasons.append("high piece tension")
+
+    # King-zone attack pressure: heavy pieces (Queen/Rook/Bishop/Knight) attacking near enemy King
+    for def_side in (chess.WHITE, chess.BLACK):
+        atk_side = not def_side
+        ksq = ks.get(def_side)
+        if ksq is None:
+            continue
+        kf, kr = ksq & 7, ksq >> 3
+        zone = [ksq]
+        for df, dr in _KING_OFFS:
+            nf, nr = kf + df, kr + dr
+            if 0 <= nf <= 7 and 0 <= nr <= 7:
+                zone.append(nr * 8 + nf)
+        heavy_attackers = set()
+        for zsq in zone:
+            for a in _attackers(occ, zsq, atk_side):
+                if occ[a][1] in (chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT):
+                    heavy_attackers.add(a)
+        has_queen_near = any(occ[a][1] == chess.QUEEN for a in heavy_attackers)
+        if len(heavy_attackers) >= 3 or (has_queen_near and len(heavy_attackers) >= 2):
+            sharp_score += 2
+            reasons.append("king-zone attack")
+            break
+
+    # Check if previous ply had a sharp eval swing or was near a critical balance
+    if prev_cp_white is not None and curr_cp_hint is not None:
+        if abs(float(prev_cp_white) - float(curr_cp_hint)) >= 120.0:
+            sharp_score += 2
+            reasons.append("eval swing")
+
+    # Late pawn/king endgame races need slightly deeper horizon for promotion accuracy
+    if non_pawn_cnt <= 2 and mat_diff <= 2 and len(occ) >= 4:
+        sharp_score += 2
+        reasons.append("endgame promotion race")
+
+    # Trivial mop-up check (up >= 10 material, no check, no hanging queen/rook)
+    if mat_diff >= 10 and not board.is_check() and hanging_pieces == 0 and non_pawn_cnt >= 2:
+        return {"tier": "simple", "depth_delta": -2, "reason": "Decided material advantage"}
+
+    if sharp_score >= 4:
+        return {"tier": "sharp", "depth_delta": 3, "reason": ", ".join(reasons[:2]) or "critical tactical position"}
+    if sharp_score >= 2:
+        return {"tier": "sharp", "depth_delta": 2, "reason": ", ".join(reasons[:2]) or "tactical tension"}
+    if tension_pieces == 0 and legal_cnt <= 22:
+        return {"tier": "simple", "depth_delta": -1, "reason": "Quiet position"}
+    return {"tier": "standard", "depth_delta": 0, "reason": "Balanced position"}
+
+
 # ============================================================================
 # SACRIFICE DETECTOR (Mute exchange + Active piece offer + Counter-attack sacrifice)
 # ============================================================================
@@ -1584,6 +1713,169 @@ def _motif_castling_and_block(c):
     return out
 
 
+
+
+def _motif_promotion(c):
+    """Detect pawn promotion (e.g. a1=Q)."""
+    mv = c["move"]
+    if not mv.promotion:
+        return []
+    return [_mk("promotion", 1, "Promotes the pawn to %s on %s!" % (_a_an(_pn(mv.promotion)), _sq_name(mv.to_square)), [mv.to_square])]
+
+
+def _motif_defense_and_rescue(c):
+    """
+    Detect real defensive concepts:
+      1. Stops opponent's checkmate-in-1 threat (`Avoids checkmate! Stops ...`).
+      2. Saves the moved piece from being captured for free/loss (`Saves the knight from capture on d4.`).
+      3. Defends another friendly attacked piece (`Defends the attacked rook on f4.`).
+    """
+    bb, ba = c["bb"], c["ba"]
+    occ_b, occ_a = c["occ_b"], c["occ_a"]
+    ks_b, ks_a = c["ks_b"], c["ks_a"]
+    mover, opp, mv = c["mover"], c["opp"], c["move"]
+    out = []
+
+    # 1. Stopped a direct mate-in-1 threat?
+    if not bb.is_check():
+        opp_mate_before = _has_mate_in_one(bb, opp)
+        if opp_mate_before is not None:
+            opp_mate_after = _has_mate_in_one(ba, opp)
+            if opp_mate_after is None:
+                out.append(_mk("stops_mate", 2, "Avoids checkmate! Stops the opponent's mate threat (%s)." % opp_mate_before, [mv.to_square]))
+
+    # 2. Moved piece escaped a losing capture?
+    orig = occ_b.get(mv.from_square)
+    if orig is not None and orig[1] in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
+        if _attackers(occ_b, mv.from_square, opp):
+            loss_before = see_on_square(occ_b, mv.from_square, opp, ks_b)
+            if loss_before >= 2:
+                loss_after = see_on_square(occ_a, mv.to_square, opp, ks_a, c["legal_to"].get(mv.to_square, set()))
+                if loss_after == 0:
+                    out.append(_mk("saves_piece", 10, "Saves the %s from capture on %s." % (_pn(orig[1]), _sq_name(mv.from_square)), [mv.to_square]))
+
+    # 3. Defended another friendly attacked piece that was hanging?
+    best_def = None
+    for sq, v in occ_a.items():
+        if v[0] != mover or v[1] not in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
+            continue
+        if sq == mv.to_square or sq not in occ_b:
+            continue
+        if not _attackers(occ_b, sq, opp):
+            continue
+        loss_b = see_on_square(occ_b, sq, opp, ks_b)
+        if loss_b >= 2:
+            loss_a = see_on_square(occ_a, sq, opp, ks_a, c["legal_to"].get(sq, set()))
+            if loss_a == 0:
+                if best_def is None or PIECE_VALUES[v[1]] > best_def[0]:
+                    best_def = (PIECE_VALUES[v[1]], _pn(v[1]), _sq_name(sq), sq)
+    if best_def is not None:
+        out.append(_mk("defends_piece", 9, "Defends the attacked %s on %s." % (best_def[1], best_def[2]), [best_def[3]]))
+
+    return out
+
+
+def _motif_threats(c):
+    """
+    Detect active threats created by our move:
+      1. Threatens checkmate on the next turn (1-ply null-move mate threat).
+      2. Threatens to win an enemy minor/major piece (net SEE >= 2).
+    """
+    ba = c["ba"]
+    occ_b, occ_a = c["occ_b"], c["occ_a"]
+    ks_b, ks_a = c["ks_b"], c["ks_a"]
+    mover, opp = c["mover"], c["opp"]
+    out = []
+
+    # 1. Mate-in-1 threat (only when our move is quiet / not already check or mate)
+    if not ba.is_check() and not ba.is_game_over():
+        m1 = _has_mate_in_one(ba, mover)
+        if m1 is not None:
+            out.append(_mk("mate_threat", 3, "Threatens checkmate with %s!" % m1, [c["move"].to_square]))
+
+    # 2. New winning material threat on enemy N/B/R/Q
+    new_t = _new_threats(occ_b, occ_a, mover, ks_b, ks_a)
+    best_t = None
+    for sq, gain in new_t.items():
+        tv = occ_a.get(sq)
+        if tv is None or tv[1] == chess.PAWN:
+            continue
+        if gain >= 2:
+            if best_t is None or (PIECE_VALUES[tv[1]], gain) > (best_t[0], best_t[1]):
+                best_t = (PIECE_VALUES[tv[1]], gain, _pn(tv[1]), _sq_name(sq), sq)
+    if best_t is not None:
+        out.append(_mk("material_threat", 9, "Threatens to win the %s on %s." % (best_t[2], best_t[3]), [best_t[4]]))
+
+    return out
+
+
+def _motif_positional(c):
+    """
+    Detect clean positional & strategic concepts when no louder tactical motif fires:
+      - Rook invading 7th/2nd rank
+      - Rook seizing an open file
+      - Strong Knight outpost in enemy territory
+      - Clean equal piece trade / simplification
+    """
+    occ_b, occ_a = c["occ_b"], c["occ_a"]
+    mover, opp, mv = c["mover"], c["opp"], c["move"]
+    moved = occ_a.get(mv.to_square)
+    if moved is None:
+        return []
+    pt = moved[1]
+    to_f = mv.to_square & 7
+    to_r = mv.to_square >> 3
+    from_f = mv.from_square & 7
+    from_r = mv.from_square >> 3
+    out = []
+
+    # 1. Rook invades 7th rank (rank 6 for White, rank 1 for Black)
+    target_7th = 6 if mover == chess.WHITE else 1
+    if pt == chess.ROOK and to_r == target_7th and from_r != target_7th:
+        opp_k = c["ks_a"].get(opp)
+        back_r = 7 if mover == chess.WHITE else 0
+        has_7th_pawns = any(v == (opp, chess.PAWN) and (s >> 3) == target_7th for s, v in occ_a.items())
+        if has_7th_pawns or (opp_k is not None and (opp_k >> 3) == back_r):
+            out.append(_mk("seventh_rank", 11, "Invades the 7th rank with the rook, creating strong pressure.", [mv.to_square]))
+
+    # 2. Rook seizes completely open file
+    if pt == chess.ROOK and to_f != from_f:
+        file_has_pawn = any(v[1] == chess.PAWN and (s & 7) == to_f for s, v in occ_a.items())
+        if not file_has_pawn:
+            out.append(_mk("open_file", 12, "Controls the open %s-file with the rook." % "abcdefgh"[to_f], [mv.to_square]))
+
+    # 3. Knight lands on protected outpost in enemy half (ranks 5-6 for White, 4-3 for Black)
+    if pt == chess.KNIGHT and ((mover == chess.WHITE and to_r in (4, 5)) or (mover == chess.BLACK and to_r in (2, 3))):
+        pawn_r = to_r - 1 if mover == chess.WHITE else to_r + 1
+        supported_by_pawn = False
+        for df in (-1, 1):
+            pf = to_f + df
+            if 0 <= pf <= 7 and 0 <= pawn_r <= 7:
+                if occ_a.get(pawn_r * 8 + pf) == (mover, chess.PAWN):
+                    supported_by_pawn = True
+                    break
+        if supported_by_pawn:
+            # No enemy pawn on adjacent files ahead that could chase it away
+            can_be_chased = False
+            for s, v in occ_a.items():
+                if v == (opp, chess.PAWN) and abs((s & 7) - to_f) == 1:
+                    sr = s >> 3
+                    if (mover == chess.WHITE and sr > to_r) or (mover == chess.BLACK and sr < to_r):
+                        can_be_chased = True
+                        break
+            if not can_be_chased:
+                out.append(_mk("outpost", 12, "Establishes a strong knight outpost on %s." % _sq_name(mv.to_square), [mv.to_square]))
+
+    # 4. Equal trade / simplification (e.g. Bxd4 trading bishop for knight)
+    victim = occ_b.get(mv.to_square)
+    orig = occ_b.get(mv.from_square)
+    if victim is not None and orig is not None and victim[0] == opp and victim[1] != chess.PAWN and orig[1] != chess.PAWN:
+        if PIECE_VALUES[victim[1]] == PIECE_VALUES[orig[1]]:
+            out.append(_mk("trade", 13, "Trades the %s for the %s on %s." % (_pn(orig[1]), _pn(victim[1]), _sq_name(mv.to_square)), [mv.to_square]))
+
+    return out
+
+
 def detect_tactical_motifs(board_before, move, board_after=None, sac_info=None):
     """
     Detect tactical motifs created by `move` (played by board_before.turn).
@@ -1594,7 +1886,9 @@ def detect_tactical_motifs(board_before, move, board_after=None, sac_info=None):
         c = _build_ctx(board_before, move, board_after)
         found = []
         found.extend(_motif_mate(c))
+        found.extend(_motif_promotion(c))
         found.extend(_motif_double_check(c))
+        found.extend(_motif_defense_and_rescue(c))
         found.extend(_motif_fork(c))
         found.extend(_motif_greek_gift(c))
         found.extend(_motif_discovered(c))
@@ -1608,16 +1902,24 @@ def detect_tactical_motifs(board_before, move, board_after=None, sac_info=None):
         found.extend(_motif_back_rank(c))
         found.extend(_motif_tempo_attack(c))
         found.extend(_motif_castling_and_block(c))
+        found.extend(_motif_threats(c))
         found.extend(_motif_wins_material(c))
         found.extend(_motif_passed_pawn(c))
+        found.extend(_motif_positional(c))
         if gives_check and not any(m["id"] in ("mate", "double_check", "discovered_check", "greek_gift", "back_rank", "fork", "royal_fork") for m in found):
             found.append(_mk("check", 12, "Gives check.", []))
         seen = set()
+        covered_squares = set()
         uniq = []
         for m in sorted(found, key=lambda m: m["pri"]):
             if m["id"] in seen:
                 continue
+            if m["id"] == "material_threat" and m.get("squares") and all(sq in covered_squares for sq in m["squares"]):
+                continue
             seen.add(m["id"])
+            if m["id"] in ("tempo", "fork", "royal_fork", "pin", "skewer", "discovered_attack", "trapped_piece"):
+                for sq in m.get("squares") or []:
+                    covered_squares.add(sq)
             uniq.append(m)
         return uniq
     except Exception:
@@ -1953,7 +2255,7 @@ def classify_move_chesscom(
             res.update(extra)
         return res
 
-    def _with_motif(base, motifs, limit=1):
+    def _with_motif(base, motifs, limit=2):
         if not motifs:
             return base
         return base + " " + " ".join(m["text"] for m in motifs[:limit])
@@ -2028,8 +2330,10 @@ def classify_move_chesscom(
     if not lopsided_inaccuracy:
         if is_exact_best or (win_drop <= 0.4 and cpl_loss <= 15.0):
             mt = _motifs()
-            base = "Best engine move."
-            return _pack("best", _with_motif(base, [m for m in mt if m["id"] != "check"]), None, mt)
+            useful = [m for m in mt if m["id"] != "check"]
+            base = "Best engine move." if not useful else ""
+            txt = (_with_motif(base, useful, limit=2).strip()) if useful else "Best engine move."
+            return _pack("best", txt, None, mt)
         if win_drop <= THRESH_EXCELLENT and cpl_loss <= 45.0:
             mt = _motifs()
             return _pack("excellent", _with_motif("Excellent move.", [m for m in mt if m["id"] != "check"]), None, mt)
@@ -2319,6 +2623,32 @@ def _run_self_test():
 
     b_dis = chess.Board("4k3/8/8/8/8/5N2/8/1N2K3 w - - 0 1")
     check("SAN disambiguation Nbd2", _move_label(b_dis, b_dis.parse_san("Nbd2")) == "Nbd2", _move_label(b_dis, b_dis.parse_san("Nbd2")))
+
+    # --- 12. v5.0 Master Concepts: Smart Complexity, Mate Threat, Stops Mate, Saves Piece, Promotion, 7th Rank, Trade
+    b_sharp = chess.Board("4rrk1/pp3ppp/8/2p1P3/3P1R1b/2P2P1q/PP3P2/R2Q2K1 b - - 0 22")
+    comp_sharp = assess_position_complexity(b_sharp, idx, ply_number=44)
+    check("Smart Complexity: sharp tactical position boosts depth", comp_sharp["tier"] == "sharp" and comp_sharp["depth_delta"] >= 2, str(comp_sharp))
+
+    b_open = chess.Board("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2")
+    comp_book = assess_position_complexity(b_open, idx, ply_number=3)
+    check("Smart Complexity: book position fast-tracks", comp_book["tier"] == "book" and comp_book["depth_delta"] < 0, str(comp_book))
+
+    # Stops mate-in-1 (Black threatens Qxf2#, White plays Nh3 or Qf3)
+    b_stop = chess.Board("r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 4 4")
+    # Put Black Queen on f6 threatening Qxf2#? Wait on f6 with Bc5, Qxf2# is checkmate!
+    b_stop = chess.Board("r1b1k1nr/pppp1ppp/2n2q2/2b1p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 4 4")
+    r_stop = timed(classify_move_chesscom, b_stop, b_stop.parse_san("Nf3"), 0, 0, "g1f3", second_best_cp_white=-9900, ply_number=7)
+    check("Defense: stops mate-in-1 threat detected", "stops_mate" in r_stop["motifs"], "%s | %s" % (r_stop["motifs"], r_stop["reason"]))
+
+    # Threatens mate-in-1 (White plays Qh5 threatening Qxf7#)
+    b_mthr = chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3")
+    r_mthr = timed(classify_move_chesscom, b_mthr, b_mthr.parse_san("Qh5"), 20, 20, "d1h5", ply_number=5)
+    check("Threat: threatens checkmate in 1 detected", "mate_threat" in r_mthr["motifs"], "%s | %s" % (r_mthr["motifs"], r_mthr["reason"]))
+
+    # Trade motif on 8...Bxd4
+    b_tr = chess.Board("r1b1k1nr/pp1p1ppp/2n1p3/q1b5/N2NP3/2P1B3/PP3PPP/R2QKB1R b KQkq - 0 8")
+    r_tr = timed(classify_move_chesscom, b_tr, b_tr.parse_san("Bxd4"), 10, 10, "c5d4", ply_number=16)
+    check("Positional: clean trade detected on 8...Bxd4", "trade" in r_tr["motifs"], "%s | %s" % (r_tr["motifs"], r_tr["reason"]))
 
     ok = True
     print("Johnny Chess chess_classifier v%s self-test" % MODULE_VERSION)
