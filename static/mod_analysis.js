@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_analysis.js (v124 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   static/mod_analysis.js (v125 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
        Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
        Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
@@ -206,8 +206,8 @@ window.classifyMoveByEval = function(idx) {
     var wpAfter = (side === 'w') ? wpAfterW : (100.0 - wpAfterW);
     var winDrop = Math.max(0.0, wpBefore - wpAfter);
 
-    var bestUci = prev.bestMoveUci || curr.bestMoveUci || '';
-    var bestSan = prev.bestMoveSan || curr.bestMoveSan || '';
+    var bestUci = prev.nextBestUci || curr.bestMoveUci || '';
+    var bestSan = prev.nextBestSan || curr.bestMoveSan || '';
     var moveUci = _jcMoveToUci(curr.moveObj);
     var isExactBest = (bestUci && moveUci === bestUci) || (bestSan && curr.moveObj && curr.moveObj.san === bestSan);
 
@@ -242,8 +242,8 @@ window.classifyMoveFromServer = function(idx, force) {
 
     var cpBefore = (prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0;
     var cpAfter = (curr.cp !== undefined && !isNaN(curr.cp)) ? Number(curr.cp) : cpBefore;
-    var bestUci = prev.bestMoveUci || curr.bestMoveUci || '';
-    var secCp = (prev.second_cp !== undefined && prev.second_cp !== null) ? prev.second_cp : '';
+    var bestUci = prev.nextBestUci || curr.bestMoveUci || '';
+    var secCp = (prev.nextSecondCp !== undefined && prev.nextSecondCp !== null) ? prev.nextSecondCp : ((curr.prevSecondCp !== undefined && curr.prevSecondCp !== null) ? curr.prevSecondCp : '');
     var sig = idx + '|' + moveUci + '|' + cpBefore + '|' + cpAfter + '|' + bestUci + '|' + secCp;
 
     if (!force && (curr._classifiedSig === sig || _jcClassifyInFlight[idx] === sig)) return;
@@ -322,8 +322,8 @@ window.runFullGameClassifierSync = function(onDone) {
             move_uci: mvUci,
             cp_before: (prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0,
             cp_after: (curr.cp !== undefined && !isNaN(curr.cp)) ? Number(curr.cp) : ((prev.cp !== undefined && !isNaN(prev.cp)) ? Number(prev.cp) : 0),
-            best_uci: prev.bestMoveUci || curr.bestMoveUci || '',
-            second_cp: (prev.second_cp !== undefined && prev.second_cp !== null) ? Number(prev.second_cp) : null,
+            best_uci: prev.nextBestUci || curr.bestMoveUci || '',
+            second_cp: (prev.nextSecondCp !== undefined && prev.nextSecondCp !== null) ? Number(prev.nextSecondCp) : ((curr.prevSecondCp !== undefined && curr.prevSecondCp !== null) ? Number(curr.prevSecondCp) : null),
             shallow_cp: (curr.shallow_cp !== undefined && curr.shallow_cp !== null) ? Number(curr.shallow_cp) : null,
             shallow_best_uci: prev.shallow_best_uci || null
         });
@@ -443,7 +443,7 @@ window.applyKundliClassifierSummary = function(summary) {
             if (!highlightKeys[c.key]) continue;
 
             var moveNo = Math.ceil(j / 2) + (j % 2 === 1 ? '. ' : '... ');
-            var bestSan = (prev && prev.bestMoveSan) ? prev.bestMoveSan : (rec.bestMoveSan || '');
+            var bestSan = (prev && prev.nextBestSan) ? prev.nextBestSan : (rec.bestMoveSan || '');
             var sub = (c.key === 'brilliant' || c.key === 'great')
                 ? (c.reason || c.label)
                 : (bestSan ? ('Best: ' + bestSan) : (c.reason || c.label));
@@ -484,8 +484,9 @@ window.jumpToClassifiedMoment = function(plyIdx) {
         if (rec.moveObj && rec.moveObj.from && rec.moveObj.to) {
             window.drawArrow(rec.moveObj.from, rec.moveObj.to, cls.color);
         }
-    } else if (prev && prev.bestMoveUci && prev.bestMoveUci.length >= 4) {
-        window.drawArrow(prev.bestMoveUci.slice(0, 2), prev.bestMoveUci.slice(2, 4), 'rgba(129, 182, 76, 0.92)');
+    } else if ((prev && prev.nextBestUci && prev.nextBestUci.length >= 4) || (rec.bestMoveUci && rec.bestMoveUci.length >= 4)) {
+        var bUci = (prev && prev.nextBestUci && prev.nextBestUci.length >= 4) ? prev.nextBestUci : rec.bestMoveUci;
+        window.drawArrow(bUci.slice(0, 2), bUci.slice(2, 4), 'rgba(129, 182, 76, 0.92)');
     }
 
     if (cls && rec.moveObj) {
@@ -828,10 +829,15 @@ $(document).ajaxSuccess(function(event, xhr, settings) {
         if (rec.fen === reqFen || _jcFenKey(rec.fen) === reqKey) {
             if (data.cp !== undefined) rec.cp = Number(data.cp);
             if (data.score !== undefined) rec.evalScore = Number(data.score);
-            if (data.best_uci) rec.bestMoveUci = data.best_uci;
-            if (data.best_san) rec.bestMoveSan = data.best_san;
-            if (data.second_cp !== undefined && data.second_cp !== null) rec.second_cp = Number(data.second_cp);
-            if (data.second_uci) rec.second_uci = data.second_uci;
+            if (data.best_uci) rec.nextBestUci = data.best_uci;
+            if (data.best_san) rec.nextBestSan = data.best_san;
+            if (data.second_cp !== undefined && data.second_cp !== null) rec.nextSecondCp = Number(data.second_cp);
+            if (data.second_uci) rec.nextSecondUci = data.second_uci;
+            if (gameHistory[i + 1]) {
+                if (data.best_uci) gameHistory[i + 1].bestMoveUci = data.best_uci;
+                if (data.best_san) gameHistory[i + 1].bestMoveSan = data.best_san;
+                if (data.second_cp !== undefined && data.second_cp !== null) gameHistory[i + 1].prevSecondCp = Number(data.second_cp);
+            }
             if (data.in_book !== undefined) rec.in_book = !!data.in_book;
             if (data.opening) rec.opening_book = data.opening;
             matchedIndices.push(i);
