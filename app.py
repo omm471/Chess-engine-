@@ -14,7 +14,16 @@ import urllib.request
 import zipfile
 import webbrowser
 from datetime import datetime
-from functools import wraps
+
+# Safe stdout/stderr when compiled with --windowed (Zero CMD window)
+if getattr(sys, 'frozen', False):
+    try:
+        if sys.stdout is None:
+            sys.stdout = open(os.devnull, 'w')
+        if sys.stderr is None:
+            sys.stderr = open(os.devnull, 'w')
+    except Exception:
+        pass
 
 try:
     import ujson as json
@@ -22,9 +31,9 @@ except ImportError:
     import json
 
 # ============================================================================
-# 32-BIT / 1GB RAM PC + PYINSTALLER STANDALONE EXE CONFIGURATION
+# 32-BIT / 1GB RAM PC + ZERO-CMD PYINSTALLER STANDALONE CONFIGURATION
 # ============================================================================
-OFFLINE_MODE = True  # True = zero internet lag, 100% local offline mode
+OFFLINE_MODE = True
 
 try:
     import requests
@@ -32,24 +41,29 @@ except ImportError:
     requests = None
 
 if OFFLINE_MODE:
-    requests = None  # Disable Supabase cloud sync in offline mode
+    requests = None
 
 import chess
 import chess.engine
-from flask import Flask, render_template, request, jsonify, send_from_directory, abort, render_template_string
+from flask import Flask, render_template, request, jsonify, send_from_directory
 
 IS_FROZEN = getattr(sys, 'frozen', False)
 BUNDLE_DIR = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if IS_FROZEN else os.path.dirname(os.path.abspath(__file__))
 
 TEMPLATE_DIR = os.path.join(BUNDLE_DIR, 'templates')
+if not os.path.isdir(TEMPLATE_DIR):
+    TEMPLATE_DIR = os.path.join(APP_DIR, 'templates')
+
 STATIC_DIR = os.path.join(BUNDLE_DIR, 'static')
+if not os.path.isdir(STATIC_DIR):
+    STATIC_DIR = os.path.join(APP_DIR, 'static')
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
 engine_lock = threading.Lock()
 
 # ============================================================================
-# BASE PATHS (WRITABLE USER DATA NEXT TO .EXE, ASSETS IN BUNDLE)
+# BASE PATHS (WRITABLE USER DATA INSIDE C:\Program Files\JohnnyChess)
 # ============================================================================
 BOARDS_DIR = os.path.join(STATIC_DIR, 'boards')
 JS_DIR = os.path.join(STATIC_DIR, 'js')
@@ -70,12 +84,8 @@ OPENINGS_CACHE_FILE = os.path.join(APP_DIR, 'eco_openings_full.json')
 if not os.path.exists(OPENINGS_CACHE_FILE):
     OPENINGS_CACHE_FILE = os.path.join(BUNDLE_DIR, 'eco_openings_full.json')
 
-# ============================================================================
-# SUPABASE CLOUD DATABASE CONFIGURATION (ACTIVE ONLY WHEN OFFLINE_MODE=False)
-# ============================================================================
 SUPABASE_URL = "https://fgywwlynrzwmjjiezqbj.supabase.co"
 SUPABASE_KEY = "sb_publishable_L1C1cD_0p6L9qg0k4qHCZQ_UkJy_cGe"
-
 SUPABASE_HEADERS = {
     "apikey": SUPABASE_KEY,
     "Authorization": f"Bearer {SUPABASE_KEY}",
@@ -83,7 +93,7 @@ SUPABASE_HEADERS = {
 }
 
 # ============================================================================
-# BULLETPROOF OFFLINE BOARD THEMES EXTRACTOR
+# OFFLINE BOARD THEMES EXTRACTOR
 # ============================================================================
 possible_zips = [
     os.path.join(STATIC_DIR, 'chessthemes.zip'),
@@ -114,9 +124,8 @@ if needs_extraction:
                     target_file = os.path.join(BOARDS_DIR, fname.lower())
                     with zf.open(member) as src, open(target_file, 'wb') as dst:
                         shutil.copyfileobj(src, dst)
-            print("[OK] Board Themes extracted successfully.", flush=True)
-        except Exception as e:
-            print("[!] Theme extraction error:", e, flush=True)
+        except Exception:
+            pass
 
 if os.path.exists(BOARDS_DIR):
     for root_d, _, files in os.walk(BOARDS_DIR):
@@ -143,23 +152,8 @@ if os.path.exists(BOARDS_DIR):
                         pass
                     break
 
-deps = {
-    "jquery.min.js": "https://code.jquery.com/jquery-3.5.1.min.js",
-    "chess.min.js": "https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"
-}
-
-if not OFFLINE_MODE:
-    for fname, url in deps.items():
-        fpath = os.path.join(JS_DIR, fname)
-        if not os.path.exists(fpath):
-            try:
-                urllib.request.urlretrieve(url, fpath)
-                print(f"[OK] Downloaded dependency: {fname}", flush=True)
-            except Exception as e:
-                print(f"[!] Could not download {fname}:", e, flush=True)
-
 # ============================================================================
-# FAST SOUND DIRECTORY & CROSS-PLATFORM 32-BIT ENGINE DETECTION
+# SOUND DIRECTORY & CROSS-PLATFORM 32-BIT ENGINE DETECTION
 # ============================================================================
 SOUND_DIR = os.path.join(STATIC_DIR, 'sounds')
 for cand_sound_dir in [
@@ -201,24 +195,17 @@ def _scan_dir_for_engine(folder):
 
 
 def find_default_engine():
-    # 1. User's engines/ folder next to JohnnyChess.exe
     found = _scan_dir_for_engine(ENGINES_DIR)
     if found:
         return found
-
-    # 2. Bundled engines/ folder inside PyInstaller package
     if BUNDLED_ENGINES_DIR != ENGINES_DIR:
         found = _scan_dir_for_engine(BUNDLED_ENGINES_DIR)
         if found:
             return found
-
-    # 3. Direct stockfish.exe sitting next to JohnnyChess.exe
     for name in ("stockfish.exe", "stockfish"):
         cand = os.path.join(APP_DIR, name)
         if os.path.isfile(cand):
             return cand
-
-    # 4. System PATH & standard Linux paths
     sys_sf = shutil.which("stockfish")
     if sys_sf and os.path.exists(sys_sf):
         return sys_sf
@@ -239,7 +226,6 @@ PRESET_NAMES = {
     "sf14": "Stockfish 14 (Sharp)"
 }
 
-# Safe 1GB RAM / 32-bit Pentium defaults
 MAX_SAFE_HASH = 256
 MAX_SAFE_THREADS = 4
 
@@ -326,31 +312,6 @@ def open_any_chess_engine(bin_path):
 engine = None
 proto = "uci"
 
-try:
-    if engine_state["path"]:
-        engine, proto = open_any_chess_engine(engine_state["path"])
-    elif DEFAULT_ENGINE_PATH:
-        engine_state["path"] = DEFAULT_ENGINE_PATH
-        engine, proto = open_any_chess_engine(DEFAULT_ENGINE_PATH)
-except Exception as e:
-    try:
-        if DEFAULT_ENGINE_PATH and DEFAULT_ENGINE_PATH != engine_state["path"]:
-            engine_state["path"] = DEFAULT_ENGINE_PATH
-            engine, proto = open_any_chess_engine(DEFAULT_ENGINE_PATH)
-        else:
-            print(f"[!] Engine load warning: {e}", flush=True)
-    except Exception as e2:
-        print(f"[!] Engine load warning: {e2}", flush=True)
-
-if engine is not None:
-    engine_state["protocol"] = proto
-    engine_state["real_name"] = PRESET_NAMES.get(engine_state["preset"], engine.id.get("name", "Stockfish"))
-    print(f"[OK] Engine loaded: {engine_state['real_name']} ({engine_state['path']})", flush=True)
-else:
-    engine_state["real_name"] = "No Engine Found (Put 32-bit stockfish.exe in engines/)"
-    print("[!] WARNING: Koi Stockfish binary nahi mila!", flush=True)
-    print(f"[!] Apna 32-bit stockfish.exe is folder mein rakhein: {ENGINES_DIR}", flush=True)
-
 
 def _cleanup_engine():
     global engine
@@ -397,8 +358,29 @@ def apply_hardware_settings_to_engine():
     return applied
 
 
-with engine_lock:
-    apply_hardware_settings_to_engine()
+def _boot_initial_engine():
+    global engine, proto
+    try:
+        if engine_state["path"]:
+            engine, proto = open_any_chess_engine(engine_state["path"])
+        elif DEFAULT_ENGINE_PATH:
+            engine_state["path"] = DEFAULT_ENGINE_PATH
+            engine, proto = open_any_chess_engine(DEFAULT_ENGINE_PATH)
+    except Exception:
+        try:
+            if DEFAULT_ENGINE_PATH and DEFAULT_ENGINE_PATH != engine_state["path"]:
+                engine_state["path"] = DEFAULT_ENGINE_PATH
+                engine, proto = open_any_chess_engine(DEFAULT_ENGINE_PATH)
+        except Exception:
+            pass
+
+    if engine is not None:
+        engine_state["protocol"] = proto
+        engine_state["real_name"] = PRESET_NAMES.get(engine_state["preset"], engine.id.get("name", "Stockfish"))
+        with engine_lock:
+            apply_hardware_settings_to_engine()
+    else:
+        engine_state["real_name"] = "No Engine Found (Put 32-bit stockfish.exe in engines/)"
 
 
 def ensure_Engine_Loaded(req_path, req_preset):
@@ -473,6 +455,21 @@ def score_to_cp_and_winpct(sc):
 @app.route('/')
 def index():
     return render_template('index.html')
+
+
+@app.route('/ping_johnny', methods=['GET'])
+def ping_johnny():
+    return jsonify({'status': 'ok', 'app': 'johnny_chess'})
+
+
+@app.route('/shutdown_server', methods=['POST'])
+def shutdown_server():
+    def _exit_soon():
+        time.sleep(0.35)
+        _cleanup_engine()
+        os._exit(0)
+    threading.Thread(target=_exit_soon, daemon=True).start()
+    return jsonify({'status': 'stopping'})
 
 
 @app.route('/static/boards/<path:filename>')
@@ -602,7 +599,6 @@ def save_match():
         try:
             local = get_local_matches()
         except Exception:
-            app.logger.exception('Local archive could not be read; no existing data was overwritten.')
             return jsonify({'status': 'error', 'message': 'Local archive could not be read.'}), 500
         existing = next((m for m in owned_archive_rows(local, device_id)
                          if str(m.get('id')) == match_id), None) if match_id else None
@@ -648,7 +644,6 @@ def save_match():
         try:
             save_local_matches(local)
         except Exception:
-            app.logger.exception('Could not persist the local archive.')
             if not cloud_synced:
                 return jsonify({'status': 'error', 'message': 'The match could not be saved.'}), 500
     return jsonify({'status': ('updated' if existing else 'saved') if cloud_synced else 'saved_locally',
@@ -663,7 +658,6 @@ def get_matches():
     try:
         return jsonify({'matches': device_archive_matches(device_id)})
     except Exception:
-        app.logger.exception('Could not read the local archive.')
         return jsonify({'status': 'error', 'matches': [], 'message': 'Archive unavailable.'}), 500
 
 
@@ -699,7 +693,6 @@ def delete_match():
             save_local_matches([m for m in local if not (isinstance(m, dict) and
                 m.get('device_id') == device_id and str(m.get('id')) == match_id)])
         except Exception:
-            app.logger.exception('Could not delete the local match.')
             return jsonify({'status': 'error', 'message': 'Match deletion failed.'}), 500
     return jsonify({'status': 'deleted'})
 
@@ -716,7 +709,6 @@ def delete_all_matches():
                 return jsonify({'status': 'error', 'message': 'Cloud deletion was not confirmed. Please retry.'}), 503
             save_local_matches([m for m in local if not (isinstance(m, dict) and m.get('device_id') == device_id)])
         except Exception:
-            app.logger.exception('Could not clear the device archive.')
             return jsonify({'status': 'error', 'message': 'Archive deletion failed.'}), 500
     return jsonify({'status': 'cleared'})
 
@@ -1119,9 +1111,6 @@ def install_extra_engines():
         return jsonify({"status": "error", "message": str(e)})
 
 
-# ============================================================================
-# DIRECT DEVICE / PC PGN SAVER
-# ============================================================================
 @app.route('/save_to_device_storage', methods=['POST'])
 def save_to_device_storage():
     pgn_content = request.form.get('pgn', '').strip()
@@ -1154,7 +1143,6 @@ def save_to_device_storage():
         os.makedirs(target_dir, exist_ok=True)
 
     file_path = os.path.join(target_dir, file_name)
-
     try:
         with open(file_path, 'w', encoding='utf-8') as f:
             f.write(pgn_content)
@@ -1169,8 +1157,18 @@ def save_to_device_storage():
 
 
 # ============================================================================
-# DESKTOP STANDALONE APP-MODE LAUNCHER (ZERO ADDRESS BAR)
+# SINGLE-INSTANCE CHECK & ZERO-CMD BROWSER LAUNCHER
 # ============================================================================
+def _is_existing_server_running(port=5000):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ping_johnny", timeout=0.6) as resp:
+            if resp.status == 200 and b"johnny_chess" in resp.read():
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def _pick_free_port(start_port=5000, max_tries=10):
     for p in range(start_port, start_port + max_tries):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -1205,7 +1203,7 @@ def _open_desktop_app_window(port):
         for exe in chrome_candidates:
             if exe and os.path.isfile(exe):
                 try:
-                    subprocess.Popen([exe, f'--app={url}', '--window-size=480,760'])
+                    subprocess.Popen([exe, f'--app={url}', '--window-size=980,680'])
                     return
                 except Exception:
                     pass
@@ -1216,12 +1214,13 @@ def _open_desktop_app_window(port):
 
 
 if __name__ == '__main__':
+    # Reuse running server if already open (saves RAM on 1GB PC)
+    if _is_existing_server_running(5000):
+        _open_desktop_app_window(5000)
+        sys.exit(0)
+
+    _boot_initial_engine()
     port = _pick_free_port(5000)
-    print("======================================================", flush=True)
-    print("  JOHNNY CHESS — OFFLINE 32-BIT PC APPLICATION", flush=True)
-    print(f"  Running on: http://127.0.0.1:{port}", flush=True)
-    print("  Khel khatam hone par is window ko band (X) kar dein.", flush=True)
-    print("======================================================", flush=True)
 
     threading.Thread(target=_open_desktop_app_window, args=(port,), daemon=True).start()
 
