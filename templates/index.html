@@ -34,39 +34,43 @@
         #desktop-moves-panel { display: none; }
 
         /* ====================================================================
-           CHESS.COM-STYLE RESPONSIVE DESKTOP LAYOUT (AUTO-ACTIVATES ON PC)
-           Mobile (< 780px): Original vertical compact UI (100% unchanged)
-           Desktop (>= 780px): Big Board + Unified Zero-Gap Right Panel
+           FULL 16:9 WIDESCREEN RESPONSIVE DESKTOP LAYOUT (AUTO-ACTIVATES ON PC)
+           Mobile (< 780px): 100% Original compact vertical UI (unchanged)
+           Desktop (>= 780px): Full 16:9 edge-to-edge stretch (Big Board + 1fr Panel)
            ==================================================================== */
         @media (min-width: 780px) {
             :root {
-                --desk-board: min(560px, calc(100vh - 108px));
+                --desk-board: 512px;
+            }
+            html, body {
+                width: 100% !important;
+                height: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: hidden !important;
+                box-sizing: border-box !important;
             }
             body {
-                padding: 8px 16px !important;
-                min-height: 100vh !important;
-                display: flex !important;
-                align-items: center !important;
-                justify-content: center !important;
-                box-sizing: border-box !important;
-                overflow-x: hidden !important;
+                padding: 8px 12px !important;
+                display: block !important;
             }
             .main-wrapper {
-                width: auto !important;
-                max-width: 1020px !important;
-                margin: 0 auto !important;
+                width: 100% !important;
+                max-width: none !important;
+                height: 100% !important;
+                margin: 0 !important;
                 display: grid !important;
-                grid-template-columns: auto 352px !important;
-                grid-template-rows: 38px auto 1fr 38px !important;
-                column-gap: 16px !important;
-                row-gap: 4px !important;
+                grid-template-columns: auto minmax(340px, 1fr) !important;
+                grid-template-rows: 40px auto 1fr 40px !important;
+                column-gap: 14px !important;
+                row-gap: 5px !important;
                 align-items: stretch !important;
             }
             .top-player-bar {
                 grid-column: 1 !important;
                 grid-row: 1 !important;
                 width: 100% !important;
-                height: 38px !important;
+                height: 40px !important;
                 margin: 0 !important;
             }
             .board-area {
@@ -75,69 +79,73 @@
                 margin: 0 !important;
                 gap: 6px !important;
                 justify-content: flex-start !important;
-                align-items: stretch !important;
+                align-items: center !important;
             }
             .bottom-player-bar {
                 grid-column: 1 !important;
                 grid-row: 4 !important;
                 width: 100% !important;
-                height: 38px !important;
+                height: 40px !important;
                 margin: 0 !important;
             }
             .board-wrapper, #board, #arrow-overlay, #custom-draw-overlay {
-                width: 480px !important;
-                height: 480px !important;
                 width: var(--desk-board) !important;
                 height: var(--desk-board) !important;
-                min-width: 360px !important;
-                min-height: 360px !important;
             }
             .eval-bar-container {
-                height: 480px !important;
                 height: var(--desk-board) !important;
-                min-height: 360px !important;
                 width: 24px !important;
                 margin-right: 0 !important;
             }
 
-            /* Unified Chess.com Right Sidebar (ZERO GAP between header/opening and move history) */
+            /* Unified Right Panel — stretches 100% across remaining 16:9 width */
             .top-info-panel {
                 grid-column: 2 !important;
                 grid-row: 1 / 3 !important;
-                width: 352px !important;
+                width: 100% !important;
                 align-self: stretch !important;
                 background: #1d1c19 !important;
                 border: 1px solid #2f2d2a !important;
                 border-bottom: none !important;
                 border-radius: 8px 8px 0 0 !important;
-                padding: 8px 9px 6px 9px !important;
+                padding: 8px 12px 6px 12px !important;
                 box-sizing: border-box !important;
-                gap: 5px !important;
-                margin-bottom: -4px !important;
+                gap: 6px !important;
+                margin-bottom: -5px !important;
             }
             .bottom-controls-panel {
                 grid-column: 2 !important;
                 grid-row: 3 / 5 !important;
-                width: 352px !important;
+                width: 100% !important;
                 height: 100% !important;
+                min-height: 0 !important;
                 align-self: stretch !important;
                 background: #1d1c19 !important;
                 border: 1px solid #2f2d2a !important;
                 border-top: none !important;
                 border-radius: 0 0 8px 8px !important;
-                padding: 4px 9px 9px 9px !important;
+                padding: 4px 12px 10px 12px !important;
                 box-sizing: border-box !important;
                 display: flex !important;
                 flex-direction: column !important;
-                gap: 5px !important;
+                gap: 6px !important;
+            }
+
+            .app-logo { font-size: 16px !important; }
+            .hw-pill { font-size: 11px !important; padding: 4px 9px !important; }
+            #opening-bar { font-size: 12.5px !important; padding: 7px 10px !important; }
+            #status { font-size: 12px !important; padding: 6px !important; }
+            .nav-btn, .front-ctrl-btn, .formal-btn {
+                padding: 9px 6px !important;
+                font-size: 12px !important;
             }
 
             /* Full-Height Chess.com 2-Column Move History Panel */
             #desktop-moves-panel {
                 display: flex !important;
                 flex-direction: column !important;
-                flex: 1 1 auto !important;
-                min-height: 120px !important;
+                flex: 1 1 0 !important;
+                min-height: 110px !important;
                 width: 100% !important;
                 background: #151412 !important;
                 border: 1px solid #2e2c29 !important;
@@ -145,49 +153,47 @@
                 overflow: hidden !important;
             }
             .desktop-moves-header {
-                font-size: 10px !important;
+                font-size: 10.5px !important;
                 font-weight: 700 !important;
                 color: #999 !important;
                 text-transform: uppercase !important;
                 letter-spacing: 0.6px !important;
-                padding: 5px 9px !important;
+                padding: 6px 10px !important;
                 background: #23211e !important;
                 border-bottom: 1px solid #2e2c29 !important;
                 display: flex !important;
                 justify-content: space-between !important;
                 align-items: center !important;
+                flex-shrink: 0 !important;
             }
             #desktop-moves-list {
-                flex: 1 1 auto !important;
-                height: 100% !important;
-                min-height: 90px !important;
-                max-height: calc(var(--desk-board) - 165px) !important;
+                flex: 1 1 0 !important;
+                min-height: 0 !important;
                 overflow-y: auto !important;
                 padding: 0 !important;
                 font-family: Consolas, "Segoe UI", monospace !important;
-                font-size: 12px !important;
+                font-size: 12.5px !important;
                 text-align: left !important;
                 color: #e0e0e0 !important;
                 box-sizing: border-box !important;
             }
             .d-move-row {
                 display: grid !important;
-                grid-template-columns: 38px 1fr 1fr !important;
+                grid-template-columns: 44px 1fr 1fr !important;
                 align-items: center !important;
-                padding: 3px 6px !important;
+                padding: 4px 10px !important;
                 border-bottom: 1px solid #1e1d1a !important;
             }
             .d-move-row:nth-child(odd) { background: #171614 !important; }
             .d-move-row:nth-child(even) { background: #1d1c19 !important; }
             .d-move-num {
                 color: #777 !important;
-                font-size: 11px !important;
+                font-size: 11.5px !important;
                 font-weight: 600 !important;
-                padding-left: 3px !important;
             }
             .d-move-chip {
                 display: inline-block !important;
-                padding: 2px 7px !important;
+                padding: 2px 8px !important;
                 border-radius: 4px !important;
                 cursor: pointer !important;
                 font-weight: 600 !important;
@@ -204,36 +210,13 @@
                 font-weight: 700 !important;
             }
             .modal-content, .kundli-box, .setup-box {
-                max-width: 440px !important;
+                max-width: 450px !important;
             }
         }
 
-        /* Compact Windows 7 Screens (1024x768 / 1280x720 / 1366x768) */
-        @media (min-width: 780px) and (max-height: 680px) {
-            :root {
-                --desk-board: min(504px, calc(100vh - 96px));
-            }
-            body { padding: 5px 12px !important; }
-            .main-wrapper {
-                grid-template-columns: auto 344px !important;
-                grid-template-rows: 34px auto 1fr 34px !important;
-                column-gap: 14px !important;
-                row-gap: 3px !important;
-            }
-            .timer-bar { height: 34px !important; padding: 2px 9px !important; }
-            .top-info-panel, .bottom-controls-panel { width: 344px !important; }
-        }
-
-        /* Large Desktop Monitors (1080p+) */
-        @media (min-width: 1150px) and (min-height: 780px) {
-            :root {
-                --desk-board: min(600px, calc(100vh - 116px));
-            }
-            .main-wrapper {
-                grid-template-columns: auto 380px !important;
-                column-gap: 20px !important;
-            }
-            .top-info-panel, .bottom-controls-panel { width: 380px !important; }
+        /* Ultra-short window safety scroll */
+        @media (min-width: 780px) and (max-height: 500px) {
+            html, body { overflow-y: auto !important; height: auto !important; }
         }
 
         .coord-rank {
@@ -1947,8 +1930,22 @@
                     window.applyThemeAndPieces();
                 }
                 window.syncAllEloDisplays();
+                window.syncDesktopBoardSize = function() {
+                    if (window.innerWidth >= 780) {
+                        var availH = window.innerHeight - 108;
+                        var availW = window.innerWidth - 400;
+                        var raw = Math.min(820, availH, availW);
+                        var px = Math.max(336, Math.floor(raw / 8) * 8);
+                        document.documentElement.style.setProperty('--desk-board', px + 'px');
+                        if (typeof window.drawAllEvalGraphs === 'function') window.drawAllEvalGraphs();
+                    } else {
+                        document.documentElement.style.removeProperty('--desk-board');
+                    }
+                };
+                window.syncDesktopBoardSize();
                 window.syncDesktopMovesList();
                 window.addEventListener('resize', function() {
+                    window.syncDesktopBoardSize();
                     window.syncDesktopMovesList();
                 });
                 if (!readChosenRatingFlag()) queueRatingOnboarding();
