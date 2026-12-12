@@ -1157,7 +1157,7 @@ def save_to_device_storage():
 
 
 # ============================================================================
-# SINGLE-INSTANCE CHECK & ZERO-CMD BROWSER LAUNCHER
+# DEDICATED CHROMELESS APP-WINDOW LAUNCHER (CHROME/EDGE + FIREFOX ZERO-TABS)
 # ============================================================================
 def _is_existing_server_running(port=5000):
     try:
@@ -1181,9 +1181,81 @@ def _pick_free_port(start_port=5000, max_tries=10):
     return start_port
 
 
-def _open_desktop_app_window(port):
+def _prepare_firefox_app_profile():
+    """Create a dedicated Firefox app profile with ZERO tabs, ZERO URL bar, native Win7 titlebar."""
+    profile_dir = os.path.join(APP_DIR, 'ff_app_profile')
+    try:
+        os.makedirs(os.path.join(profile_dir, 'chrome'), exist_ok=True)
+        test_file = os.path.join(profile_dir, '.write_test')
+        with open(test_file, 'w') as tf:
+            tf.write('ok')
+        os.remove(test_file)
+    except Exception:
+        local_base = os.environ.get('LOCALAPPDATA') or tempfile.gettempdir()
+        profile_dir = os.path.join(local_base, 'JohnnyChess', 'ff_app_profile')
+        os.makedirs(os.path.join(profile_dir, 'chrome'), exist_ok=True)
+
+    user_js = (
+        'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n'
+        'user_pref("browser.tabs.inTitlebar", 0);\n'
+        'user_pref("browser.tabs.drawInTitlebar", false);\n'
+        'user_pref("browser.shell.checkDefaultBrowser", false);\n'
+        'user_pref("browser.startup.homepage_override.mstone", "ignore");\n'
+        'user_pref("browser.startup.page", 0);\n'
+        'user_pref("browser.startup.firstrunSkipsHomepage", true);\n'
+        'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);\n'
+        'user_pref("datareporting.policy.firstRunURL", "");\n'
+        'user_pref("trailhead.firstrun.didSeeAboutWelcome", true);\n'
+        'user_pref("browser.aboutwelcome.enabled", false);\n'
+        'user_pref("browser.sessionstore.resume_from_crash", false);\n'
+        'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);\n'
+        'user_pref("app.normandy.first_run", false);\n'
+        'user_pref("browser.messaging-system.whatsNewPanel.enabled", false);\n'
+        'user_pref("browser.newtabpage.enabled", false);\n'
+    )
+    user_chrome_css = (
+        '/* Johnny Chess Dedicated App Window: Hide all browser tabs & address bars */\n'
+        '#TabsToolbar,\n'
+        '#nav-bar,\n'
+        '#PersonalToolbar,\n'
+        '#toolbar-menubar,\n'
+        '#sidebar-box,\n'
+        '#sidebar-splitter {\n'
+        '  visibility: collapse !important;\n'
+        '  display: none !important;\n'
+        '}\n'
+        '#navigator-toolbox {\n'
+        '  border: none !important;\n'
+        '  min-height: 0 !important;\n'
+        '  max-height: 0 !important;\n'
+        '  overflow: hidden !important;\n'
+        '}\n'
+    )
+    try:
+        with open(os.path.join(profile_dir, 'user.js'), 'w', encoding='utf-8') as f:
+            f.write(user_js)
+        with open(os.path.join(profile_dir, 'chrome', 'userChrome.css'), 'w', encoding='utf-8') as f:
+            f.write(user_chrome_css)
+    except Exception:
+        pass
+    return profile_dir
+
+
+def _watch_window_and_exit(proc):
+    """When the dedicated app window closes, stop Stockfish and exit server automatically."""
+    t0 = time.time()
+    try:
+        proc.wait()
+    except Exception:
+        return
+    if time.time() - t0 > 3.0:
+        _cleanup_engine()
+        os._exit(0)
+
+
+def _open_desktop_app_window(port, force_normal_browser=False, is_owner=True):
     url = f"http://127.0.0.1:{port}"
-    for _ in range(30):
+    for _ in range(35):
         try:
             s = socket.create_connection(('127.0.0.1', port), timeout=0.3)
             s.close()
@@ -1191,22 +1263,66 @@ def _open_desktop_app_window(port):
         except OSError:
             time.sleep(0.2)
 
-    if os.name == 'nt':
-        chrome_candidates = [
-            os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Google\Chrome\Application\chrome.exe'),
-            os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Google\Chrome\Application\chrome.exe'),
-            os.path.join(os.environ.get('LocalAppData', ''), r'Google\Chrome\Application\chrome.exe'),
-            os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Microsoft\Edge\Application\msedge.exe'),
-            os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Microsoft\Edge\Application\msedge.exe'),
-            os.path.join(os.environ.get('LocalAppData', ''), r'Chromium\Application\chrome.exe')
-        ]
-        for exe in chrome_candidates:
-            if exe and os.path.isfile(exe):
-                try:
-                    subprocess.Popen([exe, f'--app={url}', '--window-size=980,680'])
-                    return
-                except Exception:
-                    pass
+    if force_normal_browser or os.name != 'nt':
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+        return
+
+    # 1. Try Chromium / Chrome / Edge in native --app mode (Zero Tabs, Zero URL Bar, Maximized)
+    chrome_candidates = [
+        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Google\Chrome\Application\chrome.exe'),
+        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Google\Chrome\Application\chrome.exe'),
+        os.path.join(os.environ.get('LocalAppData', ''), r'Google\Chrome\Application\chrome.exe'),
+        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Microsoft\Edge\Application\msedge.exe'),
+        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Microsoft\Edge\Application\msedge.exe'),
+        os.path.join(os.environ.get('LocalAppData', ''), r'Chromium\Application\chrome.exe'),
+    ]
+    for exe in chrome_candidates:
+        if exe and os.path.isfile(exe):
+            try:
+                app_prof = os.path.join(APP_DIR, 'chrome_app_profile')
+                os.makedirs(app_prof, exist_ok=True)
+                proc = subprocess.Popen([
+                    exe,
+                    f'--app={url}',
+                    f'--user-data-dir={app_prof}',
+                    '--start-maximized',
+                    '--no-first-run',
+                    '--no-default-browser-check'
+                ])
+                if is_owner:
+                    threading.Thread(target=_watch_window_and_exit, args=(proc,), daemon=True).start()
+                return
+            except Exception:
+                pass
+
+    # 2. Try Firefox in Dedicated Chromeless App Window (Zero Tabs, Zero URL Bar, Native Win7 Titlebar, Maximized)
+    firefox_candidates = [
+        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Mozilla Firefox\firefox.exe'),
+        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Mozilla Firefox\firefox.exe'),
+        os.path.join(os.environ.get('LocalAppData', ''), r'Mozilla Firefox\firefox.exe'),
+        shutil.which('firefox') or ''
+    ]
+    for ff_exe in firefox_candidates:
+        if ff_exe and os.path.isfile(ff_exe):
+            try:
+                ff_prof = _prepare_firefox_app_profile()
+                si = subprocess.STARTUPINFO()
+                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                si.wShowWindow = 3  # SW_SHOWMAXIMIZED (Full 16:9 screen above taskbar)
+                proc = subprocess.Popen(
+                    [ff_exe, '-no-remote', '-profile', ff_prof, '-new-window', url],
+                    startupinfo=si
+                )
+                if is_owner:
+                    threading.Thread(target=_watch_window_and_exit, args=(proc,), daemon=True).start()
+                return
+            except Exception:
+                pass
+
+    # 3. Last-resort fallback
     try:
         webbrowser.open(url)
     except Exception:
@@ -1214,15 +1330,20 @@ def _open_desktop_app_window(port):
 
 
 if __name__ == '__main__':
-    # Reuse running server if already open (saves RAM on 1GB PC)
+    use_normal_browser = ('--browser' in sys.argv)
+
     if _is_existing_server_running(5000):
-        _open_desktop_app_window(5000)
+        _open_desktop_app_window(5000, force_normal_browser=use_normal_browser, is_owner=False)
         sys.exit(0)
 
     _boot_initial_engine()
     port = _pick_free_port(5000)
 
-    threading.Thread(target=_open_desktop_app_window, args=(port,), daemon=True).start()
+    threading.Thread(
+        target=_open_desktop_app_window,
+        args=(port, use_normal_browser, True),
+        daemon=True
+    ).start()
 
     try:
         import logging
