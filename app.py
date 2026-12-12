@@ -161,9 +161,9 @@ engine_state = {
     "protocol": "uci",
     "real_name": "Stockfish 19 (Next-Gen NNUE)",
     "preset": "sf19",
-    "hash": 512,
-    "threads": 8,
-    "use_nnue": True,
+    "hash": 32,
+    "threads": 1,
+    "use_nnue": false,
     "last_nps": 0,
     "last_depth": 0,
     "last_seldepth": 0
