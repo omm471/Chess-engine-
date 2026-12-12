@@ -60,8 +60,8 @@ jobs:
             fi
 
             cd "$SRC_DIR"
-            # GCC 13/14 header compatibility
-            sed -i '1i #include <cstdint>' types.h || true
+            echo "Compiler check:"
+            which g++ && g++ --version | head -n 1
 
             # Download NNUE network file required by Stockfish 15 / 15.1 (ignored on sf_11)
             if grep -q "nn-" evaluate.h 2>/dev/null || grep -q "net:" Makefile 2>/dev/null; then
@@ -69,10 +69,21 @@ jobs:
               make net
             fi
 
-            # Use -O2 -fno-strict-aliasing to prevent MinGW32 GCC 14 -O3 3-byte string ("uci") miscompilation
-            echo "Compiling 32-bit static binary (ARCH=x86-32-old)..."
-            make -j$(nproc) build ARCH=x86-32-old COMP=mingw EXTRACXXFLAGS="-O2 -fno-strict-aliasing"
+            # Disable LTO to prevent MinGW32 GCC 16 32-bit LTO link/miscompile issues
+            sed -i 's/-flto[^ ]*//g' Makefile
+
+            # Build 32-bit static binary (x86-32 = MMX+SSE for Pentium/Win7; fallback general-32 = pure universal 32-bit)
+            # Call 'all' directly after 'make net' so Stockfish 15.1 Makefile's legacy config-sanity check doesn't abort on MSYS2 MINGW32
+            echo "Compiling 32-bit static Stockfish ($TAG, ARCH=x86-32)..."
+            if ! make -j$(nproc) all ARCH=x86-32 COMP=mingw CXX=g++ EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"; then
+              echo "x86-32 build failed, cleaning and retrying with universal general-32..."
+              make clean || true
+              make -j$(nproc) all ARCH=general-32 COMP=mingw CXX=g++ EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"
+            fi
+
             strip stockfish.exe || true
+            echo "Checking DLL dependencies (must be standard Windows system DLLs only):"
+            objdump -p stockfish.exe | grep "DLL Name" || true
             cp -f stockfish.exe "$OLDPWD/engines/stockfish.exe"
             cd "$OLDPWD"
           else
