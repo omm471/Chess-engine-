@@ -1,13 +1,18 @@
 import os
+import sys
 import math
+import time
+import socket
 import random
 import shutil
+import atexit
 import subprocess
 import threading
 import tempfile
 import uuid
 import urllib.request
 import zipfile
+import webbrowser
 from datetime import datetime
 from functools import wraps
 
@@ -17,7 +22,7 @@ except ImportError:
     import json
 
 # ============================================================================
-# 32-BIT / 1GB RAM PC OPTIMIZATION SETTINGS
+# 32-BIT / 1GB RAM PC + PYINSTALLER STANDALONE EXE CONFIGURATION
 # ============================================================================
 OFFLINE_MODE = True  # True = zero internet lag, 100% local offline mode
 
@@ -33,25 +38,37 @@ import chess
 import chess.engine
 from flask import Flask, render_template, request, jsonify, send_from_directory, abort, render_template_string
 
-app = Flask(__name__)
+IS_FROZEN = getattr(sys, 'frozen', False)
+BUNDLE_DIR = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if IS_FROZEN else os.path.dirname(os.path.abspath(__file__))
+
+TEMPLATE_DIR = os.path.join(BUNDLE_DIR, 'templates')
+STATIC_DIR = os.path.join(BUNDLE_DIR, 'static')
+
+app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
 engine_lock = threading.Lock()
 
 # ============================================================================
-# BASE PATHS (CROSS-PLATFORM: WINDOWS 32-BIT & LINUX 32-BIT)
+# BASE PATHS (WRITABLE USER DATA NEXT TO .EXE, ASSETS IN BUNDLE)
 # ============================================================================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-STATIC_DIR = os.path.join(BASE_DIR, 'static')
 BOARDS_DIR = os.path.join(STATIC_DIR, 'boards')
 JS_DIR = os.path.join(STATIC_DIR, 'js')
-ENGINES_DIR = os.path.join(BASE_DIR, 'engines')
+ENGINES_DIR = os.path.join(APP_DIR, 'engines')
+BUNDLED_ENGINES_DIR = os.path.join(BUNDLE_DIR, 'engines')
 
-os.makedirs(BOARDS_DIR, exist_ok=True)
-os.makedirs(JS_DIR, exist_ok=True)
 os.makedirs(ENGINES_DIR, exist_ok=True)
+try:
+    os.makedirs(BOARDS_DIR, exist_ok=True)
+    os.makedirs(JS_DIR, exist_ok=True)
+except Exception:
+    pass
 
-LOCAL_MATCHES_FILE = os.path.join(BASE_DIR, 'saved_matches_local.json')
-OPENINGS_CACHE_FILE = os.path.join(BASE_DIR, 'eco_openings_full.json')
-HW_CONFIG_FILE = os.path.join(BASE_DIR, 'engine_hw_config.json')
+LOCAL_MATCHES_FILE = os.path.join(APP_DIR, 'saved_matches_local.json')
+HW_CONFIG_FILE = os.path.join(APP_DIR, 'engine_hw_config.json')
+
+OPENINGS_CACHE_FILE = os.path.join(APP_DIR, 'eco_openings_full.json')
+if not os.path.exists(OPENINGS_CACHE_FILE):
+    OPENINGS_CACHE_FILE = os.path.join(BUNDLE_DIR, 'eco_openings_full.json')
 
 # ============================================================================
 # SUPABASE CLOUD DATABASE CONFIGURATION (ACTIVE ONLY WHEN OFFLINE_MODE=False)
@@ -70,7 +87,8 @@ SUPABASE_HEADERS = {
 # ============================================================================
 possible_zips = [
     os.path.join(STATIC_DIR, 'chessthemes.zip'),
-    os.path.join(BASE_DIR, 'chessthemes.zip'),
+    os.path.join(APP_DIR, 'chessthemes.zip'),
+    os.path.join(BUNDLE_DIR, 'chessthemes.zip'),
     os.path.abspath('chessthemes.zip')
 ]
 
@@ -85,6 +103,7 @@ if needs_extraction:
 
     if found_zip:
         try:
+            os.makedirs(BOARDS_DIR, exist_ok=True)
             with zipfile.ZipFile(found_zip, 'r') as zf:
                 for member in zf.infolist():
                     if member.is_dir():
@@ -95,7 +114,7 @@ if needs_extraction:
                     target_file = os.path.join(BOARDS_DIR, fname.lower())
                     with zf.open(member) as src, open(target_file, 'wb') as dst:
                         shutil.copyfileobj(src, dst)
-            print("[OK] Board Themes extracted and flattened successfully.", flush=True)
+            print("[OK] Board Themes extracted successfully.", flush=True)
         except Exception as e:
             print("[!] Theme extraction error:", e, flush=True)
 
@@ -146,42 +165,60 @@ SOUND_DIR = os.path.join(STATIC_DIR, 'sounds')
 for cand_sound_dir in [
     os.path.join(STATIC_DIR, 'sounds'),
     os.path.join(STATIC_DIR, 'sound'),
-    os.path.join(BASE_DIR, 'sounds'),
-    os.path.join(BASE_DIR, 'sound')
+    os.path.join(APP_DIR, 'sounds'),
+    os.path.join(APP_DIR, 'sound'),
+    os.path.join(BUNDLE_DIR, 'sounds')
 ]:
     if os.path.exists(cand_sound_dir):
         SOUND_DIR = cand_sound_dir
         break
 
-IGNORED_ENGINE_EXTS = ('.txt', '.md', '.json', '.zip', '.7z', '.gz', '.tar', '.py', '.sh', '.bat')
+IGNORED_ENGINE_EXTS = ('.txt', '.md', '.json', '.zip', '.7z', '.gz', '.tar', '.py', '.sh', '.bat', '.yml', '.yaml')
+
+
+def _scan_dir_for_engine(folder):
+    if not os.path.isdir(folder):
+        return ""
+    for name in ("stockfish.exe", "stockfish"):
+        cand = os.path.join(folder, name)
+        if os.path.isfile(cand):
+            return cand
+    for fname in sorted(os.listdir(folder)):
+        low = fname.lower()
+        if low.endswith(IGNORED_ENGINE_EXTS):
+            continue
+        fpath = os.path.join(folder, fname)
+        if os.path.isfile(fpath) and "stockfish" in low:
+            return fpath
+    for fname in sorted(os.listdir(folder)):
+        low = fname.lower()
+        if low.endswith(IGNORED_ENGINE_EXTS):
+            continue
+        fpath = os.path.join(folder, fname)
+        if os.path.isfile(fpath):
+            return fpath
+    return ""
 
 
 def find_default_engine():
-    # 1. Exact standard names inside project's engines/ folder
+    # 1. User's engines/ folder next to JohnnyChess.exe
+    found = _scan_dir_for_engine(ENGINES_DIR)
+    if found:
+        return found
+
+    # 2. Bundled engines/ folder inside PyInstaller package
+    if BUNDLED_ENGINES_DIR != ENGINES_DIR:
+        found = _scan_dir_for_engine(BUNDLED_ENGINES_DIR)
+        if found:
+            return found
+
+    # 3. Direct stockfish.exe sitting next to JohnnyChess.exe
     for name in ("stockfish.exe", "stockfish"):
-        cand = os.path.join(ENGINES_DIR, name)
+        cand = os.path.join(APP_DIR, name)
         if os.path.isfile(cand):
             return cand
 
-    # 2. Any stockfish binary inside engines/ (e.g., stockfish-windows-x86-32.exe, stockfish_15_x32.exe)
-    if os.path.isdir(ENGINES_DIR):
-        for fname in sorted(os.listdir(ENGINES_DIR)):
-            low = fname.lower()
-            if low.endswith(IGNORED_ENGINE_EXTS):
-                continue
-            fpath = os.path.join(ENGINES_DIR, fname)
-            if os.path.isfile(fpath) and "stockfish" in low:
-                return fpath
-        # Fallback to any single executable binary inside engines/
-        for fname in sorted(os.listdir(ENGINES_DIR)):
-            low = fname.lower()
-            if low.endswith(IGNORED_ENGINE_EXTS):
-                continue
-            fpath = os.path.join(ENGINES_DIR, fname)
-            if os.path.isfile(fpath):
-                return fpath
-
-    # 3. System PATH & standard Linux/Termux paths
+    # 4. System PATH & standard Linux paths
     sys_sf = shutil.which("stockfish")
     if sys_sf and os.path.exists(sys_sf):
         return sys_sf
@@ -231,9 +268,11 @@ if os.path.exists(HW_CONFIG_FILE):
                 if os.path.isfile(saved_path):
                     engine_state["path"] = saved_path
                 else:
-                    rel_saved = os.path.join(BASE_DIR, saved_path)
-                    if os.path.isfile(rel_saved):
-                        engine_state["path"] = rel_saved
+                    for base in (APP_DIR, BUNDLE_DIR):
+                        rel_saved = os.path.join(base, saved_path)
+                        if os.path.isfile(rel_saved):
+                            engine_state["path"] = rel_saved
+                            break
             engine_state["preset"] = saved_hw.get("preset", "sf15")
     except Exception:
         pass
@@ -253,6 +292,17 @@ def save_hw_config():
         pass
 
 
+def _popen_engine_proto(bin_path, mode):
+    kwargs = {"timeout": 8.0}
+    if os.name == 'nt' and hasattr(subprocess, 'CREATE_NO_WINDOW'):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    fn = chess.engine.SimpleEngine.popen_uci if mode == "uci" else chess.engine.SimpleEngine.popen_xboard
+    try:
+        return fn(bin_path, **kwargs)
+    except TypeError:
+        return fn(bin_path, timeout=8.0)
+
+
 def open_any_chess_engine(bin_path):
     if not bin_path or not os.path.exists(bin_path):
         raise RuntimeError(f"Engine binary not found: {bin_path}")
@@ -263,24 +313,14 @@ def open_any_chess_engine(bin_path):
             pass
     low_name = os.path.basename(bin_path).lower()
     prefer_xboard = any(k in low_name for k in ["phalanx", "fairymax", "xphalanx", "crafty", "gnuchess"])
-    if not prefer_xboard:
+    order = ("xboard", "uci") if prefer_xboard else ("uci", "xboard")
+    last_err = None
+    for proto_mode in order:
         try:
-            return chess.engine.SimpleEngine.popen_uci(bin_path, timeout=8.0), "uci"
-        except Exception:
-            pass
-        try:
-            return chess.engine.SimpleEngine.popen_xboard(bin_path, timeout=8.0), "xboard"
+            return _popen_engine_proto(bin_path, proto_mode), proto_mode
         except Exception as e:
-            raise RuntimeError(f"Cannot load binary: {e}")
-    else:
-        try:
-            return chess.engine.SimpleEngine.popen_xboard(bin_path, timeout=8.0), "xboard"
-        except Exception:
-            pass
-        try:
-            return chess.engine.SimpleEngine.popen_uci(bin_path, timeout=8.0), "uci"
-        except Exception as e:
-            raise RuntimeError(f"Cannot load binary: {e}")
+            last_err = e
+    raise RuntimeError(f"Cannot load binary: {last_err}")
 
 
 engine = None
@@ -310,6 +350,19 @@ else:
     engine_state["real_name"] = "No Engine Found (Put 32-bit stockfish.exe in engines/)"
     print("[!] WARNING: Koi Stockfish binary nahi mila!", flush=True)
     print(f"[!] Apna 32-bit stockfish.exe is folder mein rakhein: {ENGINES_DIR}", flush=True)
+
+
+def _cleanup_engine():
+    global engine
+    if engine is not None:
+        try:
+            engine.quit()
+        except Exception:
+            pass
+        engine = None
+
+
+atexit.register(_cleanup_engine)
 
 
 def apply_hardware_settings_to_engine():
@@ -355,9 +408,11 @@ def ensure_Engine_Loaded(req_path, req_preset):
 
     target_path = req_path.strip() if req_path else ""
     if target_path and not os.path.exists(target_path):
-        rel_target = os.path.join(BASE_DIR, target_path)
-        if os.path.exists(rel_target):
-            target_path = rel_target
+        for base in (APP_DIR, BUNDLE_DIR):
+            rel_target = os.path.join(base, target_path)
+            if os.path.exists(rel_target):
+                target_path = rel_target
+                break
     if not target_path or not os.path.exists(target_path):
         target_path = DEFAULT_ENGINE_PATH
 
@@ -722,8 +777,8 @@ def get_eco_book():
 def ai_move():
     fen = request.form.get('fen')
     level = str(request.form.get('level', '2500')).replace('+', '')
-    think_time = float(request.form.get('think_time', 0.8))
-    user_depth = int(request.form.get('depth', 20))
+    think_time = float(request.form.get('think_time', 0.5))
+    user_depth = int(request.form.get('depth', 12))
     req_engine_path = request.form.get('engine_path', '')
     req_engine_preset = request.form.get('engine_preset', '')
 
@@ -852,8 +907,8 @@ def ai_move():
 @app.route('/eval', methods=['POST'])
 def evaluate_position():
     fen = request.form.get('fen')
-    req_depth = int(request.form.get('depth', 16))
-    req_time = float(request.form.get('time', 0.18))
+    req_depth = int(request.form.get('depth', 10))
+    req_time = float(request.form.get('time', 0.15))
     req_engine_path = request.form.get('engine_path', '')
     req_engine_preset = request.form.get('engine_preset', '')
     try:
@@ -915,8 +970,8 @@ def evaluate_position():
 @app.route('/multipv', methods=['POST'])
 def multipv():
     fen = request.form.get('fen')
-    req_depth = int(request.form.get('depth', 16))
-    req_time = float(request.form.get('time', 0.20))
+    req_depth = int(request.form.get('depth', 10))
+    req_time = float(request.form.get('time', 0.18))
     try:
         board = chess.Board(fen)
         if board.is_game_over():
@@ -988,6 +1043,8 @@ def list_engines():
         {"id": "sf14", "name": "Stockfish 14 (Sharp)", "desc": "Fast Attacking Engine", "path": DEFAULT_ENGINE_PATH, "proto": "UCI", "preset": "sf14"}
     ]
     scan_paths = [ENGINES_DIR]
+    if BUNDLED_ENGINES_DIR != ENGINES_DIR:
+        scan_paths.append(BUNDLED_ENGINES_DIR)
     if os.name != 'nt':
         scan_paths.extend(["/usr/games", "/usr/bin", "/usr/local/bin"])
 
@@ -998,7 +1055,7 @@ def list_engines():
                 low = fname.lower()
                 if low in ["xphalanx", "gamazons"] or low.endswith(IGNORED_ENGINE_EXTS):
                     continue
-                if sdir == ENGINES_DIR or any(k in low for k in ["stockfish", "fairy", "toga", "phalanx", "fruit"]):
+                if sdir in (ENGINES_DIR, BUNDLED_ENGINES_DIR) or any(k in low for k in ["stockfish", "fairy", "toga", "phalanx", "fruit"]):
                     fpath = os.path.join(sdir, fname)
                     if os.path.isfile(fpath) and fpath not in seen:
                         seen.add(fpath)
@@ -1021,15 +1078,18 @@ def switch_engine():
     new_path = request.form.get('path', '').strip() or DEFAULT_ENGINE_PATH
     preset = request.form.get('preset', '').strip()
     if new_path and not os.path.exists(new_path):
-        rel_path = os.path.join(BASE_DIR, new_path)
-        if os.path.exists(rel_path):
-            new_path = rel_path
-        else:
+        resolved = None
+        for base in (APP_DIR, BUNDLE_DIR):
+            cand = os.path.join(base, new_path)
+            if os.path.exists(cand):
+                resolved = cand
+                break
+        if not resolved:
             resolved = shutil.which(new_path)
-            if resolved:
-                new_path = resolved
-            else:
-                return jsonify({"status": "error", "message": f"Path not found: {new_path}"})
+        if resolved:
+            new_path = resolved
+        else:
+            return jsonify({"status": "error", "message": f"Path not found: {new_path}"})
     with engine_lock:
         try:
             ensure_Engine_Loaded(new_path, preset)
@@ -1090,7 +1150,7 @@ def save_to_device_storage():
                 continue
 
     if not target_dir:
-        target_dir = os.path.join(BASE_DIR, 'saved_pgn_matches')
+        target_dir = os.path.join(APP_DIR, 'saved_pgn_matches')
         os.makedirs(target_dir, exist_ok=True)
 
     file_path = os.path.join(target_dir, file_name)
@@ -1108,14 +1168,68 @@ def save_to_device_storage():
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
+# ============================================================================
+# DESKTOP STANDALONE APP-MODE LAUNCHER (ZERO ADDRESS BAR)
+# ============================================================================
+def _pick_free_port(start_port=5000, max_tries=10):
+    for p in range(start_port, start_port + max_tries):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(('127.0.0.1', p))
+            s.close()
+            return p
+        except OSError:
+            s.close()
+    return start_port
+
+
+def _open_desktop_app_window(port):
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(30):
+        try:
+            s = socket.create_connection(('127.0.0.1', port), timeout=0.3)
+            s.close()
+            break
+        except OSError:
+            time.sleep(0.2)
+
+    if os.name == 'nt':
+        chrome_candidates = [
+            os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Google\Chrome\Application\chrome.exe'),
+            os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Google\Chrome\Application\chrome.exe'),
+            os.path.join(os.environ.get('LocalAppData', ''), r'Google\Chrome\Application\chrome.exe'),
+            os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), r'Microsoft\Edge\Application\msedge.exe'),
+            os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'), r'Microsoft\Edge\Application\msedge.exe'),
+            os.path.join(os.environ.get('LocalAppData', ''), r'Chromium\Application\chrome.exe')
+        ]
+        for exe in chrome_candidates:
+            if exe and os.path.isfile(exe):
+                try:
+                    subprocess.Popen([exe, f'--app={url}', '--window-size=480,760'])
+                    return
+                except Exception:
+                    pass
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
 if __name__ == '__main__':
+    port = _pick_free_port(5000)
+    print("======================================================", flush=True)
+    print("  JOHNNY CHESS — OFFLINE 32-BIT PC APPLICATION", flush=True)
+    print(f"  Running on: http://127.0.0.1:{port}", flush=True)
+    print("  Khel khatam hone par is window ko band (X) kar dein.", flush=True)
+    print("======================================================", flush=True)
+
+    threading.Thread(target=_open_desktop_app_window, args=(port,), daemon=True).start()
+
     try:
         import logging
         logging.getLogger('waitress.queue').setLevel(logging.ERROR)
         logging.getLogger('waitress').setLevel(logging.ERROR)
         from waitress import serve
-        print("[OK] Production WSGI Server (Waitress) active!", flush=True)
-        print("* Running on http://127.0.0.1:5000", flush=True)
-        serve(app, host='0.0.0.0', port=5000, threads=2, channel_timeout=120)
+        serve(app, host='127.0.0.1', port=port, threads=2, channel_timeout=120)
     except ImportError:
-        app.run(host='0.0.0.0', port=5000, debug=False)
+        app.run(host='127.0.0.1', port=port, debug=False)
