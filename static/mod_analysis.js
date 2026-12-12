@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_analysis.js (v125 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   static/mod_analysis.js (v126 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
        Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
        Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
@@ -545,15 +545,14 @@ window.renderBoardMoveBadge = function() {
     var cls = rec.classification || window.classifyMoveByEval(historyIndex);
     if (!cls) return;
 
-    // Show Book/Brilliant/Great always; show all badges when Live Feedback is ON, reviewing past moves, or game ended
+    // Show badges ONLY after game ends, during analysis/review, or if Live Move Badges is explicitly ON
     var liveSel = document.getElementById('setting-live-feedback');
     var liveOn = liveSel ? (liveSel.value === 'on') : (localStorage.getItem('chess_live_feedback') === 'on');
     var isReviewing = (historyIndex < gameHistory.length - 1) ||
                       (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
                       (typeof isMatchOver === 'function' && isMatchOver());
-    var alwaysShow = (cls.key === 'book' || cls.key === 'brilliant' || cls.key === 'great');
 
-    if (!liveOn && !isReviewing && !alwaysShow) return;
+    if (!liveOn && !isReviewing) return;
 
     var $sq = $('#board [data-square="' + rec.moveObj.to + '"]');
     if (!$sq.length) return;
@@ -576,7 +575,19 @@ window.renderBoardMoveBadge = function() {
 window.syncMoveHistoryBadges = function() {
     var box = document.getElementById('desktop-moves-list');
     if (!box || box.offsetParent === null || typeof gameHistory === 'undefined') return;
+    var liveSel = document.getElementById('setting-live-feedback');
+    var liveOn = liveSel ? (liveSel.value === 'on') : (localStorage.getItem('chess_live_feedback') === 'on');
+    var isReviewing = (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
+                      (typeof isMatchOver === 'function' && isMatchOver()) ||
+                      (typeof historyIndex !== 'undefined' && historyIndex < gameHistory.length - 1);
     var chips = box.querySelectorAll('.d-move-chip');
+    if (!liveOn && !isReviewing) {
+        for (var r = 0; r < chips.length; r++) {
+            var op = chips[r].querySelector('.jc-move-pill');
+            if (op) op.parentNode.removeChild(op);
+        }
+        return;
+    }
     for (var i = 0; i < chips.length; i++) {
         var chip = chips[i];
         var oldPill = chip.querySelector('.jc-move-pill');
@@ -858,11 +869,187 @@ $(document).ajaxSuccess(function(event, xhr, settings) {
 });
 
 // Auto-trigger graph + full Chess.com 11-class classification when Report Modal is opened
+
+// ============================================================================
+// PASTE & ANALYZE ANY PGN (INJECTED DIRECTLY INTO GAME REPORT MODAL)
+// ============================================================================
+window.injectPgnAnalyzerBox = function() {
+    if (document.getElementById('jc-pgn-analyzer-box')) return;
+    var kModal = document.getElementById('kundli-modal');
+    if (!kModal) return;
+    var progWrap = document.getElementById('kundli-progress-wrap');
+    if (!progWrap || !progWrap.parentNode) return;
+
+    var box = document.createElement('div');
+    box.id = 'jc-pgn-analyzer-box';
+    box.style.cssText = 'background:#181715;border:1px solid #312f2c;border-radius:6px;padding:8px;margin-bottom:8px;text-align:left;';
+    box.innerHTML = '' +
+        '<div style="font-size:10.5px;color:#1baca6;font-weight:700;margin-bottom:5px;text-transform:uppercase;">Paste & Analyze Any PGN (Brilliant / Great / Book Scanner)</div>' +
+        '<textarea id="jc-pgn-import-input" placeholder="Paste any PGN here (e.g. 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...)" ' +
+        'style="width:100%;height:56px;background:#121110;color:#e0e0e0;border:1px solid #3a3732;border-radius:4px;padding:6px;font-family:monospace;font-size:10.5px;box-sizing:border-box;resize:vertical;"></textarea>' +
+        '<div style="display:flex;gap:6px;margin-top:5px;">' +
+        '<button type="button" onclick="window.loadAndAnalyzePastedPGN()" style="flex:1;background:#1baca6;color:#fff;border:none;padding:7px 10px;border-radius:4px;font-size:11px;font-weight:bold;cursor:pointer;">Load & Analyze PGN</button>' +
+        '<button type="button" onclick="document.getElementById(\'jc-pgn-import-input\').value=\'\';" style="background:#2c2a27;color:#ccc;border:1px solid #444;padding:7px 10px;border-radius:4px;font-size:11px;cursor:pointer;">Clear</button>' +
+        '</div>';
+    progWrap.parentNode.insertBefore(box, progWrap);
+};
+
+window.loadAndAnalyzePastedPGN = function() {
+    var inp = document.getElementById('jc-pgn-import-input');
+    var rawPgn = inp ? inp.value.trim() : '';
+    if (!rawPgn) {
+        alert('Please paste a valid PGN first.');
+        return;
+    }
+
+    var tempChess = new Chess();
+    var loaded = tempChess.load_pgn(rawPgn, { sloppy: true });
+    if (!loaded) {
+        alert('Invalid PGN format. Please check the moves and try again.');
+        return;
+    }
+
+    var verboseMoves = tempChess.history({ verbose: true });
+    if (!verboseMoves || verboseMoves.length === 0) {
+        alert('No moves found in this PGN.');
+        return;
+    }
+
+    // Stop any running game timers/bots and switch to Analysis Mode
+    if (typeof stopAllActiveMatchProcesses === 'function') stopAllActiveMatchProcesses();
+    isAnalysisBranchMode = true;
+    matchEnded = true;
+
+    // Extract White/Black names from PGN headers if present
+    var headers = (typeof tempChess.header === 'function') ? tempChess.header() : {};
+    if (headers && headers.White) {
+        window.activeWhiteDisplayName = headers.White;
+        if (typeof safeText === 'function') safeText(['bottom-player-name', 'kundli-w-name'], headers.White);
+    }
+    if (headers && headers.Black) {
+        window.activeBlackDisplayName = headers.Black;
+        if (typeof safeText === 'function') safeText(['top-player-name', 'kundli-b-name'], headers.Black);
+    }
+
+    // Rebuild game & gameHistory from move 0
+    game.reset();
+    gameHistory = [{
+        fen: game.fen(), move: null, moveObj: null, soundType: 'move',
+        evalScore: 51.8, evalText: '+0.2', cp: 20,
+        bestMoveUci: '', bestMoveSan: '',
+        nextBestUci: 'e2e4', nextBestSan: 'e4', nextSecondCp: 15,
+        in_book: true
+    }];
+
+    for (var i = 0; i < verboseMoves.length; i++) {
+        var mv = game.move({
+            from: verboseMoves[i].from,
+            to: verboseMoves[i].to,
+            promotion: verboseMoves[i].promotion || 'q'
+        });
+        if (!mv) break;
+        gameHistory.push({
+            fen: game.fen(),
+            move: { from: mv.from, to: mv.to },
+            moveObj: mv,
+            soundType: 'move',
+            evalScore: 50.0,
+            evalText: '0.0',
+            cp: 0,
+            bestMoveUci: '',
+            bestMoveSan: ''
+        });
+    }
+
+    historyIndex = gameHistory.length - 1;
+    if (typeof renderBoard === 'function') renderBoard();
+    if (typeof window.syncDesktopMovesList === 'function') window.syncDesktopMovesList();
+
+    // Run full Stockfish scan on all positions, then run /classify_game
+    window.runFullPgnStockfishScan();
+};
+
+var _jcPgnScanToken = 0;
+
+window.runFullPgnStockfishScan = function() {
+    if (typeof gameHistory === 'undefined' || !gameHistory || gameHistory.length <= 1) return;
+    _jcPgnScanToken++;
+    var myToken = _jcPgnScanToken;
+    var depthSel = document.getElementById('report-depth-select');
+    var scanDepth = depthSel ? parseInt(depthSel.value, 10) : 10;
+    if (isNaN(scanDepth) || scanDepth < 6) scanDepth = 10;
+
+    var total = gameHistory.length;
+    var progTxt = document.getElementById('kundli-progress-text');
+    var progFill = document.getElementById('kundli-progress-fill');
+
+    function scanStep(idx) {
+        if (myToken !== _jcPgnScanToken) return;
+        if (idx >= total) {
+            if (progTxt) progTxt.innerText = 'Classifying Brilliants, Greats, Books & Blunders...';
+            if (progFill) progFill.style.width = '100%';
+            window.runFullGameClassifierSync(function() {
+                if (progTxt) progTxt.innerText = 'Full Analysis Complete (Depth ' + scanDepth + ')!';
+            });
+            return;
+        }
+
+        var pct = Math.round(((idx + 1) / total) * 100);
+        if (progTxt) progTxt.innerText = 'Analyzing position ' + (idx + 1) + ' / ' + total + ' (Depth ' + scanDepth + ')...';
+        if (progFill) progFill.style.width = pct + '%';
+
+        $.post('/eval', {
+            fen: gameHistory[idx].fen,
+            depth: scanDepth,
+            time: 0.16,
+            mpv2: 1
+        }, function(data) {
+            if (myToken !== _jcPgnScanToken) return;
+            if (data && gameHistory[idx]) {
+                gameHistory[idx].cp = (data.cp !== undefined) ? Number(data.cp) : 0;
+                gameHistory[idx].evalScore = (data.score !== undefined) ? Number(data.score) : 50.0;
+                gameHistory[idx].evalText = data.text || '0.0';
+                if (data.best_uci) gameHistory[idx].nextBestUci = data.best_uci;
+                if (data.best_san) gameHistory[idx].nextBestSan = data.best_san;
+                if (data.second_cp !== undefined && data.second_cp !== null) gameHistory[idx].nextSecondCp = Number(data.second_cp);
+                if (data.in_book !== undefined) gameHistory[idx].in_book = !!data.in_book;
+                if (data.opening) gameHistory[idx].opening_book = data.opening;
+                if (gameHistory[idx + 1]) {
+                    if (data.best_uci) gameHistory[idx + 1].bestMoveUci = data.best_uci;
+                    if (data.best_san) gameHistory[idx + 1].bestMoveSan = data.best_san;
+                    if (data.second_cp !== undefined && data.second_cp !== null) gameHistory[idx + 1].prevSecondCp = Number(data.second_cp);
+                }
+            }
+            scanStep(idx + 1);
+        }).fail(function() {
+            if (myToken !== _jcPgnScanToken) return;
+            scanStep(idx + 1);
+        });
+    }
+
+    scanStep(0);
+};
+
 $(document).on('click', '#btn-deep-report, [onclick*="openDeepReport"]', function() {
+    window.injectPgnAnalyzerBox();
     setTimeout(function() {
         renderChessComGraphOnCanvas('kundli-eval-graph');
         window.runFullGameClassifierSync();
-    }, 120);
+    }, 150);
+});
+
+// Override / wrap runDeepKundliScan so clicking "Analyze" or "Re-Scan" always runs full 11-class Chess.com scan
+$(document).ready(function() {
+    window.injectPgnAnalyzerBox();
+    window.runDeepKundliScan = function(forceRescan) {
+        window.injectPgnAnalyzerBox();
+        if (forceRescan) {
+            window.runFullPgnStockfishScan();
+        } else {
+            renderChessComGraphOnCanvas('kundli-eval-graph');
+            window.runFullGameClassifierSync();
+        }
+    };
 });
 
 // Safely wrap renderBoard & syncDesktopMovesList after all modules load
