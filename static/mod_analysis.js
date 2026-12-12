@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_analysis.js (v126 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
+   static/mod_analysis.js (v127 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
        Book (📖), Brilliant (!!), Great (!), Best (★), Excellent (✓), Good (○),
        Forced (➡), Inaccuracy (?!), Mistake (?), Miss (✕), Blunder (??)
@@ -871,8 +871,31 @@ $(document).ajaxSuccess(function(event, xhr, settings) {
 // Auto-trigger graph + full Chess.com 11-class classification when Report Modal is opened
 
 // ============================================================================
-// PASTE & ANALYZE ANY PGN (INJECTED DIRECTLY INTO GAME REPORT MODAL)
+// DRAG & DROP .PGN FILE + LOAD .PGN FILE + CLOUD/LOCAL SF18 DEEP ANALYZER (v127)
 // ============================================================================
+window.handlePgnFileObject = function(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function(ev) {
+        var text = String((ev && ev.target && ev.target.result) ? ev.target.result : '').trim();
+        if (!text) {
+            alert('The selected PGN file is empty.');
+            return;
+        }
+        window.injectPgnAnalyzerBox();
+        var kModal = document.getElementById('kundli-modal');
+        if (kModal && kModal.style.display === 'none') {
+            kModal.style.display = 'flex';
+        }
+        var inp = document.getElementById('jc-pgn-import-input');
+        if (inp) inp.value = text;
+        var dropLbl = document.getElementById('jc-pgn-drop-label');
+        if (dropLbl) dropLbl.innerText = 'Loaded: ' + (file.name || 'game.pgn');
+        window.loadAndAnalyzePastedPGN();
+    };
+    reader.readAsText(file);
+};
+
 window.injectPgnAnalyzerBox = function() {
     if (document.getElementById('jc-pgn-analyzer-box')) return;
     var kModal = document.getElementById('kundli-modal');
@@ -884,21 +907,97 @@ window.injectPgnAnalyzerBox = function() {
     box.id = 'jc-pgn-analyzer-box';
     box.style.cssText = 'background:#181715;border:1px solid #312f2c;border-radius:6px;padding:8px;margin-bottom:8px;text-align:left;';
     box.innerHTML = '' +
-        '<div style="font-size:10.5px;color:#1baca6;font-weight:700;margin-bottom:5px;text-transform:uppercase;">Paste & Analyze Any PGN (Brilliant / Great / Book Scanner)</div>' +
-        '<textarea id="jc-pgn-import-input" placeholder="Paste any PGN here (e.g. 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...)" ' +
-        'style="width:100%;height:56px;background:#121110;color:#e0e0e0;border:1px solid #3a3732;border-radius:4px;padding:6px;font-family:monospace;font-size:10.5px;box-sizing:border-box;resize:vertical;"></textarea>' +
-        '<div style="display:flex;gap:6px;margin-top:5px;">' +
-        '<button type="button" onclick="window.loadAndAnalyzePastedPGN()" style="flex:1;background:#1baca6;color:#fff;border:none;padding:7px 10px;border-radius:4px;font-size:11px;font-weight:bold;cursor:pointer;">Load & Analyze PGN</button>' +
-        '<button type="button" onclick="document.getElementById(\'jc-pgn-import-input\').value=\'\';" style="background:#2c2a27;color:#ccc;border:1px solid #444;padding:7px 10px;border-radius:4px;font-size:11px;cursor:pointer;">Clear</button>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;">' +
+            '<span style="font-size:10.5px;color:#1baca6;font-weight:700;text-transform:uppercase;">PGN File & Deep Analysis (SF 18)</span>' +
+            '<select id="jc-deep-engine-mode" style="width:auto;max-width:190px;background:#121110;color:#f0c15c;border:1px solid #3a3732;padding:3px 6px;border-radius:4px;font-size:10px;font-weight:bold;">' +
+                '<option value="cloud" selected>☁ Cloud SF18 + Auto Offline</option>' +
+                '<option value="local_deep">🧠 Local SF18 NNUE (Offline)</option>' +
+                '<option value="local_fast">⚡ Local SF11 (Ultra Fast)</option>' +
+            '</select>' +
+        '</div>' +
+        '<div id="jc-pgn-dropzone" style="border:1.5px dashed #4a5568;border-radius:5px;padding:8px;text-align:center;background:#131210;cursor:pointer;margin-bottom:6px;transition:border-color 0.15s;">' +
+            '<div id="jc-pgn-drop-label" style="font-size:11px;color:#90c2ff;font-weight:700;">📂 Drag & Drop .PGN File Here (or Click to Browse)</div>' +
+            '<div style="font-size:9.5px;color:#777;margin-top:2px;">Works with Chess.com, Chessis & Lichess .pgn files</div>' +
+            '<input type="file" id="jc-pgn-file-input" accept=".pgn,.txt" style="display:none;">' +
+        '</div>' +
+        '<textarea id="jc-pgn-import-input" placeholder="...or paste PGN text here (1. e4 c5 2. Nf3 ...)" ' +
+        'style="width:100%;height:50px;background:#121110;color:#e0e0e0;border:1px solid #3a3732;border-radius:4px;padding:6px;font-family:monospace;font-size:10.5px;box-sizing:border-box;resize:vertical;"></textarea>' +
+        '<div style="display:flex;gap:5px;margin-top:5px;">' +
+            '<button type="button" id="jc-btn-browse-pgn" style="background:#252c36;color:#90c2ff;border:1px solid #5c9ded;padding:7px 9px;border-radius:4px;font-size:11px;font-weight:bold;cursor:pointer;">📂 Load PGN File</button>' +
+            '<button type="button" onclick="window.loadAndAnalyzePastedPGN()" style="flex:1;background:#1baca6;color:#fff;border:none;padding:7px 10px;border-radius:4px;font-size:11px;font-weight:bold;cursor:pointer;">Analyze PGN</button>' +
+            '<button type="button" onclick="document.getElementById(\'jc-pgn-import-input\').value=\'\';" style="background:#2c2a27;color:#ccc;border:1px solid #444;padding:7px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Clear</button>' +
         '</div>';
     progWrap.parentNode.insertBefore(box, progWrap);
+
+    var fileInput = document.getElementById('jc-pgn-file-input');
+    var dropZone = document.getElementById('jc-pgn-dropzone');
+    var browseBtn = document.getElementById('jc-btn-browse-pgn');
+
+    if (browseBtn && fileInput) {
+        browseBtn.addEventListener('click', function() { fileInput.click(); });
+    }
+    if (dropZone && fileInput) {
+        dropZone.addEventListener('click', function() { fileInput.click(); });
+        dropZone.addEventListener('dragover', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.style.borderColor = '#1baca6';
+            dropZone.style.background = '#172624';
+        });
+        dropZone.addEventListener('dragleave', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.style.borderColor = '#4a5568';
+            dropZone.style.background = '#131210';
+        });
+        dropZone.addEventListener('drop', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.style.borderColor = '#4a5568';
+            dropZone.style.background = '#131210';
+            var files = e.dataTransfer ? e.dataTransfer.files : null;
+            if (files && files.length > 0) {
+                window.handlePgnFileObject(files[0]);
+            }
+        });
+    }
+    if (fileInput) {
+        fileInput.addEventListener('change', function(e) {
+            var files = e.target ? e.target.files : null;
+            if (files && files.length > 0) {
+                window.handlePgnFileObject(files[0]);
+                fileInput.value = '';
+            }
+        });
+    }
 };
+
+// Also allow Drag & Drop of any .pgn file ANYWHERE on the main window!
+(function bindGlobalPgnDrop() {
+    if (window._jcGlobalPgnDropBound) return;
+    window._jcGlobalPgnDropBound = true;
+    window.addEventListener('dragover', function(e) {
+        if (e.dataTransfer && e.dataTransfer.types && e.dataTransfer.types.indexOf('Files') !== -1) {
+            e.preventDefault();
+        }
+    });
+    window.addEventListener('drop', function(e) {
+        var files = e.dataTransfer ? e.dataTransfer.files : null;
+        if (files && files.length > 0) {
+            var fn = String(files[0].name || '').toLowerCase();
+            if (fn.indexOf('.pgn') !== -1 || fn.indexOf('.txt') !== -1) {
+                e.preventDefault();
+                window.handlePgnFileObject(files[0]);
+            }
+        }
+    });
+})();
 
 window.loadAndAnalyzePastedPGN = function() {
     var inp = document.getElementById('jc-pgn-import-input');
     var rawPgn = inp ? inp.value.trim() : '';
     if (!rawPgn) {
-        alert('Please paste a valid PGN first.');
+        alert('Please drop/load a .pgn file or paste PGN text first.');
         return;
     }
 
@@ -915,12 +1014,10 @@ window.loadAndAnalyzePastedPGN = function() {
         return;
     }
 
-    // Stop any running game timers/bots and switch to Analysis Mode
     if (typeof stopAllActiveMatchProcesses === 'function') stopAllActiveMatchProcesses();
     isAnalysisBranchMode = true;
     matchEnded = true;
 
-    // Extract White/Black names from PGN headers if present
     var headers = (typeof tempChess.header === 'function') ? tempChess.header() : {};
     if (headers && headers.White) {
         window.activeWhiteDisplayName = headers.White;
@@ -931,7 +1028,6 @@ window.loadAndAnalyzePastedPGN = function() {
         if (typeof safeText === 'function') safeText(['top-player-name', 'kundli-b-name'], headers.Black);
     }
 
-    // Rebuild game & gameHistory from move 0
     game.reset();
     gameHistory = [{
         fen: game.fen(), move: null, moveObj: null, soundType: 'move',
@@ -965,7 +1061,6 @@ window.loadAndAnalyzePastedPGN = function() {
     if (typeof renderBoard === 'function') renderBoard();
     if (typeof window.syncDesktopMovesList === 'function') window.syncDesktopMovesList();
 
-    // Run full Stockfish scan on all positions, then run /classify_game
     window.runFullPgnStockfishScan();
 };
 
@@ -976,36 +1071,43 @@ window.runFullPgnStockfishScan = function() {
     _jcPgnScanToken++;
     var myToken = _jcPgnScanToken;
     var depthSel = document.getElementById('report-depth-select');
-    var scanDepth = depthSel ? parseInt(depthSel.value, 10) : 10;
-    if (isNaN(scanDepth) || scanDepth < 6) scanDepth = 10;
+    var scanDepth = depthSel ? parseInt(depthSel.value, 10) : 14;
+    if (isNaN(scanDepth) || scanDepth < 8) scanDepth = 14;
+
+    var modeSel = document.getElementById('jc-deep-engine-mode');
+    var engMode = modeSel ? modeSel.value : 'cloud';
 
     var total = gameHistory.length;
     var progTxt = document.getElementById('kundli-progress-text');
     var progFill = document.getElementById('kundli-progress-fill');
+    var lastSrc = engMode;
 
     function scanStep(idx) {
         if (myToken !== _jcPgnScanToken) return;
         if (idx >= total) {
             if (progTxt) progTxt.innerText = 'Classifying Brilliants, Greats, Books & Blunders...';
             if (progFill) progFill.style.width = '100%';
+            // Release Local SF18 NNUE from RAM after deep scan completes (1GB RAM PC protection)
+            $.post('/release_deep_engine', {});
             window.runFullGameClassifierSync(function() {
-                if (progTxt) progTxt.innerText = 'Full Analysis Complete (Depth ' + scanDepth + ')!';
+                if (progTxt) progTxt.innerText = 'Deep Analysis Complete (' + lastSrc + ' • D' + scanDepth + ')!';
             });
             return;
         }
 
         var pct = Math.round(((idx + 1) / total) * 100);
-        if (progTxt) progTxt.innerText = 'Analyzing position ' + (idx + 1) + ' / ' + total + ' (Depth ' + scanDepth + ')...';
+        if (progTxt) progTxt.innerText = 'Analyzing ' + (idx + 1) + '/' + total + ' via ' + lastSrc + '...';
         if (progFill) progFill.style.width = pct + '%';
 
-        $.post('/eval', {
+        $.post('/deep_eval', {
             fen: gameHistory[idx].fen,
             depth: scanDepth,
-            time: 0.16,
-            mpv2: 1
+            time: (engMode === 'local_fast' ? 0.16 : 0.35),
+            mode: engMode
         }, function(data) {
             if (myToken !== _jcPgnScanToken) return;
             if (data && gameHistory[idx]) {
+                if (data.source) lastSrc = data.source;
                 gameHistory[idx].cp = (data.cp !== undefined) ? Number(data.cp) : 0;
                 gameHistory[idx].evalScore = (data.score !== undefined) ? Number(data.score) : 50.0;
                 gameHistory[idx].evalText = data.text || '0.0';
