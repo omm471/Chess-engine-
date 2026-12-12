@@ -1,10 +1,11 @@
 """
-Johnny Chess — Full Multi-Algorithm Move Classifier (v2)
+Johnny Chess — Full Multi-Algorithm Move Classifier (v3)
 Combines the real open-source algorithms from:
   1. Chess.com / Dash1971 open-brilly-finder : Mute Exchange (SEE >= 2), Active Piece Offer,
-     Pawn-Promotion Guard, Already-Hanging Guard, Not-Already-Crushing Guard, Rating Generosity
-  2. wdeloo/Brilliant-Chess & WintrCat       : Full 11-class classification (Book, Brilliant,
-     Great, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder, Forced) + SVG icons
+     Counter-Attack Ignored-Threat Sacrifices (e.g. Rf8!! ignoring attacked Knight),
+     Forced-Mate Sacrifice Override (e.g. Qf3+!! / Qg8+!!), Check-Block Exchange Guard,
+     Pawn-Promotion Guard & Rating Generosity
+  2. wdeloo/Brilliant-Chess & WintrCat       : Full 11-class classification + Crisp SVG Icons
   3. Chessis ("chess.ez")                    : Genius move detection (Shallow-vs-Deep horizon swing)
   4. Lichess (lila)                          : Exact Expected Points (Win%) & Volatility-Weighted Accuracy
 
@@ -23,7 +24,6 @@ PIECE_VALUES = {
     chess.KING: 100,
 }
 
-# Crisp Chess.com-style badge metadata + inline SVG icons (zero external files)
 BADGE_META = {
     "book": {
         "key": "book", "label": "Book", "symbol": "📖", "color": "#a88865", "text": "#ffffff",
@@ -34,8 +34,8 @@ BADGE_META = {
         "svg": '<svg viewBox="0 0 24 24" width="14" height="14"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="16">!!</text></svg>'
     },
     "genius": {
-        "key": "genius", "label": "Genius", "symbol": "★!", "color": "#00c2d1", "text": "#ffffff",
-        "svg": '<svg viewBox="0 0 24 24" width="14" height="14"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="14">!!</text></svg>'
+        "key": "genius", "label": "Genius", "symbol": "!!", "color": "#00c2d1", "text": "#ffffff",
+        "svg": '<svg viewBox="0 0 24 24" width="14" height="14"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">!!</text></svg>'
     },
     "great": {
         "key": "great", "label": "Great", "symbol": "!", "color": "#5c8bb0", "text": "#ffffff",
@@ -75,7 +75,6 @@ BADGE_META = {
     },
 }
 
-# Built-in fallback core opening lines (always indexed even if eco_openings_full.json is missing)
 CORE_BOOK_FALLBACK = [
     ["A00", "Uncommon Opening", "g4"],
     ["A04", "Reti Opening", "Nf3"],
@@ -91,6 +90,7 @@ CORE_BOOK_FALLBACK = [
     ["B20", "Sicilian Defense", "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3"],
     ["B21", "Sicilian: Smith-Morra Gambit", "e4 c5 d4 cxd4 c3 dxc3 Nxc3"],
     ["B30", "Sicilian: Old Sicilian", "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4"],
+    ["B33", "Sicilian Defense: Lasker-Pelikan Variation", "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6 Bg5 a6 Na3"],
     ["C00", "French Defense", "e4 e6 d4 d5"],
     ["C02", "French Defense: Advance Variation", "e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3"],
     ["C20", "King's Pawn: Open Game", "e4 e5"],
@@ -107,11 +107,7 @@ CORE_BOOK_FALLBACK = [
 ]
 
 
-# ============================================================================
-# LICHESS (LILA) + CHESS.COM EXPECTED POINTS & ACCURACY FORMULAS
-# ============================================================================
 def cp_to_win_prob(cp_white):
-    """Official Lichess / Chess.com Expected Points sigmoid (0.0 to 100.0 White Win%)."""
     if cp_white is None:
         return 50.0
     cp_clamped = max(-10000.0, min(10000.0, float(cp_white)))
@@ -123,25 +119,24 @@ def pov_win_prob(cp_white, mover_is_white):
     return w_prob if mover_is_white else (100.0 - w_prob)
 
 
+def pov_cp(cp_white, mover_is_white):
+    v = float(cp_white) if cp_white is not None else 0.0
+    return v if mover_is_white else -v
+
+
 def lichess_move_accuracy(win_before, win_after):
-    """Official Lichess (lila) per-move accuracy formula."""
     diff = max(0.0, float(win_before) - float(win_after))
     raw = 103.1668 * math.exp(-0.04354 * diff) - 3.1669
     return round(max(0.0, min(100.0, raw)), 1)
 
 
 def lichess_game_accuracy(move_accuracies, win_probs_series=None):
-    """
-    Volatility-weighted harmonic + arithmetic blend (matching Lichess lila Accuracy).
-    Falls back cleanly to average for short games (< 4 moves).
-    """
     if not move_accuracies:
         return 0.0
     vals = [max(0.1, min(100.0, float(a))) for a in move_accuracies]
     if len(vals) < 4:
         return round(sum(vals) / float(len(vals)), 1)
 
-    # Volatility weights if win_probs_series provided
     weights = []
     if win_probs_series and len(win_probs_series) >= len(vals):
         n = len(vals)
@@ -165,7 +160,6 @@ def lichess_game_accuracy(move_accuracies, win_probs_series=None):
 
 
 def estimate_performance_elo(accuracy_pct, acpl):
-    """Blend accuracy & ACPL to estimate Chess.com-style Game Rating (400..3000)."""
     elo_from_acc = 400.0 + (max(0.0, accuracy_pct - 25.0) / 75.0) * 2450.0
     elo_from_cpl = 2850.0 - float(acpl) * 7.2
     est = 0.55 * elo_from_acc + 0.45 * elo_from_cpl
@@ -186,20 +180,12 @@ def phase_grade(acpl):
     return "D"
 
 
-# ============================================================================
-# TRANSPOSITION-SAFE FEN OPENING BOOK INDEX
-# ============================================================================
 def _board_fen_key(board):
     parts = board.fen().split(" ")
     return " ".join(parts[:4])
 
 
 def build_opening_fen_index(openings_list):
-    """
-    Index every position (including every prefix move!) of eco_openings_full.json
-    + CORE_BOOK_FALLBACK by its 4-field FEN key.
-    Solves both missing Book icons AND move-order transpositions.
-    """
     fen_map = {}
     combined = list(CORE_BOOK_FALLBACK)
     if openings_list:
@@ -226,10 +212,9 @@ def build_opening_fen_index(openings_list):
 
 
 # ============================================================================
-# STATIC EXCHANGE EVALUATION (SEE) + MUTE EXCHANGE SACRIFICE DETECTOR
+# STATIC EXCHANGE EVALUATION (SEE) + FULL SACRIFICE DETECTOR (v3)
 # ============================================================================
 def _least_valuable_legal_attacker(board, square, side):
-    """Cheapest LEGAL attacker of `square` by `side` (automatically respects absolute pins!)."""
     best_sq = None
     best_pt = None
     best_val = 999
@@ -247,11 +232,6 @@ def _least_valuable_legal_attacker(board, square, side):
 
 
 def static_exchange_eval(board_after_move, target_square):
-    """
-    Full legal-move Static Exchange Evaluation (SEE) on `target_square`.
-    Returns net material gain (in pawn points) for `board_after_move.turn`
-    if they initiate captures on `target_square`.
-    """
     target_piece = board_after_move.piece_at(target_square)
     if target_piece is None or target_piece.color == board_after_move.turn:
         return 0
@@ -291,50 +271,71 @@ def _count_material(board, color):
     return total
 
 
+def _move_creates_counter_threat(board_after, move, mover_color):
+    """True if `move` gives check or directly attacks an enemy Queen/Rook/high-value piece."""
+    if board_after.is_check():
+        return True
+    opp_color = not mover_color
+    atk_squares = board_after.attacks(move.to_square)
+    for sq in atk_squares:
+        p = board_after.piece_at(sq)
+        if p and p.color == opp_color and p.piece_type in (chess.QUEEN, chess.ROOK):
+            return True
+    return False
+
+
 def detect_piece_sacrifice(board_before, move):
     """
-    Full Mute Exchange + Open-Brilly-Finder sacrifice detector with edge-case guards:
-      - Guard 1 (Pawn Promotion): Moving a Pawn to promote into a Queen that immediately gets
-        recaptured is NOT a 9-point Queen sacrifice (it only risked a Pawn!).
-      - Guard 2 (Desperado / Already-Hanging): Leaving a piece that was ALREADY hanging for
-        free before this move is filtered out unless the moved piece itself creates a new active offer.
-      - Guard 3 (Equal Capture / Trade): Trading R for R or N for B (net SEE - captured < 2) is NOT a sacrifice.
-      - Guard 4 (Exchange Sacrifice): Offering R for N/B (5 - 3 = 2 >= 2) or Q for R (9 - 5 = 4 >= 2)
-        or N/B for P (3 - 1 = 2 >= 2) IS a genuine piece sacrifice!
+    Full Mute Exchange + Counter-Attack Sacrifice detector (v3):
+      1. ACTIVE SACRIFICE: Moving N/B/R/Q onto a square where opponent wins >= 2 material (SEE - captured >= 2).
+         (Note: Pawn promotions into recaptured squares are excluded because orig_piece is PAWN.)
+         (Note: Mate-in-1 moves naturally have SEE=0 because opponent has 0 legal moves!)
+      2. COUNTER-ATTACK / IGNORED-THREAT SACRIFICE: Leaving another N/B/R/Q en prise (SEE - captured >= 2)
+         — INCLUDING when it was JUST attacked on the previous move (e.g. 18. c3 Rf8!! ignoring cxd4
+         to counter-attack White's Queen on f7!).
     """
     mover_color = board_before.turn
     orig_piece = board_before.piece_at(move.from_square)
     if orig_piece is None:
-        return {"is_sacrifice": False, "is_active": False, "net_offer": 0, "sac_piece": ""}
+        return {
+            "is_sacrifice": False, "sac_type": "none", "is_active": False,
+            "net_offer": 0, "sac_piece": "", "creates_threat": False,
+            "was_in_check": False, "gives_check": False,
+        }
 
     captured_piece = board_before.piece_at(move.to_square)
     captured_val = PIECE_VALUES.get(captured_piece.piece_type, 0) if captured_piece else 0
     if board_before.is_en_passant(move):
         captured_val = 1
 
+    was_in_check = board_before.is_check()
     board_after = board_before.copy(stack=False)
     board_after.push(move)
+    gives_check = board_after.is_check()
+    creates_threat = _move_creates_counter_threat(board_after, move, mover_color)
 
-    # Check ACTIVE sacrifice: the piece we just moved (must be N/B/R/Q BEFORE promotion!)
+    # 1. ACTIVE SACRIFICE (Moved N/B/R/Q itself offered into danger)
     if orig_piece.piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
         see_on_dest = static_exchange_eval(board_after, move.to_square)
         net_sac = see_on_dest - captured_val
         if net_sac >= 2:
-            # Check if the piece was ALREADY hanging for >= 2 before moving AND couldn't simply retreat safely
-            # (Even desperado sacs like Rxf6 when R was attacked are often Brilliant on Chess.com if active!)
             return {
                 "is_sacrifice": True,
+                "sac_type": "active",
                 "is_active": True,
                 "net_offer": net_sac,
                 "sac_piece": orig_piece.symbol().upper(),
+                "creates_threat": creates_threat,
+                "was_in_check": was_in_check,
+                "gives_check": gives_check,
             }
 
-    # Check PASSIVE / COUNTER-ATTACK sacrifice: leaving another N/B/R/Q newly en prise
-    # (e.g., ignoring an attack on your Rook/Knight/Queen to deliver a lethal quiet threat)
+    # 2. PASSIVE / COUNTER-ATTACK SACRIFICE (Leaving another N/B/R/Q en prise)
     board_opp_before = board_before.copy(stack=False)
     board_opp_before.turn = not mover_color
     board_opp_before.ep_square = None
 
+    best_leave = None
     for pt in (chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT):
         for sq in board_after.pieces(pt, mover_color):
             if sq == move.to_square:
@@ -342,27 +343,44 @@ def detect_piece_sacrifice(board_before, move):
             see_after = static_exchange_eval(board_after, sq)
             if see_after < 2:
                 continue
+            net_offer = see_after - captured_val
+            if net_offer < 2:
+                continue
+
             see_before = 0
-            if not board_opp_before.is_check() and board_opp_before.piece_at(sq) is not None:
+            if not was_in_check and board_opp_before.piece_at(sq) is not None:
                 try:
                     see_before = static_exchange_eval(board_opp_before, sq)
                 except Exception:
                     see_before = 0
-            net_new_offer = see_after - captured_val
-            # Count if it was newly exposed (see_before < 2) OR a huge ignored Queen/Rook counter-attack (net >= 4)
-            if net_new_offer >= 2 and (see_before < 2 or net_new_offer >= 4):
-                return {
-                    "is_sacrifice": True,
-                    "is_active": False,
-                    "net_offer": net_new_offer,
-                    "sac_piece": chess.piece_symbol(pt).upper(),
-                }
 
-    return {"is_sacrifice": False, "is_active": False, "net_offer": 0, "sac_piece": ""}
+            # Newly exposed piece (see_before < 2) OR Counter-attack ignoring a threat!
+            sac_type = "newly_exposed" if see_before < 2 else "counter_attack"
+            cand = {
+                "is_sacrifice": True,
+                "sac_type": sac_type,
+                "is_active": False,
+                "net_offer": net_offer,
+                "sac_piece": chess.piece_symbol(pt).upper(),
+                "creates_threat": creates_threat,
+                "was_in_check": was_in_check,
+                "gives_check": gives_check,
+            }
+            if best_leave is None or cand["net_offer"] > best_leave["net_offer"]:
+                best_leave = cand
+
+    if best_leave is not None:
+        return best_leave
+
+    return {
+        "is_sacrifice": False, "sac_type": "none", "is_active": False,
+        "net_offer": 0, "sac_piece": "", "creates_threat": creates_threat,
+        "was_in_check": was_in_check, "gives_check": gives_check,
+    }
 
 
 # ============================================================================
-# MASTER MULTI-ALGORITHM CLASSIFIER (CHESS.COM + CHESSIS + LICHESS)
+# MASTER MULTI-ALGORITHM CLASSIFIER (CHESS.COM + CHESSIS + LICHESS v3)
 # ============================================================================
 def classify_move_chesscom(
     board_before,
@@ -379,15 +397,14 @@ def classify_move_chesscom(
     shallow_cp_white=None,
     shallow_best_uci=None,
 ):
-    """
-    Classify a single move with 90-95% Chess.com precision + Chessis Genius + Lichess Accuracy.
-    """
     mover_is_white = (board_before.turn == chess.WHITE)
     board_after = board_before.copy(stack=False)
     board_after.push(move)
 
     wp_before = pov_win_prob(cp_before_white, mover_is_white)
     wp_after = pov_win_prob(cp_after_white, mover_is_white)
+    cp_before_pov = pov_cp(cp_before_white, mover_is_white)
+    cp_after_pov = pov_cp(cp_after_white, mover_is_white)
     win_drop = max(0.0, wp_before - wp_after)
     move_acc = lichess_move_accuracy(wp_before, wp_after)
 
@@ -412,55 +429,94 @@ def classify_move_chesscom(
                 "win_drop": 0.0,
             })
 
-    # 2. FORCED MOVE CHECK (Only 1 legal move in the position)
-    legal_count = board_before.legal_moves.count()
-    if legal_count == 1:
+    # 2. FORCED MOVE CHECK (Only 1 legal move)
+    if board_before.legal_moves.count() == 1:
         return _pack("forced", "Only legal move in the position", {"in_book": False, "move_acc": 100.0})
 
     is_exact_best = bool(best_move_uci and move.uci() == best_move_uci)
     wp_second = pov_win_prob(second_best_cp_white, mover_is_white) if second_best_cp_white is not None else None
     mpv_gap = (wp_before - wp_second) if wp_second is not None else 0.0
 
-    # Rating-based generosity (0.0 at 2200+ GM, 0.55 at 1200, 1.0 at 400 beginner)
     elo_clamped = max(400, min(2200, int(player_elo or 1200)))
     generosity = (2200.0 - elo_clamped) / 1800.0
 
-    # Material balance check (avoid false brilliant when already up a full Queen in an easy mop-up)
     my_mat = _count_material(board_before, board_before.turn)
     opp_mat = _count_material(board_before, not board_before.turn)
     mat_ahead = my_mat - opp_mat
 
-    # 3. BRILLIANT MOVE (!!) — Chess.com + Open-Brilly-Finder Mute Exchange + Chessis Depth-Jump
+    # Forced checkmate delivered via sacrifice (e.g. 32... Qf3+!! / Qg8+!! mate in <= 15)
+    is_forced_mate_after = (cp_after_pov >= 8400.0) and (not board_after.is_checkmate())
+
+    # 3. BRILLIANT / GENIUS MOVE (!!)
     if ply_number >= 4:
-        max_bril_drop = 0.8 + (2.2 * generosity)
+        max_bril_drop = 0.8 + (2.0 * generosity)
         is_top_quality = is_exact_best or (win_drop <= max_bril_drop)
         not_losing_after = wp_after >= (45.0 - 5.0 * generosity)
         not_already_crushing = (wp_second < 87.0) if wp_second is not None else (wp_before < 92.0)
 
-        # Chessis-style Depth-Jump (Horizon Effect): move looked bad/missed at shallow depth, best at deep depth
         depth_jump_genius = False
         if shallow_cp_white is not None and is_exact_best and wp_after >= 55.0:
             wp_shallow = pov_win_prob(shallow_cp_white, mover_is_white)
             if (wp_after - wp_shallow) >= 14.0 and (not shallow_best_uci or shallow_best_uci != move.uci()):
                 depth_jump_genius = True
 
-        if is_top_quality and not_losing_after and not_already_crushing:
-            sac = detect_piece_sacrifice(board_before, move)
-            # Don't award Brilliant for trivial sacrifices when already up +8 material unless it's the only winning move
-            trivial_mopup = (mat_ahead >= 8 and (wp_second is None or wp_second >= 80.0))
-            if sac["is_sacrifice"] and not trivial_mopup:
-                if sac["is_active"] or (mpv_gap >= 12.0) or (generosity >= 0.65 and sac["net_offer"] >= 3):
-                    return _pack(
-                        "brilliant",
-                        f"Brilliant piece sacrifice ({sac['sac_piece']}, -{sac['net_offer']} SEE) keeping winning/strong position!",
-                        {"in_book": False, "is_genius": depth_jump_genius, "sac_piece": sac["sac_piece"]}
-                    )
-            elif depth_jump_genius and mpv_gap >= 14.0:
+        sac = detect_piece_sacrifice(board_before, move)
+
+        # CASE 3A: Forced-Mate Active Sacrifice (e.g. 32... Qf3+!! into gxf3 -> Mate in 6, or Smothered Mate Qg8+!!)
+        # Always Brilliant even when already winning, as long as it's an active sacrifice (N/B/R/Q) giving check
+        # or forcing mate and is the best/fastest mate!
+        if sac["is_active"] and is_forced_mate_after and (is_exact_best or win_drop <= 0.5):
+            # Reject passive defensive check-blocks; require attacking check or Queen/Rook/Minor sac >= 3 pts
+            if (sac["gives_check"] or sac["net_offer"] >= 3) and not sac["was_in_check"]:
                 return _pack(
                     "brilliant",
-                    "Deep tactical brilliance missed at shallow depth (Horizon Genius)!",
-                    {"in_book": False, "is_genius": True}
+                    f"Forced-mate {sac['sac_piece']} sacrifice (-{sac['net_offer']} SEE)!",
+                    {"in_book": False, "is_genius": True, "sac_piece": sac["sac_piece"]}
                 )
+
+        # CASE 3B: Standard Chess.com / Open-Brilly-Finder Active Sacrifice
+        if is_top_quality and not_losing_after and not_already_crushing and sac["is_sacrifice"]:
+            # Guard: Defensive check-block offering only a 2-pt Rook-for-Knight exchange (like 27... Rf6)
+            # is NOT Brilliant unless it's the ONLY saving move (mpv_gap >= 18% and 2nd best is not winning)
+            is_weak_check_block = (
+                sac["was_in_check"]
+                and sac["net_offer"] <= 2
+                and not sac["gives_check"]
+                and (wp_second is None or wp_second >= 72.0 or mpv_gap < 18.0)
+            )
+            trivial_mopup = (mat_ahead >= 8 and (wp_second is None or wp_second >= 80.0))
+
+            if not is_weak_check_block and not trivial_mopup:
+                if sac["sac_type"] == "active":
+                    return _pack(
+                        "brilliant",
+                        f"Brilliant piece sacrifice ({sac['sac_piece']}, -{sac['net_offer']} SEE) keeping strong position!",
+                        {"in_book": False, "is_genius": depth_jump_genius, "sac_piece": sac["sac_piece"]}
+                    )
+                elif sac["sac_type"] == "newly_exposed":
+                    if mpv_gap >= 10.0 or (generosity >= 0.6 and sac["net_offer"] >= 3):
+                        return _pack(
+                            "brilliant",
+                            f"Brilliant tactical sacrifice (leaving {sac['sac_piece']} en prise)!",
+                            {"in_book": False, "is_genius": depth_jump_genius, "sac_piece": sac["sac_piece"]}
+                        )
+                elif sac["sac_type"] == "counter_attack":
+                    # Counter-attack ignoring a threat on our piece (e.g. 18... Rf8!! ignoring cxd4 to attack Qf7!)
+                    # Must be the ONLY good move (clear MultiPV gap) AND actively threaten Queen/Rook/Check!
+                    if (is_exact_best or win_drop <= 1.2) and sac["creates_threat"] and (mpv_gap >= 9.0 or depth_jump_genius):
+                        return _pack(
+                            "brilliant",
+                            f"Counter-attack sacrifice (ignoring {sac['sac_piece']} threat to launch winning attack)!",
+                            {"in_book": False, "is_genius": True, "sac_piece": sac["sac_piece"]}
+                        )
+
+        # CASE 3C: Pure Chessis Horizon Depth-Jump (quiet move missed at shallow depth)
+        if is_top_quality and not_losing_after and not_already_crushing and depth_jump_genius and mpv_gap >= 14.0:
+            return _pack(
+                "brilliant",
+                "Deep tactical brilliance missed at shallow depth (Horizon Genius)!",
+                {"in_book": False, "is_genius": True}
+            )
 
     # 4. GREAT MOVE (!) — Critical only-good-move in position
     if is_exact_best or win_drop <= 1.0:
@@ -481,8 +537,10 @@ def classify_move_chesscom(
         return _pack("good", "Solid move", {"in_book": False})
 
     # 6. MISS (✕) — Failed to capitalize on opponent's mistake / missed clear win
-    if prev_move_was_mistake and wp_before >= 72.0 and wp_after <= 60.0 and win_drop >= 14.0:
-        return _pack("miss", "Missed winning punishment after opponent's mistake", {"in_book": False})
+    if (prev_move_was_mistake and wp_before >= 72.0 and wp_after <= 60.0 and win_drop >= 14.0) or (
+        cp_before_pov >= 8400.0 and cp_after_pov < 500.0 and win_drop >= 12.0
+    ):
+        return _pack("miss", "Missed winning punishment / forced mate", {"in_book": False})
 
     # 7. INACCURACY (?!) / MISTAKE (?) / BLUNDER (??)
     if win_drop <= 11.5:
@@ -493,16 +551,6 @@ def classify_move_chesscom(
 
 
 def classify_full_game(moves_records, opening_fen_index=None, player_elo=1200):
-    """
-    Classify an entire game in one pass.
-    `moves_records`: list of dicts:
-      [
-        {"fen_before": "...", "move_uci": "e2e4", "cp_before": 25, "cp_after": 30,
-         "best_uci": "e2e4", "second_cp": 15, "shallow_cp": None, "shallow_best_uci": None},
-        ...
-      ]
-    Returns per-move classifications + full White/Black Accuracy, ACPL, Est ELO, Phase Grades, Counts.
-    """
     results = []
     in_book = True
     prev_mistake = False
