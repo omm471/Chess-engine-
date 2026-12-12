@@ -1,5 +1,5 @@
 /* ============================================================================
-   static/mod_core.js (v132 - 32-bit / 1GB RAM PC + Chess.com Classifier Wiring)
+   static/mod_core.js (v133 - 32-bit / 1GB RAM PC + Chess.com Classifier Wiring)
    - Offline-Safe Piece Theme Fallback (zero broken images offline)
    - Low-RAM Audio Engine (1 Audio instance per sound, no WebAudio RAM bloat)
    - Zero-Lag Dragging on Intel Pentium (removed heavy CSS drop-shadow filters)
@@ -455,17 +455,7 @@ function renderBoard() {
     let liveSel = safeEl('setting-live-feedback');
     let liveOn = liveSel ? (liveSel.value === 'on') : liveFeedbackEnabled;
     let isReviewing = (!isLiveTip) || isMatchOver() || isAnalysisBranchMode;
-    let isSpecialBadge = Boolean(
-        lastClassification && (
-            lastClassification.key === 'book' ||
-            lastClassification.key === 'brilliant' ||
-            lastClassification.key === 'great' ||
-            lastClassification.label === 'Book' ||
-            lastClassification.label === 'Brilliant' ||
-            lastClassification.label === 'Great'
-        )
-    );
-    let showBadgesNow = isReviewing || liveOn || isSpecialBadge;
+    let showBadgesNow = isReviewing || liveOn;
 
     for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
