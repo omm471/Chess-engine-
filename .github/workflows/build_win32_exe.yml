@@ -1,0 +1,144 @@
+name: Build Windows 32-bit Single EXE (Auto Stockfish + Win7 Safe)
+
+on:
+  workflow_dispatch:
+    inputs:
+      stockfish_version:
+        description: 'Stockfish 32-bit Version to Auto-Compile'
+        required: true
+        default: 'sf_11'
+        type: choice
+        options:
+          - sf_11
+          - sf_14.1
+      build_mode:
+        description: 'Output Type (onefile = Single .exe, onedir = Faster Folder)'
+        required: true
+        default: 'onefile'
+        type: choice
+        options:
+          - onefile
+          - onedir
+
+jobs:
+  build-win32:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW32 (32-bit C++ Compiler for Stockfish)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          install: >-
+            git
+            make
+            curl
+            mingw-w64-i686-gcc
+
+      - name: Auto-Compile 32-bit Non-POPCNT Stockfish from Official Source
+        shell: msys2 {0}
+        run: |
+          set -e
+          mkdir -p engines
+
+          if [ -f "engines/stockfish.exe" ]; then
+            echo "[OK] Existing engines/stockfish.exe found, skipping compile."
+            exit 0
+          fi
+
+          SF_TAG="${{ inputs.stockfish_version }}"
+          if [ -z "$SF_TAG" ]; then SF_TAG="sf_11"; fi
+
+          if [ "$SF_TAG" = "sf_11" ]; then
+            SF_ARCH="x86-32"
+          else
+            SF_ARCH="x86-32-sse2"
+          fi
+
+          echo "[*] Cloning official Stockfish ($SF_TAG) for $SF_ARCH..."
+          rm -rf /tmp/stockfish_build
+          git clone --depth 1 --branch "$SF_TAG" https://github.com/official-stockfish/Stockfish.git /tmp/stockfish_build
+          cd /tmp/stockfish_build/src
+
+          if [ "$SF_TAG" != "sf_11" ]; then
+            make net || true
+          fi
+
+          make -j2 build ARCH="$SF_ARCH" COMP=mingw EXTRACXXFLAGS="-include cstdint" EXTRALDFLAGS="-static"
+          strip stockfish.exe || true
+
+          echo "[*] Testing compiled 32-bit stockfish.exe..."
+          printf 'uci\nquit\n' | ./stockfish.exe | grep -q "uciok"
+          echo "[OK] stockfish.exe verified with uciok!"
+
+          cp stockfish.exe "$GITHUB_WORKSPACE/engines/stockfish.exe"
+          ls -lh "$GITHUB_WORKSPACE/engines/stockfish.exe"
+
+      - name: Setup Python 3.8.10 (32-bit x86 for Windows 7)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8.10'
+          architecture: 'x86'
+
+      - name: Install Python Dependencies & Win7-Safe PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install flask python-chess waitress pyinstaller==5.13.2
+
+      - name: Build JohnnyChess.exe (Python + UI + Compiled 32-bit Stockfish)
+        shell: pwsh
+        run: |
+          $mode = "${{ inputs.build_mode }}"
+          if ([string]::IsNullOrWhiteSpace($mode)) { $mode = "onefile" }
+
+          $argsList = @(
+            "--noconfirm",
+            "--clean",
+            "--$mode",
+            "--console",
+            "--name", "JohnnyChess",
+            "--add-data", "templates;templates",
+            "--add-data", "static;static",
+            "--add-binary", "engines/stockfish.exe;engines"
+          )
+
+          if (Test-Path "eco_openings_full.json") {
+            $argsList += @("--add-data", "eco_openings_full.json;.")
+          }
+
+          pyinstaller @argsList app.py
+
+          if ($mode -eq "onefile") {
+            New-Item -ItemType Directory -Force -Path "release_pkg" | Out-Null
+            Copy-Item "dist/JohnnyChess.exe" "release_pkg/JohnnyChess.exe" -Force
+            if (Test-Path "engine_hw_config.json") {
+              Copy-Item "engine_hw_config.json" "release_pkg/engine_hw_config.json" -Force
+            }
+          } else {
+            New-Item -ItemType Directory -Force -Path "dist/JohnnyChess/engines" | Out-Null
+            Copy-Item "engines/stockfish.exe" "dist/JohnnyChess/engines/stockfish.exe" -Force
+            if (Test-Path "engine_hw_config.json") {
+              Copy-Item "engine_hw_config.json" "dist/JohnnyChess/engine_hw_config.json" -Force
+            }
+            Compress-Archive -Path "dist/JohnnyChess" -DestinationPath "release_pkg_folder.zip" -Force
+          }
+
+      - name: Upload Single EXE Artifact
+        if: ${{ inputs.build_mode == 'onefile' || inputs.build_mode == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: JohnnyChess_Win32_SingleEXE
+          path: release_pkg/
+          retention-days: 30
+
+      - name: Upload Portable Folder Artifact
+        if: ${{ inputs.build_mode == 'onedir' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: JohnnyChess_Win32_PortableFolder
+          path: release_pkg_folder.zip
+          retention-days: 30
