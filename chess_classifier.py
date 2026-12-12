@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Johnny Chess — Master Move Classification, Smart Analysis & Full Coach Reasoning Engine (v5.0)
+Johnny Chess — Master Move Classification, Smart Analysis & Full Coach Reasoning Engine (v5.1)
 =================================================================
 Chess.com Game Review + Chessis Brilliant/Genius + Lichess (lila) style classifier.
 
@@ -31,7 +31,7 @@ reported by the caller as a very large score (|cp| >= MATE_CP below).
 import math
 import chess
 
-MODULE_VERSION = "5.0"
+MODULE_VERSION = "5.1"
 
 # |cp| >= MATE_CP (white POV) is treated as "forced mate" (same convention as v3).
 MATE_CP = 8400.0
@@ -2344,12 +2344,25 @@ def classify_move_chesscom(
     best_lbl = _best_label(board_before, best_move_uci)
     best_txt = (" Best was %s." % best_lbl) if best_lbl else ""
 
+    # Compute blunder detail early so we never mislabel a hanging-piece / mate-allowing blunder as "Miss"
+    detail = _blunder_detail(board_before, board_after, move, cp_after_pov)
+    self_blundered = (
+        (cp_after_pov <= -MATE_CP)
+        or ("is left hanging" in detail)
+        or ("allows checkmate" in detail)
+        or ("allows a forced checkmate" in detail)
+    )
+
     # 7. MISS (x): failed to punish a mistake / missed forced mate / missed a winning tactic
-    if win_drop >= 8.0 and wp_after >= 28.0:
+    # Strictly requires:
+    #   - position stays playable / non-losing AFTER our move (wp_after >= 42.0)
+    #   - did NOT hang our own piece cleanly or allow mate (otherwise it's a real Blunder ??)
+    #   - had a clear winning chance before (wp_before >= 68.0 or forced mate before)
+    if win_drop >= 11.5 and wp_after >= 42.0 and not self_blundered:
         mate_lost = mate_before and not mate_after
-        opp_mistake_miss = bool(prev_move_was_mistake) and wp_before >= 62.0
+        opp_mistake_miss = bool(prev_move_was_mistake) and wp_before >= 68.0 and win_drop >= 12.0
         tactic = None
-        if not mate_lost and not opp_mistake_miss and wp_before >= 60.0 and win_drop >= 12.0:
+        if not mate_lost and not opp_mistake_miss and wp_before >= 68.0 and win_drop >= 14.0:
             tactic = _best_move_tactic(board_before, best_move_uci)
         elif (mate_lost or opp_mistake_miss) and best_lbl:
             tactic = _best_move_tactic(board_before, best_move_uci)
@@ -2365,7 +2378,6 @@ def classify_move_chesscom(
     # 8. INACCURACY / MISTAKE / BLUNDER
     if win_drop <= THRESH_INACCURACY and not lopsided_mistake:
         return _pack("inaccuracy", "Small inaccuracy." + best_txt)
-    detail = _blunder_detail(board_before, board_after, move, cp_after_pov)
     if mate_before and not mate_after:
         detail = ("Missed forced checkmate. " + detail).strip()
     if win_drop <= THRESH_MISTAKE:
@@ -2649,6 +2661,24 @@ def _run_self_test():
     b_tr = chess.Board("r1b1k1nr/pp1p1ppp/2n1p3/q1b5/N2NP3/2P1B3/PP3PPP/R2QKB1R b KQkq - 0 8")
     r_tr = timed(classify_move_chesscom, b_tr, b_tr.parse_san("Bxd4"), 10, 10, "c5d4", ply_number=16)
     check("Positional: clean trade detected on 8...Bxd4", "trade" in r_tr["motifs"], "%s | %s" % (r_tr["motifs"], r_tr["reason"]))
+
+    # --- 13. v5.1 Miss vs Blunder strict distinction
+    # Case A: Dropping from +3.0 (wp=75%) into a clearly losing -2.5 (wp=28.5%) after opp mistake -> BLUNDER (not Miss!)
+    b_mb1 = chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 3")
+    r_mb1 = timed(classify_move_chesscom, b_mb1, b_mb1.parse_san("a3"), 300, -250, "f3g5", prev_move_was_mistake=True, ply_number=15)
+    check("Miss vs Blunder: dropping to losing (-2.5, wp~28%) is Blunder, not Miss",
+          r_mb1["key"] == "blunder", "%s | %s" % (r_mb1["key"], r_mb1["reason"]))
+
+    # Case B: Missing a winning punishment (+3.0 -> +0.2, wp 75% -> 52%, still equal/playable) -> MISS!
+    r_mb2 = timed(classify_move_chesscom, b_mb1, b_mb1.parse_san("a3"), 300, 20, "f3g5", prev_move_was_mistake=True, ply_number=15)
+    check("Miss vs Blunder: missing win while staying equal (+3.0 -> +0.2) is Miss",
+          r_mb2["key"] == "miss", "%s | %s" % (r_mb2["key"], r_mb2["reason"]))
+
+    # Case C: Hanging our own knight cleanly after opp mistake (even if wp_after stays ~44%) -> BLUNDER, not Miss!
+    b_mb3 = chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
+    r_mb3 = timed(classify_move_chesscom, b_mb3, b_mb3.parse_san("Nxe5"), 350, -50, "f1b5", prev_move_was_mistake=True, ply_number=15)
+    check("Miss vs Blunder: hanging own piece cleanly is Blunder, not Miss",
+          r_mb3["key"] == "blunder", "%s | %s" % (r_mb3["key"], r_mb3["reason"]))
 
     ok = True
     print("Johnny Chess chess_classifier v%s self-test" % MODULE_VERSION)
