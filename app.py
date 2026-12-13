@@ -67,6 +67,59 @@ if not os.path.isdir(STATIC_DIR):
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
 engine_lock = threading.Lock()
+_analysis_epoch_lock = threading.Lock()
+_analysis_epoch = 0
+_engine_strength_limited = False
+
+_net_check_lock = threading.Lock()
+_cloud_offline_until = 0.0
+_cloud_online_until = 0.0
+
+
+def _bump_analysis_epoch():
+    global _analysis_epoch
+    with _analysis_epoch_lock:
+        _analysis_epoch += 1
+        return _analysis_epoch
+
+
+def _get_analysis_epoch():
+    return _analysis_epoch
+
+
+def _mark_cloud_offline(seconds=25.0):
+    global _cloud_offline_until, _cloud_online_until
+    now = time.time()
+    with _net_check_lock:
+        _cloud_offline_until = max(_cloud_offline_until, now + seconds)
+        _cloud_online_until = 0.0
+
+
+def _is_internet_reachable():
+    """Fast zero-DNS TCP reachability probe so Auto-Offline never hangs on Android/Win7 DNS."""
+    global _cloud_offline_until, _cloud_online_until
+    now = time.time()
+    if now < _cloud_offline_until:
+        return False
+    if now < _cloud_online_until:
+        return True
+    for host, port, tout in (("1.1.1.1", 443, 0.40), ("8.8.8.8", 53, 0.35)):
+        s = None
+        try:
+            s = socket.create_connection((host, port), timeout=tout)
+            s.close()
+            with _net_check_lock:
+                _cloud_online_until = time.time() + 12.0
+                _cloud_offline_until = 0.0
+            return True
+        except OSError:
+            if s is not None:
+                try:
+                    s.close()
+                except Exception:
+                    pass
+    _mark_cloud_offline(25.0)
+    return False
 
 # ============================================================================
 # BASE PATHS (WRITABLE USER DATA INSIDE C:\Program Files\JohnnyChess)
@@ -354,16 +407,36 @@ proto = "uci"
 
 
 def _cleanup_engine():
-    global engine
+    global engine, _engine_strength_limited
     if engine is not None:
         try:
             engine.quit()
         except Exception:
             pass
         engine = None
+    _engine_strength_limited = False
 
 
 atexit.register(_cleanup_engine)
+
+
+def _reset_analysis_strength(eng):
+    """Ensure AI ELO limiting never leaks into analysis calls."""
+    global _engine_strength_limited
+    if eng is None or not _engine_strength_limited:
+        return
+    try:
+        opts = eng.options
+        cfg = {}
+        if "UCI_LimitStrength" in opts:
+            cfg["UCI_LimitStrength"] = False
+        if "Skill Level" in opts:
+            cfg["Skill Level"] = 20
+        if cfg:
+            eng.configure(cfg)
+    except Exception:
+        pass
+    _engine_strength_limited = False
 
 
 def apply_hardware_settings_to_engine():
@@ -807,6 +880,7 @@ def get_eco_book():
 
 @app.route('/ai_move', methods=['POST'])
 def ai_move():
+    global _engine_strength_limited
     fen = request.form.get('fen')
     level = str(request.form.get('level', '2500')).replace('+', '')
     think_time = float(request.form.get('think_time', 0.5))
@@ -843,6 +917,7 @@ def ai_move():
                 if cfg:
                     try:
                         engine.configure(cfg)
+                        _engine_strength_limited = True
                     except Exception:
                         pass
 
@@ -900,22 +975,16 @@ def ai_move():
                     chosen_move = res.move
 
             if is_uci:
-                if "Skill Level" in opts:
-                    try:
-                        engine.configure({"Skill Level": 20})
-                    except Exception:
-                        pass
-                if "UCI_LimitStrength" in opts:
-                    try:
-                        engine.configure({"UCI_LimitStrength": False})
-                    except Exception:
-                        pass
+                _reset_analysis_strength(engine)
         except Exception:
             try:
+                _cleanup_engine()
+                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, engine_state.get("preset", "sf15"))
                 if engine is not None:
                     res = engine.play(board, chess.engine.Limit(time=0.3))
                     chosen_move = res.move
             except Exception:
+                _cleanup_engine()
                 if list(board.legal_moves):
                     chosen_move = list(board.legal_moves)[0]
 
@@ -963,15 +1032,24 @@ def evaluate_position():
             })
 
         want_mpv2 = str(request.form.get('mpv2', '1')).lower() not in ('0', 'false', 'off')
+        raw_info = None
         with engine_lock:
-            if req_engine_path or req_engine_preset or engine is None:
-                ensure_Engine_Loaded(req_engine_path, req_engine_preset)
-            if engine is None:
-                return jsonify({'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '', 'depth': 0, 'nps': 0})
-            if engine_state["protocol"] != "uci":
-                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
-            use_mpv = 2 if (want_mpv2 and "MultiPV" in engine.options) else 1
-            raw_info = engine.analyse(board, chess.engine.Limit(time=req_time, depth=req_depth), multipv=use_mpv)
+            for _attempt in range(2):
+                if req_engine_path or req_engine_preset or engine is None:
+                    ensure_Engine_Loaded(req_engine_path, req_engine_preset)
+                if engine is None:
+                    return jsonify({'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '', 'depth': 0, 'nps': 0})
+                if engine_state["protocol"] != "uci":
+                    ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
+                _reset_analysis_strength(engine)
+                use_mpv = 2 if (want_mpv2 and "MultiPV" in engine.options) else 1
+                try:
+                    raw_info = engine.analyse(board, chess.engine.Limit(time=req_time, depth=req_depth), multipv=use_mpv)
+                    break
+                except Exception:
+                    _cleanup_engine()
+                    if _attempt == 1:
+                        raise
 
         info_list = raw_info if isinstance(raw_info, list) else [raw_info]
         info = info_list[0]
@@ -1030,19 +1108,28 @@ def multipv():
         board = chess.Board(fen)
         if board.is_game_over():
             return jsonify({"lines": []})
+        info = None
         with engine_lock:
-            if engine is None:
-                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
-            if engine is None:
-                return jsonify({"lines": []})
-            if engine_state["protocol"] != "uci":
-                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
-            supports_mpv = "MultiPV" in engine.options
-            info = engine.analyse(
-                board,
-                chess.engine.Limit(time=req_time, depth=req_depth),
-                multipv=3 if supports_mpv else 1
-            )
+            for _attempt in range(2):
+                if engine is None:
+                    ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
+                if engine is None:
+                    return jsonify({"lines": []})
+                if engine_state["protocol"] != "uci":
+                    ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
+                _reset_analysis_strength(engine)
+                supports_mpv = "MultiPV" in engine.options
+                try:
+                    info = engine.analyse(
+                        board,
+                        chess.engine.Limit(time=req_time, depth=req_depth),
+                        multipv=3 if supports_mpv else 1
+                    )
+                    break
+                except Exception:
+                    _cleanup_engine()
+                    if _attempt == 1:
+                        raise
         lines = []
         if isinstance(info, dict):
             info = [info]
@@ -1104,6 +1191,15 @@ def _get_or_start_deep_engine():
     target = find_deep_stockfish_binary()
     if not target:
         return None
+    # Avoid spawning a duplicate heavy Stockfish process when stockfish_deep points to the same binary
+    try:
+        main_path = engine_state.get("path") or DEFAULT_ENGINE_PATH
+        if main_path and os.path.exists(main_path):
+            if os.path.realpath(target) == os.path.realpath(main_path):
+                _cleanup_deep_engine()
+                return None
+    except Exception:
+        pass
     if deep_engine is not None and deep_engine_path == target:
         return deep_engine
     _cleanup_deep_engine()
@@ -1134,7 +1230,7 @@ def _query_lichess_cloud_eval(fen, board):
         q = urllib.parse.urlencode({"fen": fen, "multiPv": 2})
         url = f"https://lichess.org/api/cloud-eval?{q}"
         req = urllib.request.Request(url, headers={"User-Agent": "JohnnyChess/1.0", "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=2.2) as resp:
+        with urllib.request.urlopen(req, timeout=1.8) as resp:
             if resp.status != 200:
                 return None
             data = json.loads(resp.read().decode("utf-8"))
@@ -1194,7 +1290,7 @@ def _query_chess_api_sf18(fen, board, req_depth=16):
             data=payload,
             headers={"Content-Type": "application/json", "User-Agent": "JohnnyChess/1.0"}
         )
-        with urllib.request.urlopen(req, timeout=4.5) as resp:
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
             if resp.status != 200:
                 return None
             data = json.loads(resp.read().decode("utf-8"))
@@ -1237,22 +1333,26 @@ def _query_chess_api_sf18(fen, board, req_depth=16):
         return None
 
 
-def _run_single_pass_analysis(eng, board, limit, use_mpv=2):
+def _run_single_pass_analysis(eng, board, limit, use_mpv=2, cancel_epoch=None):
     """
     Single-pass Stockfish analysis that captures BOTH:
       - Shallow Horizon snapshot at Depth 5-6 (`shallow_cp`, `shallow_best_uci`)
         for Chessis Horizon Depth-Jump (Genius) detection
       - Final Deep MultiPV-1 & MultiPV-2 scores, best moves, and reached depth
-    Uses ZERO extra CPU time compared to eng.analyse()!
+    Supports instant early abort via `cancel_epoch` when user switches depth/settings!
     """
     shallow_cp = None
     shallow_best = ""
     best_by_mpv = {}
     max_depth_seen = 0
+    was_aborted = False
 
     try:
         with eng.analysis(board, limit, multipv=use_mpv) as analysis:
             for info in analysis:
+                if cancel_epoch is not None and _get_analysis_epoch() != cancel_epoch:
+                    was_aborted = True
+                    break
                 mpv_idx = int(info.get("multipv", 1) or 1)
                 d_val = int(info.get("depth", 0) or 0)
                 if "score" in info:
@@ -1266,6 +1366,8 @@ def _run_single_pass_analysis(eng, board, limit, use_mpv=2):
                         if "pv" in info and info["pv"]:
                             shallow_best = info["pv"][0].uci()
     except Exception:
+        if cancel_epoch is not None and _get_analysis_epoch() != cancel_epoch:
+            return {"aborted": True}
         # Fallback cleanly to standard analyse() for older/XBoard engines
         raw_info = eng.analyse(board, limit, multipv=use_mpv)
         info_list = raw_info if isinstance(raw_info, list) else [raw_info]
@@ -1273,6 +1375,9 @@ def _run_single_pass_analysis(eng, board, limit, use_mpv=2):
             best_by_mpv[idx_i] = inf
             if idx_i == 1:
                 max_depth_seen = int(inf.get("depth", 0) or 0)
+
+    if was_aborted:
+        return {"aborted": True}
 
     top = best_by_mpv.get(1)
     if top is None or "score" not in top:
@@ -1370,10 +1475,13 @@ def deep_evaluate_position():
             'source': 'Draw'
         })
 
-    # Smart Analysis complexity evaluation
+    cancel_prev = str(request.form.get('cancel_prev', '0')).strip().lower() in ('1', 'true', 'yes')
+    my_epoch = _bump_analysis_epoch() if cancel_prev else _get_analysis_epoch()
+
+    # Smart Analysis complexity evaluation (respects low PC depths D6-D12 cleanly!)
     smart_tier = "standard"
     smart_reason = "Fixed depth"
-    eff_depth = max(10, min(20, req_depth))
+    eff_depth = max(6, min(20, req_depth))
     if smart_on and chess_classifier is not None and hasattr(chess_classifier, 'assess_position_complexity'):
         try:
             comp = chess_classifier.assess_position_complexity(
@@ -1385,66 +1493,83 @@ def deep_evaluate_position():
             smart_tier = comp.get("tier", "standard")
             smart_reason = comp.get("reason", "Balanced position")
             delta = int(comp.get("depth_delta", 0))
-            eff_depth = max(8, min(19, req_depth + delta))
+            eff_depth = max(6, min(19, req_depth + delta))
         except Exception:
-            eff_depth = max(10, min(20, req_depth))
+            eff_depth = max(6, min(20, req_depth))
 
-    # Adjust time cap smartly so sharp positions get enough time while book/forced stay instant
+    # Scale time cap proportionally so Fast PC depths (D6-D12) stay genuinely snappy
     if smart_tier in ("forced", "book"):
-        eff_time = min(1.5, req_time)
+        eff_time = min(1.0 if eff_depth <= 12 else 1.5, req_time)
+    elif eff_depth <= 10:
+        eff_time = min(max(0.8, req_time), 1.8)
+    elif eff_depth <= 12:
+        eff_time = min(max(1.5, req_time), 2.8)
     elif smart_tier == "sharp":
-        eff_time = max(5.5, req_time + 1.5)
+        eff_time = max(4.5, min(6.0, req_time + 1.0))
     else:
-        eff_time = max(3.5, req_time)
+        eff_time = max(3.0, min(4.5, req_time))
 
     cloud_offline = False
 
-    # 1. CLOUD MODE (Lichess Cloud Depth 30-50 MultiPV-2 -> Cloud SF18 -> Local Fallback)
+    # 1. CLOUD MODE (Fast zero-DNS check -> Lichess Cloud -> Cloud SF18 -> Instant Auto-Offline Local)
     if mode == 'cloud':
-        lic = _query_lichess_cloud_eval(fen, board)
-        if lic is not None:
-            lic['in_book'] = in_book
-            lic['opening'] = opening_label
-            lic['smart_tier'] = smart_tier
-            lic['smart_reason'] = smart_reason
-            lic['shallow_cp'] = None
-            lic['shallow_best_uci'] = ''
-            return jsonify(lic)
+        if not _is_internet_reachable():
+            cloud_offline = True
+        else:
+            lic = _query_lichess_cloud_eval(fen, board)
+            if lic is not None:
+                lic['in_book'] = in_book
+                lic['opening'] = opening_label
+                lic['smart_tier'] = smart_tier
+                lic['smart_reason'] = smart_reason
+                lic['shallow_cp'] = None
+                lic['shallow_best_uci'] = ''
+                return jsonify(lic)
 
-        c_sf18 = _query_chess_api_sf18(fen, board, req_depth=max(14, min(18, eff_depth)))
-        if c_sf18 is not None:
-            c_sf18['shallow_cp'] = None
-            c_sf18['shallow_best_uci'] = ''
-            # Anchor MultiPV-2 + capture shallow D5/D6 quickly from local engine
-            with engine_lock:
-                if engine is not None and engine_state["protocol"] == "uci" and "MultiPV" in engine.options:
-                    try:
-                        loc_quick = _run_single_pass_analysis(engine, board, chess.engine.Limit(time=0.65, depth=10), use_mpv=2)
-                        if loc_quick is not None:
-                            c_sf18['shallow_cp'] = loc_quick.get('shallow_cp')
-                            c_sf18['shallow_best_uci'] = loc_quick.get('shallow_best_uci') or ''
-                            if loc_quick.get('best_uci') == c_sf18['best_uci'] and loc_quick.get('second_cp') is not None:
-                                anchored_sec = int(c_sf18['cp'] + (loc_quick['second_cp'] - loc_quick['cp']))
-                                c_sf18['second_cp'] = max(-10000, min(10000, anchored_sec))
-                                c_sf18['second_uci'] = loc_quick.get('second_uci') or ''
-                    except Exception:
-                        pass
-            c_sf18['in_book'] = in_book
-            c_sf18['opening'] = opening_label
-            c_sf18['smart_tier'] = smart_tier
-            c_sf18['smart_reason'] = smart_reason
-            return jsonify(c_sf18)
-        cloud_offline = True
+            c_sf18 = _query_chess_api_sf18(fen, board, req_depth=max(14, min(18, eff_depth)))
+            if c_sf18 is not None:
+                c_sf18['shallow_cp'] = None
+                c_sf18['shallow_best_uci'] = ''
+                # Anchor MultiPV-2 + capture shallow D5/D6 quickly from local engine
+                with engine_lock:
+                    if engine is not None and engine_state["protocol"] == "uci" and "MultiPV" in engine.options:
+                        try:
+                            _reset_analysis_strength(engine)
+                            loc_quick = _run_single_pass_analysis(
+                                engine, board, chess.engine.Limit(time=0.55, depth=10),
+                                use_mpv=2, cancel_epoch=my_epoch
+                            )
+                            if loc_quick is not None and not loc_quick.get("aborted"):
+                                c_sf18['shallow_cp'] = loc_quick.get('shallow_cp')
+                                c_sf18['shallow_best_uci'] = loc_quick.get('shallow_best_uci') or ''
+                                if loc_quick.get('best_uci') == c_sf18['best_uci'] and loc_quick.get('second_cp') is not None:
+                                    anchored_sec = int(c_sf18['cp'] + (loc_quick['second_cp'] - loc_quick['cp']))
+                                    c_sf18['second_cp'] = max(-10000, min(10000, anchored_sec))
+                                    c_sf18['second_uci'] = loc_quick.get('second_uci') or ''
+                        except Exception:
+                            _cleanup_engine()
+                c_sf18['in_book'] = in_book
+                c_sf18['opening'] = opening_label
+                c_sf18['smart_tier'] = smart_tier
+                c_sf18['smart_reason'] = smart_reason
+                return jsonify(c_sf18)
+            _mark_cloud_offline(20.0)
+            cloud_offline = True
 
-    # 2. LOCAL DEEP MODE (Dedicated Stockfish 18 32-bit NNUE: engines/stockfish_deep.exe)
+    # 2. LOCAL DEEP MODE (Only if a distinct dedicated deep binary exists; avoids duplicate Stockfish on Termux!)
     if mode in ('cloud', 'local_deep'):
         with deep_engine_lock:
             d_eng = _get_or_start_deep_engine()
             if d_eng is not None:
                 try:
                     use_mpv = 2 if ("MultiPV" in d_eng.options and smart_tier != "forced") else 1
-                    res = _run_single_pass_analysis(d_eng, board, chess.engine.Limit(time=eff_time, depth=eff_depth), use_mpv=use_mpv)
+                    res = _run_single_pass_analysis(
+                        d_eng, board, chess.engine.Limit(time=eff_time, depth=eff_depth),
+                        use_mpv=use_mpv, cancel_epoch=my_epoch
+                    )
                     if res is not None:
+                        if res.get("aborted"):
+                            return jsonify({'aborted': True, 'source': 'Cancelled'})
                         res.update({
                             'in_book': in_book, 'opening': opening_label,
                             'cloud_offline': cloud_offline,
@@ -1455,31 +1580,40 @@ def deep_evaluate_position():
                 except Exception:
                     _cleanup_deep_engine()
 
-    # 3. FALLBACK: Standard Local Stockfish (engines/stockfish.exe or Termux stockfish)
+    # 3. FALLBACK: Standard Local Stockfish with automatic dead-engine respawn & cancellation
     with engine_lock:
-        if engine is None:
-            ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
-        if engine is None:
-            return jsonify({
-                'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '',
-                'shallow_cp': None, 'shallow_best_uci': '',
-                'in_book': in_book, 'opening': opening_label, 'depth': 0,
-                'cloud_offline': cloud_offline, 'smart_tier': smart_tier, 'smart_reason': smart_reason,
-                'source': 'No Engine'
-            })
-        try:
-            use_mpv = 2 if ("MultiPV" in engine.options and smart_tier != "forced") else 1
-            res = _run_single_pass_analysis(engine, board, chess.engine.Limit(time=eff_time, depth=eff_depth), use_mpv=use_mpv)
-            if res is not None:
-                res.update({
-                    'in_book': in_book, 'opening': opening_label,
-                    'cloud_offline': cloud_offline,
-                    'smart_tier': smart_tier, 'smart_reason': smart_reason,
-                    'source': 'Local ' + engine_state["real_name"]
+        for _attempt in range(2):
+            if _get_analysis_epoch() != my_epoch:
+                return jsonify({'aborted': True, 'source': 'Cancelled'})
+            if engine is None:
+                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, engine_state.get("preset", "sf15"))
+            if engine is None:
+                return jsonify({
+                    'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '',
+                    'shallow_cp': None, 'shallow_best_uci': '',
+                    'in_book': in_book, 'opening': opening_label, 'depth': 0,
+                    'cloud_offline': cloud_offline, 'smart_tier': smart_tier, 'smart_reason': smart_reason,
+                    'source': 'No Engine'
                 })
-                return jsonify(res)
-        except Exception:
-            pass
+            try:
+                _reset_analysis_strength(engine)
+                use_mpv = 2 if ("MultiPV" in engine.options and smart_tier != "forced") else 1
+                res = _run_single_pass_analysis(
+                    engine, board, chess.engine.Limit(time=eff_time, depth=eff_depth),
+                    use_mpv=use_mpv, cancel_epoch=my_epoch
+                )
+                if res is not None:
+                    if res.get("aborted"):
+                        return jsonify({'aborted': True, 'source': 'Cancelled'})
+                    res.update({
+                        'in_book': in_book, 'opening': opening_label,
+                        'cloud_offline': cloud_offline,
+                        'smart_tier': smart_tier, 'smart_reason': smart_reason,
+                        'source': ('Auto-Offline ' if cloud_offline else 'Local ') + engine_state["real_name"]
+                    })
+                    return jsonify(res)
+            except Exception:
+                _cleanup_engine()
         return jsonify({
             'score': 50.0, 'text': '0.0', 'cp': 0, 'best_uci': '', 'best_san': '',
             'shallow_cp': None, 'shallow_best_uci': '',
@@ -1489,9 +1623,17 @@ def deep_evaluate_position():
         })
 
 
+@app.route('/cancel_analysis', methods=['POST'])
+def cancel_analysis():
+    """Immediately abort any running deep_eval Stockfish pass so buttons/depth changes never freeze."""
+    ep = _bump_analysis_epoch()
+    return jsonify({'status': 'cancelled', 'epoch': ep})
+
+
 @app.route('/release_deep_engine', methods=['POST'])
 def release_deep_engine():
     """Unload Stockfish 18 NNUE after Deep Analysis finishes to free RAM on 1GB PC."""
+    _bump_analysis_epoch()
     with deep_engine_lock:
         _cleanup_deep_engine()
     return jsonify({'status': 'released'})
@@ -1562,6 +1704,7 @@ def classify_whole_game():
 
 @app.route('/update_engine', methods=['POST'])
 def update_engine():
+    _bump_analysis_epoch()
     if 'hash' in request.form:
         engine_state["hash"] = min(MAX_SAFE_HASH, max(16, int(request.form.get('hash', 32))))
     if 'threads' in request.form:
@@ -1624,6 +1767,7 @@ def list_engines():
 
 @app.route('/switch_engine', methods=['POST'])
 def switch_engine():
+    _bump_analysis_epoch()
     new_path = request.form.get('path', '').strip() or DEFAULT_ENGINE_PATH
     preset = request.form.get('preset', '').strip()
     if new_path and not os.path.exists(new_path):
@@ -1862,7 +2006,7 @@ def _run_flask_server(port):
         logging.getLogger('waitress.queue').setLevel(logging.ERROR)
         logging.getLogger('waitress').setLevel(logging.ERROR)
         from waitress import serve
-        serve(app, host='127.0.0.1', port=port, threads=2, channel_timeout=120)
+        serve(app, host='127.0.0.1', port=port, threads=6, channel_timeout=120)
     except ImportError:
         app.run(host='127.0.0.1', port=port, debug=False, use_reloader=False)
 
