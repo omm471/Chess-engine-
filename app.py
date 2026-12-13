@@ -1497,8 +1497,10 @@ def deep_evaluate_position():
         except Exception:
             eff_depth = max(6, min(20, req_depth))
 
-    # Scale time cap proportionally so Fast PC depths (D6-D12) stay genuinely snappy
-    if smart_tier in ("forced", "book"):
+    # Scale time cap proportionally so Fast PC depths (D6-D12) & local_fast stay genuinely snappy
+    if mode == 'local_fast':
+        eff_time = min(1.2 if eff_depth <= 10 else 1.8, max(0.5, req_time))
+    elif smart_tier in ("forced", "book"):
         eff_time = min(1.0 if eff_depth <= 12 else 1.5, req_time)
     elif eff_depth <= 10:
         eff_time = min(max(0.8, req_time), 1.8)
@@ -2001,6 +2003,15 @@ def _open_url_in_normal_firefox(url):
 
 
 def _run_flask_server(port):
+    if not IS_FROZEN:
+        try:
+            print(
+                "Johnny Chess running on http://127.0.0.1:%d | Engine: %s"
+                % (port, engine_state.get("real_name", "Unknown")),
+                flush=True,
+            )
+        except Exception:
+            pass
     try:
         import logging
         logging.getLogger('waitress.queue').setLevel(logging.ERROR)
@@ -2146,6 +2157,15 @@ def run_johnny_chess():
     existing_port = _find_running_server_port(5000, 6)
     if existing_port is not None:
         _log_launch("Reusing existing server on port %d" % existing_port)
+        if not IS_FROZEN:
+            try:
+                print(
+                    "Johnny Chess is already running on http://127.0.0.1:%d (stop old process first to reload code)"
+                    % existing_port,
+                    flush=True,
+                )
+            except Exception:
+                pass
         if use_normal_firefox or os.name != 'nt':
             _open_url_in_normal_firefox("http://127.0.0.1:%d" % existing_port)
         else:
