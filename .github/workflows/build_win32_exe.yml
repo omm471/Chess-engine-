@@ -1,0 +1,303 @@
+name: Build Johnny Chess Dual Setup (Win7 32-bit 1GB RAM)
+
+on:
+  workflow_dispatch:
+    inputs:
+      stockfish_tag:
+        description: 'Stockfish GitHub Tag (sf_15.1 = Stockfish 15.1 NNUE, sf_15 = Stockfish 15, sf_11 = Classical)'
+        required: true
+        default: 'sf_15.1'
+        type: string
+  push:
+    branches: [ main ]
+    paths:
+      - 'app.py'
+      - 'desktop_app.py'
+      - 'chess_classifier.py'
+      - 'templates/**'
+      - 'static/**'
+      - '.github/workflows/build_win32_exe.yml'
+
+jobs:
+  build-win32-dual-setup:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW32 (32-bit Compiler for Windows 7 / Pentium)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: false
+          install: >-
+            mingw-w64-i686-gcc
+            make
+            tar
+            curl
+            wget
+
+      - name: Compile 32-bit Static Stockfish 15.1 from Official Source (Pentium / Win7 Safe)
+        shell: msys2 {0}
+        env:
+          SF_TAG: ${{ github.event.inputs.stockfish_tag || 'sf_15.1' }}
+        run: |
+          set -e
+          mkdir -p engines
+          TAG="${SF_TAG:-sf_15.1}"
+
+          if [ ! -f "engines/stockfish.exe" ]; then
+            echo "=== Downloading official Stockfish ($TAG) source from GitHub ==="
+            rm -rf /tmp/sf_src.tar.gz /tmp/sf_extract
+            curl -L --fail --retry 3 -o /tmp/sf_src.tar.gz "https://github.com/official-stockfish/Stockfish/archive/refs/tags/${TAG}.tar.gz"
+            mkdir -p /tmp/sf_extract
+            tar -xzf /tmp/sf_src.tar.gz -C /tmp/sf_extract
+            SRC_DIR=$(find /tmp/sf_extract -maxdepth 2 -type d -name "src" | head -n 1)
+            if [ -z "$SRC_DIR" ]; then
+              echo "ERROR: src directory not found in $TAG archive"
+              exit 1
+            fi
+
+            cd "$SRC_DIR"
+            echo "Compiler check:"
+            which g++ && g++ --version | head -n 1
+
+            # Download NNUE network file required by Stockfish 15 / 15.1 (ignored on sf_11)
+            if grep -q "nn-" evaluate.h 2>/dev/null || grep -q "net:" Makefile 2>/dev/null; then
+              echo "Fetching embedded NNUE network file via make net..."
+              make net
+            fi
+
+            # Disable LTO to prevent MinGW32 GCC 16 32-bit LTO link/miscompile issues
+            sed -i 's/-flto[^ ]*//g' Makefile
+
+            # Build 32-bit static binary (x86-32 = MMX+SSE for Pentium/Win7; fallback general-32 = pure universal 32-bit)
+            # Call 'all' directly after 'make net' so Stockfish 15.1 Makefile's legacy config-sanity check doesn't abort on MSYS2 MINGW32
+            echo "Compiling 32-bit static Stockfish ($TAG, ARCH=x86-32)..."
+            if ! make -j$(nproc) all ARCH=x86-32 COMP=mingw CXX=g++ EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"; then
+              echo "x86-32 build failed, cleaning and retrying with universal general-32..."
+              make clean || true
+              make -j$(nproc) all ARCH=general-32 COMP=mingw CXX=g++ EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"
+            fi
+
+            strip stockfish.exe || true
+            echo "Checking DLL dependencies (must be standard Windows system DLLs only):"
+            objdump -p stockfish.exe | grep "DLL Name" || true
+            cp -f stockfish.exe "$OLDPWD/engines/stockfish.exe"
+            cd "$OLDPWD"
+          else
+            echo "Using repository engines/stockfish.exe"
+          fi
+          ls -lh engines/stockfish.exe
+
+      - name: Install Python 3.7.9 (32-bit x86 for Windows 7 Compatibility)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pyUrl = "https://www.python.org/ftp/python/3.7.9/python-3.7.9.exe"
+          Write-Host "Downloading Python 3.7.9 (32-bit x86)..."
+          Invoke-WebRequest -Uri $pyUrl -OutFile "$env:TEMP\python-3.7.9-x86.exe" -UseBasicParsing
+          Write-Host "Installing Python 3.7.9 (32-bit) to C:\Py37x86..."
+          Start-Process -Wait -FilePath "$env:TEMP\python-3.7.9-x86.exe" -ArgumentList "/quiet InstallAllUsers=1 PrependPath=0 Include_test=0 Include_pip=1 TargetDir=C:\Py37x86"
+          & "C:\Py37x86\python.exe" -c "import sys, platform; print(sys.version, platform.architecture())"
+
+      - name: Install 32-bit Python 3.7 Dependencies (Including Pure Native PyQt5 WebEngine)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PY = "C:\Py37x86\python.exe"
+          & $PY -m pip install --upgrade "pip<24.1" "wheel<0.43" "setuptools<68"
+          & $PY -m pip install `
+            "flask==2.2.5" `
+            "werkzeug==2.2.3" `
+            "jinja2==3.1.2" `
+            "markupsafe==2.1.3" `
+            "itsdangerous==2.1.2" `
+            "click==8.1.3" `
+            "waitress==2.1.2" `
+            "python-chess==1.999" `
+            "pillow==9.5.0" `
+            "PyQt5-sip==12.8.1" `
+            "PyQt5==5.15.2" `
+            "PyQtWebEngine==5.15.2" `
+            "pyinstaller==5.13.2"
+
+      - name: Verify 32-bit Stockfish UCI Handshake & Move Search via python-chess
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PY = "C:\Py37x86\python.exe"
+          $checkLines = @(
+            'import os, chess, chess.engine',
+            'sf = os.path.abspath(os.path.join("engines", "stockfish.exe"))',
+            'assert os.path.isfile(sf) and os.path.getsize(sf) > 200000, "Missing or invalid stockfish.exe"',
+            'eng = chess.engine.SimpleEngine.popen_uci(sf, timeout=15.0)',
+            'print("Engine ID:", eng.id.get("name"))',
+            'res = eng.play(chess.Board(), chess.engine.Limit(depth=4))',
+            'print("Test move:", res.move.uci())',
+            'assert res.move is not None',
+            'eng.quit()',
+            'print("Stockfish 32-bit python-chess UCI check PASSED!")'
+          )
+          Set-Content -Path "verify_sf.py" -Value $checkLines -Encoding ASCII
+          & $PY verify_sf.py
+
+      - name: Verify Python 3.7 Syntax, PyQt5 WebEngine & Classifier Self-Test
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PY = "C:\Py37x86\python.exe"
+          & $PY -m py_compile app.py chess_classifier.py
+          if (Test-Path "desktop_app.py") { & $PY -m py_compile desktop_app.py }
+          & $PY -c "from PyQt5.QtWebEngineWidgets import QWebEngineView; print('PyQt5 WebEngine OK')"
+          & $PY chess_classifier.py
+
+      - name: Generate Crisp Native App Icon (johnny_chess.ico)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PY = "C:\Py37x86\python.exe"
+          $lines = @(
+            'from PIL import Image, ImageDraw',
+            'img = Image.new("RGBA", (256, 256), (0, 0, 0, 0))',
+            'd = ImageDraw.Draw(img)',
+            'd.rounded_rectangle([10, 10, 246, 246], radius=46, fill=(28, 27, 24, 255), outline=(129, 182, 76, 255), width=12)',
+            'gold = (240, 193, 92, 255)',
+            'd.rectangle([120, 42, 136, 78], fill=gold)',
+            'd.rectangle([106, 52, 150, 66], fill=gold)',
+            'd.polygon([(62, 172), (54, 100), (96, 128), (128, 84), (160, 128), (202, 100), (194, 172)], fill=gold)',
+            'd.rounded_rectangle([58, 178, 198, 206], radius=10, fill=(129, 182, 76, 255))',
+            'img.save("johnny_chess.ico", format="ICO", sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])',
+            'print("Generated johnny_chess.ico OK")'
+          )
+          Set-Content -Path "make_icon.py" -Value $lines -Encoding ASCII
+          & $PY make_icon.py
+
+      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PY = "C:\Py37x86\python.exe"
+          $argsList = @(
+            "-m", "PyInstaller",
+            "--noconfirm",
+            "--clean",
+            "--onedir",
+            "--windowed",
+            "--name", "JohnnyChess",
+            "--icon", "johnny_chess.ico",
+            "--add-data", "templates;templates",
+            "--add-data", "static;static",
+            "--hidden-import", "chess_classifier",
+            "--hidden-import", "waitress",
+            "--hidden-import", "chess",
+            "--hidden-import", "chess.engine",
+            "--hidden-import", "chess.pgn",
+            "--hidden-import", "winreg",
+            "--hidden-import", "PyQt5.sip",
+            "--hidden-import", "PyQt5.QtCore",
+            "--hidden-import", "PyQt5.QtGui",
+            "--hidden-import", "PyQt5.QtWidgets",
+            "--hidden-import", "PyQt5.QtNetwork",
+            "--hidden-import", "PyQt5.QtWebEngineCore",
+            "--hidden-import", "PyQt5.QtWebEngineWidgets"
+          )
+          if (Test-Path "eco_openings_full.json") {
+            $argsList += @("--add-data", "eco_openings_full.json;.")
+          }
+          if (Test-Path "chessthemes.zip") {
+            $argsList += @("--add-data", "chessthemes.zip;.")
+          }
+          $argsList += "app.py"
+          & $PY @argsList
+
+          New-Item -ItemType Directory -Force -Path "dist\JohnnyChess\engines" | Out-Null
+          Copy-Item -Path "engines\*" -Destination "dist\JohnnyChess\engines\" -Recurse -Force
+          if (-not (Test-Path "dist\JohnnyChess\engines\stockfish.exe")) {
+            throw "CRITICAL: dist\JohnnyChess\engines\stockfish.exe missing after copy!"
+          }
+          if (Test-Path "eco_openings_full.json") {
+            Copy-Item -Path "eco_openings_full.json" -Destination "dist\JohnnyChess\" -Force
+          }
+          if (Test-Path "chessthemes.zip") {
+            Copy-Item -Path "chessthemes.zip" -Destination "dist\JohnnyChess\" -Force
+          }
+          Copy-Item -Path "johnny_chess.ico" -Destination "dist\JohnnyChess\" -Force
+          Write-Host "Verified bundled engines in dist\JohnnyChess\engines:"
+          Get-ChildItem -Path "dist\JohnnyChess\engines"
+
+      - name: Build NSIS Dual-Shortcut Windows Installer (JohnnyChess_Dual_Setup.exe)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y --no-progress
+          }
+          if (-not (Test-Path $makensis)) {
+            $makensis = (Get-Command makensis.exe).Source
+          }
+
+          $nsiLines = @(
+            '!include "MUI2.nsh"',
+            '',
+            'Name "Johnny Chess"',
+            'OutFile "JohnnyChess_Dual_Setup.exe"',
+            'InstallDir "$LOCALAPPDATA\JohnnyChess"',
+            'InstallDirRegKey HKCU "Software\JohnnyChess" "Install_Dir"',
+            'RequestExecutionLevel user',
+            'SetCompressor /SOLID lzma',
+            '',
+            '!define MUI_ICON "johnny_chess.ico"',
+            '!define MUI_UNICON "johnny_chess.ico"',
+            '!define MUI_ABORTWARNING',
+            '!define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess.exe"',
+            '!define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess (Pure Native App)"',
+            '',
+            '!insertmacro MUI_PAGE_WELCOME',
+            '!insertmacro MUI_PAGE_DIRECTORY',
+            '!insertmacro MUI_PAGE_INSTFILES',
+            '!insertmacro MUI_PAGE_FINISH',
+            '',
+            '!insertmacro MUI_UNPAGE_CONFIRM',
+            '!insertmacro MUI_UNPAGE_INSTFILES',
+            '',
+            '!insertmacro MUI_LANGUAGE "English"',
+            '',
+            'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit)" SEC_CORE',
+            '  SetOutPath "$INSTDIR"',
+            '  File /r "dist\JohnnyChess\*.*"',
+            '  WriteRegStr HKCU "Software\JohnnyChess" "Install_Dir" "$INSTDIR"',
+            '  WriteUninstaller "$INSTDIR\Uninstall.exe"',
+            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Offline PC Chess)"',
+            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "UninstallString" "$INSTDIR\Uninstall.exe"',
+            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayIcon" "$INSTDIR\johnny_chess.ico"',
+            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "Publisher" "Johnny Chess"',
+            '  CreateShortcut "$DESKTOP\Johnny Chess.lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateShortcut "$DESKTOP\Johnny Chess (Firefox Web).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateDirectory "$SMPROGRAMS\Johnny Chess"',
+            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Pure Native).lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Firefox Web).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Uninstall Johnny Chess.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\johnny_chess.ico" 0',
+            'SectionEnd',
+            '',
+            'Section "Uninstall"',
+            '  Delete "$DESKTOP\Johnny Chess.lnk"',
+            '  Delete "$DESKTOP\Johnny Chess (Firefox Web).lnk"',
+            '  RMDir /r "$SMPROGRAMS\Johnny Chess"',
+            '  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess"',
+            '  DeleteRegKey HKCU "Software\JohnnyChess"',
+            '  RMDir /r "$INSTDIR"',
+            'SectionEnd'
+          )
+          Set-Content -Path "installer.nsi" -Value $nsiLines -Encoding ASCII
+          & $makensis installer.nsi
+          Get-Item "JohnnyChess_Dual_Setup.exe" | Select-Object Name, Length
+
+      - name: Upload JohnnyChess_Dual_Setup.exe Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JohnnyChess_Dual_Setup_Win32
+          path: JohnnyChess_Dual_Setup.exe
+          retention-days: 30

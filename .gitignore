@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+*.zip
+recent_openings_tracker.json
