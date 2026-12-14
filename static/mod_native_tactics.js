@@ -1,8 +1,6 @@
 (function() {
     "use strict";
 
-    var STEP_MODE = "ply";
-
     function detectPlayerCareerElo() {
         var stored = parseInt(localStorage.getItem("career_elo") || "0", 10);
         if (stored >= 400 && stored <= 3500) return stored;
@@ -32,8 +30,6 @@
         rushSecondsLeft: 180,
         rushTimerId: null,
         savedMatch: null,
-        savedTopName: "",
-        savedTopSub: "",
         currentPuzzle: null
     };
 
@@ -42,39 +38,77 @@
         return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     }
 
+    // Backend validate_move & get_hint ALWAYS require odd ply index: 1, 3, 5...
     function apiStepIndex(userStep) {
-        return (STEP_MODE === "ply") ? (userStep * 2 + 1) : userStep;
+        return userStep * 2 + 1;
     }
 
-    function clearTacticsArrow() {
+    function pauseMatchClock() {
+        try {
+            if (typeof timerInterval !== "undefined" && timerInterval) {
+                clearInterval(timerInterval);
+                window.timerInterval = null;
+            }
+            if (typeof window.stopTimer === "function") window.stopTimer();
+            window.timerStarted = true; // prevents mod_core.js from restarting match clock on puzzle move
+        } catch (e) {}
+    }
+
+    function playNativeMoveSnd(moveObj) {
+        try {
+            if (typeof playSoundForMove === "function") {
+                playSoundForMove(moveObj);
+                return;
+            }
+            if (typeof playSnd === "function") {
+                var st = (typeof detectMoveSoundType === "function" && typeof game !== "undefined")
+                    ? detectMoveSoundType(game, moveObj)
+                    : (moveObj && moveObj.captured ? "capture" : "move");
+                playSnd(st);
+            }
+        } catch (e) {}
+    }
+
+    function playNativeEffect(kind) {
+        try {
+            if (typeof playSnd === "function") playSnd(kind);
+            else if (typeof playSound === "function") playSound(kind);
+        } catch (e) {}
+    }
+
+    function clearTacticsVisuals() {
         var svg = document.getElementById("arrow-overlay");
         if (svg) svg.innerHTML = "";
-        var board = document.getElementById("board");
-        if (board) {
-            var prev = board.querySelectorAll(".jc-tac-hint-sq");
-            for (var i = 0; i < prev.length; i++) {
-                prev[i].classList.remove("jc-tac-hint-sq");
-                prev[i].style.boxShadow = "";
-            }
-        }
     }
 
+    function sqToCenter320(sq) {
+        var isFlipped = (typeof window.currentBoardOrientation !== "undefined" && window.currentBoardOrientation === "b");
+        var file = sq.toLowerCase().charCodeAt(0) - 97;
+        var rank = parseInt(sq[1], 10) - 1;
+        var col = isFlipped ? (7 - file) : file;
+        var row = isFlipped ? rank : (7 - rank);
+        return { x: col * 40 + 20, y: row * 40 + 20, col: col, row: row };
+    }
+
+    // Level 2 Visual: Glowing ring on piece origin square
+    function highlightOriginSquare(sq) {
+        if (!sq || sq.length < 2) return;
+        var svg = document.getElementById("arrow-overlay");
+        if (!svg) return;
+        var p = sqToCenter320(sq);
+        svg.setAttribute("viewBox", "0 0 320 320");
+        svg.innerHTML =
+            '<rect x="' + (p.col * 40 + 2) + '" y="' + (p.row * 40 + 2) + '" width="36" height="36" rx="5" ' +
+            'fill="rgba(240, 193, 92, 0.28)" stroke="#f0c15c" stroke-width="3.5" />';
+    }
+
+    // Level 3 Visual: Crisp green arrow on #arrow-overlay
     function drawTacticsArrow(fromSq, toSq) {
         if (!fromSq || !toSq || fromSq.length < 2 || toSq.length < 2) return;
         var svg = document.getElementById("arrow-overlay");
         if (!svg) return;
-
-        var isFlipped = (typeof window.currentBoardOrientation !== "undefined" && window.currentBoardOrientation === "b");
-        function sqCenter(sq) {
-            var file = sq.charCodeAt(0) - 97; // 0..7
-            var rank = parseInt(sq[1], 10) - 1; // 0..7
-            var col = isFlipped ? (7 - file) : file;
-            var row = isFlipped ? rank : (7 - rank);
-            return { x: col * 40 + 20, y: row * 40 + 20 };
-        }
-
-        var p1 = sqCenter(fromSq.toLowerCase());
-        var p2 = sqCenter(toSq.toLowerCase());
+        var p1 = sqToCenter320(fromSq);
+        var p2 = sqToCenter320(toSq);
         var dx = p2.x - p1.x;
         var dy = p2.y - p1.y;
         var angle = Math.atan2(dy, dx);
@@ -91,7 +125,7 @@
             '</defs>' +
             '<circle cx="' + p1.x + '" cy="' + p1.y + '" r="6" fill="rgba(129, 182, 76, 0.85)" />' +
             '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + endX + '" y2="' + endY + '" ' +
-            '  stroke="rgba(129, 182, 76, 0.92)" stroke-width="7" stroke-linecap="round" ' +
+            '  stroke="rgba(129, 182, 76, 0.94)" stroke-width="7" stroke-linecap="round" ' +
             '  marker-end="url(#jc-tac-arrowhead)" />';
     }
 
@@ -111,7 +145,7 @@
             ".jc-tac-pill { background:#262421; border:1px solid #3c3934; color:#e6e6e6; padding:3px 7px; border-radius:10px; font-size:10.5px; font-weight:700; }",
             ".jc-tac-pill.green { background:#1e2b18; border-color:#81b64c; color:#a4e066; }",
             ".jc-tac-pill.gold { background:#2b2415; border-color:#f0c15c; color:#f0c15c; }",
-            ".jc-tac-msg { background:#161512; border-left:3px solid #81b64c; color:#f0f0f0; padding:7px 9px; border-radius:5px; font-size:12px; font-weight:600; line-height:1.35; margin-bottom:7px; text-align:left; }",
+            ".jc-tac-msg { background:#161512; border-left:3px solid #81b64c; color:#f0f0f0; padding:7px 9px; border-radius:5px; font-size:12px; font-weight:600; line-height:1.38; margin-bottom:7px; text-align:left; }",
             ".jc-tac-msg.err { border-left-color:#e63946; color:#ffb3b8; }",
             ".jc-tac-msg.win { border-left-color:#f0c15c; background:#232016; color:#ffe69c; }",
             ".jc-tac-controls { display:grid; grid-template-columns:repeat(4, 1fr); gap:5px; }",
@@ -140,7 +174,7 @@
                 '<div class="jc-tac-top">',
                 '  <div class="jc-tac-badges">',
                 '    <span class="jc-tac-pill gold" id="jc-tac-rating-pill">★ Puzzle: --</span>',
-                '    <span class="jc-tac-pill green" id="jc-tac-elo-pill">🏆 My Elo: ' + tacticsState.userElo + '</span>',
+                '    <span class="jc-tac-pill green" id="jc-tac-elo-pill">🏆 Elo: ' + tacticsState.userElo + '</span>',
                 '    <span class="jc-tac-pill" id="jc-tac-streak-pill">🔥 0</span>',
                 '    <span class="jc-tac-pill green" id="jc-tac-db-pill">59.3L DB</span>',
                 '  </div>',
@@ -148,11 +182,11 @@
                 '</div>',
                 '<div class="jc-tac-msg" id="jc-tac-coach-msg">Loading puzzle...</div>',
                 '<div class="jc-tac-controls">',
-                '  <button type="button" class="jc-tac-btn hint" onclick="requestHint()">💡 Hint</button>',
+                '  <button type="button" class="jc-tac-btn hint" id="jc-tac-hint-btn" onclick="requestHint()">💡 Hint 1/3</button>',
                 '  <button type="button" class="jc-tac-btn" onclick="retryCurrentPuzzle()">↺ Retry</button>',
                 '  <button type="button" class="jc-tac-btn" onclick="flipBoardUI()">⇄ Flip</button>',
                 '  <button type="button" class="jc-tac-btn" onclick="skipNativePuzzle()">⏭ Skip</button>',
-                '  <button type="button" class="jc-tac-btn primary" id="jc-tac-next-btn" onclick="fetchNextNativePuzzle()">Next Puzzle →</button>',
+                '  <button type="button" class="jc-tac-btn primary" id="jc-tac-next-btn" onclick="fetchNextNativePuzzle(true)">Next Puzzle →</button>',
                 '</div>',
                 '<div class="jc-tac-filters">',
                 '  <select id="jc-tac-mode-select" onchange="onNativeTacticsFilterChange()">',
@@ -193,7 +227,7 @@
                 '    <button type="button" class="jc-daily-close" onclick="dismissDailyPuzzlePopup()" title="Close">✕</button>',
                 '  </div>',
                 '  <div style="font-size:12px;color:#cfcfcf;line-height:1.45;margin-bottom:12px;">',
-                '    Aaj ka Daily Puzzle aapke asli Johnny Chess board (sound, move trail aur hint arrows ke saath) par taiyar hai.',
+                '    Aaj ka Daily Puzzle aapke asli Johnny Chess board (sound, move trail aur ChessBase 3-step hints ke saath) par taiyar hai.',
                 '  </div>',
                 '  <div style="display:flex;gap:8px;">',
                 '    <button type="button" class="jc-tac-btn primary" style="grid-column:auto;flex:2;padding:9px;" onclick="acceptDailyPuzzlePopup()">▶ Solve on Main Board</button>',
@@ -211,6 +245,14 @@
             el.textContent = text;
             el.className = "jc-tac-msg" + (kind ? " " + kind : "");
         }
+    }
+
+    function updateHintButtonLabel() {
+        var btn = document.getElementById("jc-tac-hint-btn");
+        if (!btn) return;
+        var lvl = (window.activePuzzle && window.activePuzzle.hintLevel) ? window.activePuzzle.hintLevel : 0;
+        var nextLvl = Math.min(3, lvl + 1);
+        btn.textContent = (nextLvl === 1) ? "💡 Hint 1/3" : ((nextLvl === 2) ? "💡 Piece 2/3" : "💡 Arrow 3/3");
     }
 
     function syncBadges() {
@@ -247,6 +289,7 @@
             }
             setRating.value = tacticsState.ratingPref;
         }
+        updateHintButtonLabel();
     }
 
     function pushRatingToBackend(cb) {
@@ -290,18 +333,13 @@
     function loadPuzzleOnNativeBoard(pzData) {
         if (!pzData || typeof game === "undefined") return;
         tacticsState.currentPuzzle = pzData;
+        pauseMatchClock();
+        clearTacticsVisuals();
+        if (typeof clearCustomAnnotations === "function") clearCustomAnnotations();
 
         var fenInitial = pzData.fen_initial || "";
         var fenAfter = pzData.fen_after_setup || pzData.fen || "";
         var setupUci = pzData.setup_move || "";
-
-        if (!fenInitial && !fenAfter) {
-            setCoachMsg("Puzzle FEN missing — loading next...", "err");
-            return;
-        }
-
-        clearTacticsArrow();
-        if (typeof clearCustomAnnotations === "function") clearCustomAnnotations();
 
         game.reset();
         window.gameHistory = [];
@@ -324,7 +362,7 @@
             if (setupMoveObj) {
                 window.gameHistory.push({
                     fen: game.fen(),
-                    move: setupMoveObj.san,
+                    move: { from: setupMoveObj.from, to: setupMoveObj.to },
                     moveObj: setupMoveObj,
                     soundType: setupMoveObj.captured ? "capture" : "move",
                     evalScore: 50.0,
@@ -332,9 +370,7 @@
                     cp: 0
                 });
                 window.historyIndex = 1;
-                if (typeof playSoundForMove === "function") {
-                    try { playSoundForMove(setupMoveObj); } catch (e) {}
-                }
+                playNativeMoveSnd(setupMoveObj);
             } else if (fenAfter) {
                 game.load(fenAfter);
                 window.gameHistory = [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50.0, evalText: "0.0", cp: 0 }];
@@ -368,10 +404,12 @@
             rating: pzData.rating || tacticsState.targetRating,
             theme: themeList.join(", ") || "Tactics",
             initialFen: game.fen(),
+            initialHistory: window.gameHistory.slice(),
             userStep: 0,
             totalUserMoves: parseInt(pzData.total_user_moves || "1", 10),
             isRunning: true,
             usedHint: false,
+            hintLevel: 0,
             firstAttempt: true,
             busy: false
         };
@@ -385,10 +423,12 @@
         setCoachMsg("🧩 " + turnLabel + setupNote + " • " + themeShort + " • " + window.activePuzzle.rating + " Elo", "");
     }
 
-    // Native board move intercept
+    // Native board move intercept (called by mod_core.js after user moves on #board)
     window.checkPuzzlePlayerMove = function(userMoveUci) {
         if (!window.activePuzzle || !window.activePuzzle.isRunning) return false;
+        pauseMatchClock();
         var pz = window.activePuzzle;
+
         if (pz.busy) {
             game.undo();
             if (window.gameHistory && window.gameHistory.length > 1) {
@@ -400,16 +440,12 @@
         }
 
         pz.busy = true;
-        clearTacticsArrow();
+        clearTacticsVisuals();
         setCoachMsg("Checking move...", "");
-
-        var controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
-        var timer = setTimeout(function() { if (controller) controller.abort(); }, 6000);
 
         fetch("/api/puzzles/validate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            signal: controller ? controller.signal : undefined,
             body: JSON.stringify({
                 puzzle_id: pz.id,
                 step_index: apiStepIndex(pz.userStep),
@@ -419,23 +455,25 @@
                 first_attempt: !!pz.firstAttempt
             })
         })
-        .then(function(r) {
-            clearTimeout(timer);
-            return r.json();
-        })
+        .then(function(r) { return r.json(); })
         .then(function(res) {
             pz.busy = false;
             if (res && res.profile && res.profile.streak !== undefined) {
                 tacticsState.streak = res.profile.streak;
                 localStorage.setItem("jc_tactics_streak", String(tacticsState.streak));
-                syncBadges();
             }
+            if (res && res.elo_update && res.elo_update.new_elo) {
+                tacticsState.userElo = res.elo_update.new_elo;
+                localStorage.setItem("jc_tactics_user_elo", String(tacticsState.userElo));
+            }
+            syncBadges();
 
-            var isCorrect = !!(res && (res.correct === true || res.valid === true || res.status === "correct" || res.status === "solved"));
-            if (isCorrect) {
+            if (res && res.correct === true) {
                 pz.userStep++;
-                var isSolved = !!(res.solved === true || res.completed === true || res.status === "solved" || pz.userStep >= pz.totalUserMoves);
-                var coachNote = res.message || res.explanation || res.feedback || "";
+                pz.hintLevel = 0;
+                updateHintButtonLabel();
+                var isSolved = !!(res.solved === true || pz.userStep >= pz.totalUserMoves);
+                var coachNote = res.feedback || res.reasoning || res.message || "";
 
                 if (isSolved) {
                     pz.isRunning = false;
@@ -443,16 +481,16 @@
                         tacticsState.rushScore++;
                         syncBadges();
                         setCoachMsg("⚡ Rush +1! Loading next...", "win");
-                        if (typeof playSound === "function") playSound("game-end");
-                        setTimeout(function() { window.fetchNextNativePuzzle(); }, 500);
+                        playNativeEffect("game-end");
+                        setTimeout(function() { window.fetchNextNativePuzzle(false); }, 500);
                     } else {
                         setCoachMsg("🏆 Solved! (" + pz.rating + " Elo)" + (coachNote ? " — " + coachNote : " — Tap Next Puzzle!"), "win");
-                        if (typeof playSound === "function") playSound("game-end");
+                        playNativeEffect("game-end");
                     }
                     return;
                 }
 
-                setCoachMsg("✓ Best move! Opponent replying...", "");
+                setCoachMsg("✓ Best move!" + (coachNote ? " " + coachNote : " Opponent replying..."), "");
                 var oppUci = res.reply_move || res.reply_uci || res.opponent_move || res.next_move || "";
                 if (oppUci && oppUci.length >= 4) {
                     setTimeout(function() {
@@ -464,7 +502,7 @@
                         if (mObj) {
                             window.gameHistory.push({
                                 fen: game.fen(),
-                                move: mObj.san,
+                                move: { from: mObj.from, to: mObj.to },
                                 moveObj: mObj,
                                 soundType: mObj.captured ? "capture" : "move",
                                 evalScore: 50.0,
@@ -473,14 +511,14 @@
                             });
                             window.historyIndex = window.gameHistory.length - 1;
                             if (typeof renderBoard === "function") renderBoard();
-                            if (typeof playSoundForMove === "function") playSoundForMove(mObj);
+                            playNativeMoveSnd(mObj);
                             setCoachMsg("✓ Opponent played " + mObj.san + ". Find the next winning move!", "");
                         }
                     }, 380);
                 }
             } else {
                 pz.firstAttempt = false;
-                var errNote = (res && (res.message || res.feedback)) || "✘ Not the best move! Try again or tap 💡 Hint.";
+                var errNote = (res && (res.feedback || res.error)) || "✘ Galat chaal! Dobara try karein ya 💡 Hint lein.";
                 setTimeout(function() {
                     game.undo();
                     if (window.gameHistory && window.gameHistory.length > 1) {
@@ -488,13 +526,12 @@
                         window.historyIndex = window.gameHistory.length - 1;
                     }
                     if (typeof renderBoard === "function") renderBoard();
-                    if (typeof playSound === "function") playSound("illegal");
+                    playNativeEffect("illegal");
                     setCoachMsg(errNote, "err");
-                }, 200);
+                }, 220);
             }
         })
         .catch(function() {
-            clearTimeout(timer);
             pz.busy = false;
             game.undo();
             if (window.gameHistory && window.gameHistory.length > 1) {
@@ -502,7 +539,7 @@
                 window.historyIndex = window.gameHistory.length - 1;
             }
             if (typeof renderBoard === "function") renderBoard();
-            setCoachMsg("Validation timeout — move reverted, try again.", "err");
+            setCoachMsg("Server connection error — try again.", "err");
         });
 
         return true;
@@ -511,65 +548,52 @@
     window.retryCurrentPuzzle = function() {
         var pz = window.activePuzzle;
         if (!pz || !pz.initialFen || typeof game === "undefined") return;
-        clearTacticsArrow();
+        clearTacticsVisuals();
         game.reset();
         game.load(pz.initialFen);
-        window.gameHistory = [{
-            fen: game.fen(),
-            move: null,
-            moveObj: null,
-            soundType: "move",
-            evalScore: 50.0,
-            evalText: "0.0",
-            cp: 0
-        }];
-        window.historyIndex = 0;
+        window.gameHistory = (pz.initialHistory && pz.initialHistory.length)
+            ? pz.initialHistory.slice()
+            : [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50.0, evalText: "0.0", cp: 0 }];
+        window.historyIndex = window.gameHistory.length - 1;
         pz.userStep = 0;
+        pz.hintLevel = 0;
         pz.isRunning = true;
         pz.busy = false;
+        updateHintButtonLabel();
         if (typeof renderBoard === "function") renderBoard();
         setCoachMsg("↺ Puzzle restarted! Find the best move.", "");
     };
 
+    // ChessBase-style 3-Step Progressive Hint (1: Tactical Clue -> 2: Highlight Piece -> 3: Full Green Arrow)
     var _origHint = window.requestHint;
     window.requestHint = function() {
         if (window.activePuzzle && window.activePuzzle.isRunning) {
             var pz = window.activePuzzle;
             pz.usedHint = true;
-            setCoachMsg("💡 Drawing hint arrow...", "");
+            pz.hintLevel = Math.min(3, (pz.hintLevel || 0) + 1);
+            updateHintButtonLabel();
+
             fetch("/api/puzzles/hint", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     puzzle_id: pz.id,
                     step_index: apiStepIndex(pz.userStep),
-                    level: 2
+                    level: pz.hintLevel
                 })
             })
             .then(function(r) { return r.json(); })
             .then(function(res) {
-                var uci = "";
-                if (res) {
-                    uci = res.uci || res.move_uci || res.hint_uci || res.best_move || res.move || "";
-                    if (!uci) {
-                        // Scan any string property matching UCI square pattern
-                        for (var k in res) {
-                            if (typeof res[k] === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(res[k].trim())) {
-                                uci = res[k].trim();
-                                break;
-                            }
-                        }
-                    }
+                if (!res || !res.ok) {
+                    setCoachMsg("Hint unavailable for this step.", "err");
+                    return;
                 }
-                var from = (res && (res.from || res.from_sq || res.arrow_from)) || (uci.length >= 4 ? uci.slice(0, 2) : "");
-                var to = (res && (res.to || res.to_sq || res.arrow_to)) || (uci.length >= 4 ? uci.slice(2, 4) : "");
-                if (from && to) {
-                    drawTacticsArrow(from, to);
-                    setCoachMsg("💡 Hint Arrow: " + from.toUpperCase() + " → " + to.toUpperCase(), "");
-                } else {
-                    var txt = (res && (res.hint || res.message || res.text)) || "Look for a forcing check or capture!";
-                    setCoachMsg("💡 Hint: " + txt, "");
+                if (res.level === 2 && res.from_sq) {
+                    highlightOriginSquare(res.from_sq);
+                } else if (res.level >= 3 && res.from_sq && res.to_sq) {
+                    drawTacticsArrow(res.from_sq, res.to_sq);
                 }
+                setCoachMsg("💡 " + (res.hint || "Look for a forcing move."), "");
             })
             .catch(function() {
                 setCoachMsg("Could not fetch hint.", "err");
@@ -579,11 +603,17 @@
         if (typeof _origHint === "function") _origHint();
     };
 
-    window.fetchNextNativePuzzle = function() {
+    window.fetchNextNativePuzzle = function(advanceIfUnsolved) {
         buildTacticsUI();
+        pauseMatchClock();
         var url = "/api/puzzles/next?mode=" + encodeURIComponent(tacticsState.mode);
         if (tacticsState.theme) url += "&theme=" + encodeURIComponent(tacticsState.theme);
         if (tacticsState.rushActive) url += "&rush_step=" + tacticsState.rushScore;
+
+        // If user taps "Next Puzzle" while current puzzle is still in buffer, consume it so a NEW puzzle always loads!
+        if (advanceIfUnsolved && window.activePuzzle && window.activePuzzle.id && tacticsState.mode !== "daily") {
+            url += "&skip_id=" + encodeURIComponent(window.activePuzzle.id);
+        }
 
         setCoachMsg("⏳ Loading puzzle (" + tacticsState.targetRating + " Elo)...", "");
         fetch(url)
@@ -604,16 +634,20 @@
     };
 
     window.skipNativePuzzle = function() {
-        if (window.activePuzzle && window.activePuzzle.id) {
+        var curId = (window.activePuzzle && window.activePuzzle.id) ? window.activePuzzle.id : "";
+        tacticsState.streak = 0;
+        syncBadges();
+        if (curId) {
             fetch("/api/puzzles/skip", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ puzzle_id: window.activePuzzle.id })
-            }).catch(function() {});
+                body: JSON.stringify({ puzzle_id: curId })
+            })
+            .then(function() { window.fetchNextNativePuzzle(false); })
+            .catch(function() { window.fetchNextNativePuzzle(true); });
+        } else {
+            window.fetchNextNativePuzzle(true);
         }
-        tacticsState.streak = 0;
-        syncBadges();
-        window.fetchNextNativePuzzle();
     };
 
     window.onNativeTacticsFilterChange = function() {
@@ -650,7 +684,7 @@
             tacticsState.mode = val;
             tacticsState.theme = "";
         }
-        window.fetchNextNativePuzzle();
+        window.fetchNextNativePuzzle(false);
     };
 
     window.onNativeTacticsRatingChange = function(overridePref) {
@@ -663,12 +697,13 @@
         localStorage.setItem("jc_tactics_rating_pref", tacticsState.ratingPref);
         syncBadges();
         pushRatingToBackend(function() {
-            if (tacticsState.active) window.fetchNextNativePuzzle();
+            if (tacticsState.active) window.fetchNextNativePuzzle(false);
         });
     };
 
     window.enterNativeTacticsMode = function(opts) {
         buildTacticsUI();
+        pauseMatchClock();
         if (!tacticsState.active && typeof game !== "undefined") {
             tacticsState.savedMatch = {
                 fen: game.fen(),
@@ -689,7 +724,7 @@
         syncBadges();
         refreshDashboardInfo();
         pushRatingToBackend(function() {
-            window.fetchNextNativePuzzle();
+            window.fetchNextNativePuzzle(false);
         });
     };
 
@@ -702,7 +737,7 @@
         }
         tacticsState.rushActive = false;
         if (window.activePuzzle) window.activePuzzle.isRunning = false;
-        clearTacticsArrow();
+        clearTacticsVisuals();
 
         if (tacticsState.savedMatch && typeof game !== "undefined") {
             game.load(tacticsState.savedMatch.fen);
