@@ -1038,7 +1038,8 @@
                 <div class="chessis-row-title">Target Puzzle Rating</div>
                 <div class="chessis-row-sub">Matches puzzles to your chosen Elo level</div>
             </div>
-            <select id="setting-tactics-rating" onchange="onNativeTacticsRatingChange(parseInt(this.value, 10))">
+            <select id="setting-tactics-rating" onchange="onNativeTacticsRatingChange(this.value)">
+                <option value="auto" selected>Auto (My Live Elo)</option>
                 <option value="400">400 Elo</option>
                 <option value="800">800 Elo</option>
                 <option value="1000">1000 Elo</option>
@@ -2122,6 +2123,6 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis47"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=3"></script>
+    <script src="/static/mod_native_tactics.js?v=4"></script>
 </body>
 </html>
