@@ -1,0 +1,304 @@
+name: Build Johnny Chess Linux Installer (BionicPup32 .deb + AppImage)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_arch:
+        description: 'Target Architecture (i386 = BionicPup32 32-bit, amd64 = BionicPup64 64-bit)'
+        required: true
+        default: 'i386'
+        type: choice
+        options:
+          - i386
+          - amd64
+      stockfish_tag:
+        description: 'Stockfish GitHub Tag (sf_15.1 = NNUE, sf_11 = Classical Ultra Low-RAM)'
+        required: true
+        default: 'sf_15.1'
+        type: string
+  push:
+    branches: [ main ]
+    paths:
+      - 'app.py'
+      - 'chess_classifier.py'
+      - 'polyglot_book_manager.py'
+      - 'chunked_puzzle_engine.py'
+      - 'puzzle_routes.py'
+      - 'starter_pack.db'
+      - 'templates/**'
+      - 'static/**'
+      - '.github/workflows/build-linux.yml'
+
+jobs:
+  build-bionicpup:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: ${{ github.event.inputs.target_arch || 'i386' }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set Container Image & Arch Variables
+        id: arch_cfg
+        run: |
+          ARCH="${{ matrix.arch }}"
+          if [ "$ARCH" = "i386" ]; then
+            echo "docker_image=i386/ubuntu:18.04" >> "$GITHUB_OUTPUT"
+            echo "sf_arch=x86-32" >> "$GITHUB_OUTPUT"
+            echo "appimage_arch=i686" >> "$GITHUB_OUTPUT"
+          else
+            echo "docker_image=ubuntu:18.04" >> "$GITHUB_OUTPUT"
+            echo "sf_arch=x86-64" >> "$GITHUB_OUTPUT"
+            echo "appimage_arch=x86_64" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Stockfish, PyInstaller Bundle & .deb inside Ubuntu 18.04 (GLIBC 2.27)
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          SF_ARCH: ${{ steps.arch_cfg.outputs.sf_arch }}
+          APPIMAGE_ARCH: ${{ steps.arch_cfg.outputs.appimage_arch }}
+          SF_TAG: ${{ github.event.inputs.stockfish_tag || 'sf_15.1' }}
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -e TARGET_ARCH="$TARGET_ARCH" \
+            -e SF_ARCH="$SF_ARCH" \
+            -e APPIMAGE_ARCH="$APPIMAGE_ARCH" \
+            -e SF_TAG="$SF_TAG" \
+            "${{ steps.arch_cfg.outputs.docker_image }}" \
+            bash -e -c '
+              set -euo pipefail
+              ldd --version | head -n 1
+              uname -m
+
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential g++-8 make curl wget ca-certificates tar \
+                python3.7 python3.7-dev python3.7-venv python3-distutils \
+                libjpeg-dev zlib1g-dev libpng-dev binutils dpkg-dev file
+
+              curl -sSL https://bootstrap.pypa.io/pip/3.7/get-pip.py -o /tmp/get-pip.py
+              python3.7 /tmp/get-pip.py
+              python3.7 -m pip install --no-cache-dir \
+                "flask==2.2.5" \
+                "werkzeug==2.2.3" \
+                "jinja2==3.1.2" \
+                "markupsafe==2.1.3" \
+                "itsdangerous==2.1.2" \
+                "click==8.1.3" \
+                "waitress==2.1.2" \
+                "python-chess==1.999" \
+                "pillow==9.5.0" \
+                "pyinstaller==5.13.2"
+
+              # Compile Native Linux Stockfish for BionicPup32/64
+              mkdir -p engines
+              rm -f engines/stockfish.exe
+              if [ ! -f "engines/stockfish" ]; then
+                curl -L --fail --retry 3 -o /tmp/sf_src.tar.gz \
+                  "https://github.com/official-stockfish/Stockfish/archive/refs/tags/${SF_TAG}.tar.gz"
+                rm -rf /tmp/sf_extract && mkdir -p /tmp/sf_extract
+                tar -xzf /tmp/sf_src.tar.gz -C /tmp/sf_extract
+                SRC_DIR=$(find /tmp/sf_extract -maxdepth 2 -type d -name "src" | head -n 1)
+                pushd "$SRC_DIR"
+                if grep -q "nn-" evaluate.h 2>/dev/null || grep -q "net:" Makefile 2>/dev/null; then
+                  make net
+                fi
+                if ! make -j$(nproc) build ARCH="$SF_ARCH" COMP=gcc CXX=g++-8; then
+                  make clean || true
+                  FALLBACK_ARCH=$([ "$TARGET_ARCH" = "i386" ] && echo "general-32" || echo "general-64")
+                  make -j$(nproc) build ARCH="$FALLBACK_ARCH" COMP=gcc CXX=g++-8
+                fi
+                strip stockfish || true
+                cp -f stockfish /workspace/engines/stockfish
+                popd
+              fi
+              chmod +x engines/stockfish
+              file engines/stockfish
+
+              # Compile any custom .cpp files if present
+              mkdir -p bin_cpp
+              for cpp_file in $(find . -maxdepth 2 -name "*.cpp" ! -path "./build/*" ! -path "./dist/*"); do
+                base_name=$(basename "$cpp_file" .cpp)
+                g++-8 -O2 -std=c++17 "$cpp_file" -o "bin_cpp/$base_name"
+                chmod +x "bin_cpp/$base_name"
+              done
+
+              # Generate 256x256 PNG Icon
+              python3.7 -c "
+from PIL import Image, ImageDraw
+img = Image.new(\"RGBA\", (256, 256), (0, 0, 0, 0))
+d = ImageDraw.Draw(img)
+d.rounded_rectangle([10, 10, 246, 246], radius=46, fill=(28, 27, 24, 255), outline=(129, 182, 76, 255), width=12)
+gold = (240, 193, 92, 255)
+d.rectangle([120, 42, 136, 78], fill=gold)
+d.rectangle([106, 52, 150, 66], fill=gold)
+d.polygon([(62, 172), (54, 100), (96, 128), (128, 84), (160, 128), (202, 100), (194, 172)], fill=gold)
+d.rounded_rectangle([58, 178, 198, 206], radius=10, fill=(129, 182, 76, 255))
+img.save(\"johnny-chess.png\", format=\"PNG\")
+"
+
+              # Bundle with PyInstaller (--onedir avoids /tmp RAM waste on Puppy Linux!)
+              PYI_ARGS=(
+                --noconfirm --clean --onedir
+                --name johnny-chess
+                --add-data "templates:templates"
+                --add-data "static:static"
+                --hidden-import chess_classifier
+                --hidden-import polyglot_book_manager
+                --hidden-import chunked_puzzle_engine
+                --hidden-import puzzle_routes
+                --hidden-import tarfile
+                --hidden-import waitress
+                --hidden-import chess
+                --hidden-import chess.engine
+                --hidden-import chess.pgn
+                --hidden-import chess.polyglot
+                --exclude-module PyQt5
+                --exclude-module PyQtWebEngine
+                --exclude-module tkinter
+              )
+              [ -d "Chessis_Master_Bundle" ] && PYI_ARGS+=(--add-data "Chessis_Master_Bundle:Chessis_Master_Bundle")
+              [ -f "eco_openings_full.json" ] && PYI_ARGS+=(--add-data "eco_openings_full.json:.")
+              [ -f "chessthemes.zip" ] && PYI_ARGS+=(--add-data "chessthemes.zip:.")
+              [ -f "starter_pack.db" ] && PYI_ARGS+=(--add-data "starter_pack.db:.")
+
+              python3.7 -m PyInstaller "${PYI_ARGS[@]}" app.py
+
+              mkdir -p dist/johnny-chess/engines
+              cp -f engines/stockfish dist/johnny-chess/engines/stockfish
+              chmod +x dist/johnny-chess/engines/stockfish
+              if [ -n "$(ls -A bin_cpp 2>/dev/null)" ]; then
+                mkdir -p dist/johnny-chess/bin_cpp
+                cp -f bin_cpp/* dist/johnny-chess/bin_cpp/
+                chmod +x dist/johnny-chess/bin_cpp/*
+              fi
+              [ -d "Chessis_Master_Bundle" ] && cp -r Chessis_Master_Bundle dist/johnny-chess/
+              [ -f "eco_openings_full.json" ] && cp -f eco_openings_full.json dist/johnny-chess/
+              [ -f "chessthemes.zip" ] && cp -f chessthemes.zip dist/johnny-chess/
+              [ -f "starter_pack.db" ] && cp -f starter_pack.db dist/johnny-chess/
+
+              # Lightweight launcher script for Puppy Linux
+              cat << "LAUNCHEOF" > dist/johnny-chess/launch-johnny-chess.sh
+#!/bin/sh
+APP_DIR="/opt/johnny-chess"
+[ -d "$(dirname "$0")/engines" ] && APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$APP_DIR"
+export JOHNNY_APP_ROOT="$APP_DIR"
+
+"$APP_DIR/johnny-chess" --firefox >/tmp/johnny-chess.log 2>&1 &
+SERVER_PID=$!
+sleep 2
+
+URL="http://127.0.0.1:5000"
+if command -v defaultbrowser >/dev/null 2>&1; then
+  defaultbrowser "$URL" &
+elif command -v palemoon >/dev/null 2>&1; then
+  palemoon "$URL" &
+elif command -v firefox >/dev/null 2>&1; then
+  firefox "$URL" &
+elif command -v xdg-open >/dev/null 2>&1; then
+  xdg-open "$URL" &
+fi
+
+wait "$SERVER_PID"
+LAUNCHEOF
+              chmod +x dist/johnny-chess/launch-johnny-chess.sh
+
+              # Build One-Click .deb with ROX-Filer Desktop Icon + JWM Menu
+              PKG_DIR="pkg_deb/johnny-chess_1.0_${TARGET_ARCH}"
+              rm -rf pkg_deb
+              mkdir -p \
+                "$PKG_DIR/DEBIAN" \
+                "$PKG_DIR/opt/johnny-chess" \
+                "$PKG_DIR/usr/local/bin" \
+                "$PKG_DIR/usr/share/applications" \
+                "$PKG_DIR/usr/share/pixmaps"
+
+              cp -a dist/johnny-chess/. "$PKG_DIR/opt/johnny-chess/"
+              ln -sf /opt/johnny-chess/launch-johnny-chess.sh "$PKG_DIR/usr/local/bin/johnny-chess"
+              cp -f johnny-chess.png "$PKG_DIR/usr/share/pixmaps/johnny-chess.png"
+
+              cat << "DESKTOPEOF" > "$PKG_DIR/usr/share/applications/johnny-chess.desktop"
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Johnny Chess
+Comment=Offline Chess Engine, Analyzer & Tactics Trainer
+Exec=/usr/local/bin/johnny-chess
+Icon=/usr/share/pixmaps/johnny-chess.png
+Terminal=false
+Categories=Game;BoardGame;
+StartupNotify=false
+DESKTOPEOF
+
+              INSTALLED_KB=$(du -sk "$PKG_DIR/opt/johnny-chess" | cut -f1)
+              cat << CTRLEOF > "$PKG_DIR/DEBIAN/control"
+Package: johnny-chess
+Version: 1.0.0
+Section: games
+Priority: optional
+Architecture: ${TARGET_ARCH}
+Installed-Size: ${INSTALLED_KB}
+Maintainer: Johnny Chess <dev@johnnychess.local>
+Description: Johnny Chess Offline Engine & Tactics Trainer (BionicPup Optimized)
+ Low-RAM standalone offline chess studio with Stockfish, Polyglot GM books,
+ game review classifier, and chunked puzzle trainer.
+CTRLEOF
+
+              cat << "POSTEOF" > "$PKG_DIR/DEBIAN/postinst"
+#!/bin/sh
+set -e
+
+APP_NAME="johnny-chess"
+APP_DIR="/opt/${APP_NAME}"
+DESKTOP_FILE="/usr/share/applications/${APP_NAME}.desktop"
+PINBOARD="/root/Choices/ROX-Filer/PuppyPin"
+
+chmod -R 755 "$APP_DIR"
+[ -f "$APP_DIR/engines/stockfish" ] && chmod +x "$APP_DIR/engines/stockfish"
+[ -d "$APP_DIR/bin_cpp" ] && chmod +x "$APP_DIR/bin_cpp/"* 2>/dev/null || true
+
+if [ -d "/root/Desktop" ]; then
+  cp -f "$DESKTOP_FILE" "/root/Desktop/${APP_NAME}.desktop"
+  chmod +x "/root/Desktop/${APP_NAME}.desktop"
+fi
+
+if [ -f "$PINBOARD" ]; then
+  cp -f "$PINBOARD" "${PINBOARD}.bak"
+  if ! grep -q "${APP_NAME}.desktop" "$PINBOARD"; then
+    sed -i "s|</pinboard>|  <icon x=\"128\" y=\"256\" label=\"Johnny Chess\">${DESKTOP_FILE}</icon>\n</pinboard>|" "$PINBOARD"
+  fi
+  if command -v rox >/dev/null 2>&1; then
+    DISPLAY=:0 rox -p "$PINBOARD" >/dev/null 2>&1 || true
+  fi
+fi
+
+if command -v fixmenus >/dev/null 2>&1; then
+  fixmenus >/dev/null 2>&1 || true
+fi
+if command -v jwm >/dev/null 2>&1; then
+  DISPLAY=:0 jwm -restart >/dev/null 2>&1 || true
+fi
+
+exit 0
+POSTEOF
+              chmod 755 "$PKG_DIR/DEBIAN/postinst"
+
+              mkdir -p release_out
+              dpkg-deb --build "$PKG_DIR" "release_out/johnny-chess_1.0.0_${TARGET_ARCH}.deb"
+              ls -lh release_out/
+            '
+
+      - name: Upload BionicPup .deb Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JohnnyChess_BionicPup_${{ matrix.arch }}
+          path: release_out/*.deb
+          retention-days: 30
