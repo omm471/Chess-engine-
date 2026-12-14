@@ -3,7 +3,7 @@ name: Build Johnny Chess Linux Installer (BionicPup32 .deb)
 on:
   workflow_dispatch:
     inputs:
-      target_arch:
+      deb_arch:
         description: 'Target Architecture (i386 = BionicPup32 32-bit, amd64 = BionicPup64 64-bit)'
         required: true
         default: 'i386'
@@ -39,10 +39,10 @@ jobs:
 
       - name: Build BionicPup .deb Installer inside Ubuntu 18.04 (GLIBC 2.27)
         env:
-          TARGET_ARCH: ${{ github.event.inputs.target_arch || 'i386' }}
+          DEB_ARCH: ${{ github.event.inputs.deb_arch || 'i386' }}
           SF_TAG: ${{ github.event.inputs.stockfish_tag || 'sf_15.1' }}
         run: |
-          if [ "$TARGET_ARCH" = "i386" ]; then
+          if [ "$DEB_ARCH" = "i386" ]; then
             DOCKER_IMG="i386/ubuntu:18.04"
             SF_ARCH="x86-32-sse2"
             SF_FALLBACK="x86-32-old"
@@ -59,13 +59,14 @@ jobs:
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             -e DEBIAN_FRONTEND=noninteractive \
-            -e TARGET_ARCH="$TARGET_ARCH" \
+            -e DEB_ARCH="$DEB_ARCH" \
             -e SF_ARCH="$SF_ARCH" \
             -e SF_FALLBACK="$SF_FALLBACK" \
             -e SF_TAG="$SF_TAG" \
             "$DOCKER_IMG" \
             $LINUX_WRAP bash -e -c '
               set -e
+              unset TARGET_ARCH
               ldd --version | head -n 1 || true
               uname -m
 
@@ -119,18 +120,7 @@ jobs:
                 chmod +x "bin_cpp/$base_name"
               done
 
-              python3.7 -c "
-              from PIL import Image, ImageDraw
-              img = Image.new(\"RGBA\", (256, 256), (0, 0, 0, 0))
-              d = ImageDraw.Draw(img)
-              d.rounded_rectangle([10, 10, 246, 246], radius=46, fill=(28, 27, 24, 255), outline=(129, 182, 76, 255), width=12)
-              gold = (240, 193, 92, 255)
-              d.rectangle([120, 42, 136, 78], fill=gold)
-              d.rectangle([106, 52, 150, 66], fill=gold)
-              d.polygon([(62, 172), (54, 100), (96, 128), (128, 84), (160, 128), (202, 100), (194, 172)], fill=gold)
-              d.rounded_rectangle([58, 178, 198, 206], radius=10, fill=(129, 182, 76, 255))
-              img.save(\"johnny-chess.png\", format=\"PNG\")
-              "
+              python3.7 -c '\''from PIL import Image, ImageDraw; img = Image.new("RGBA", (256, 256), (0, 0, 0, 0)); d = ImageDraw.Draw(img); d.rounded_rectangle([10, 10, 246, 246], radius=46, fill=(28, 27, 24, 255), outline=(129, 182, 76, 255), width=12); gold = (240, 193, 92, 255); d.rectangle([120, 42, 136, 78], fill=gold); d.rectangle([106, 52, 150, 66], fill=gold); d.polygon([(62, 172), (54, 100), (96, 128), (128, 84), (160, 128), (202, 100), (194, 172)], fill=gold); d.rounded_rectangle([58, 178, 198, 206], radius=10, fill=(129, 182, 76, 255)); img.save("johnny-chess.png", format="PNG"); print("Icon PNG OK")'\''
 
               PYI_ARGS=(
                 --noconfirm --clean --onedir
@@ -189,7 +179,7 @@ jobs:
                 > dist/johnny-chess/launch-johnny-chess.sh
               chmod +x dist/johnny-chess/launch-johnny-chess.sh
 
-              PKG_DIR="pkg_deb/johnny-chess_1.0_${TARGET_ARCH}"
+              PKG_DIR="pkg_deb/johnny-chess_1.0_${DEB_ARCH}"
               rm -rf pkg_deb
               mkdir -p \
                 "$PKG_DIR/DEBIAN" \
@@ -221,7 +211,7 @@ jobs:
                 "Version: 1.0.0" \
                 "Section: games" \
                 "Priority: optional" \
-                "Architecture: ${TARGET_ARCH}" \
+                "Architecture: ${DEB_ARCH}" \
                 "Installed-Size: ${INSTALLED_KB}" \
                 "Maintainer: Johnny Chess <dev@johnnychess.local>" \
                 "Description: Johnny Chess Offline Engine & Tactics Trainer (BionicPup Optimized)" \
@@ -253,13 +243,13 @@ jobs:
               chmod 755 "$PKG_DIR/DEBIAN/postinst"
 
               mkdir -p release_out
-              dpkg-deb --build "$PKG_DIR" "release_out/johnny-chess_1.0.0_${TARGET_ARCH}.deb"
+              dpkg-deb --build "$PKG_DIR" "release_out/johnny-chess_1.0.0_${DEB_ARCH}.deb"
               ls -lh release_out/
             '
 
       - name: Upload BionicPup .deb Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JohnnyChess_BionicPup_${{ github.event.inputs.target_arch || 'i386' }}
+          name: JohnnyChess_BionicPup_${{ github.event.inputs.deb_arch || 'i386' }}
           path: release_out/*.deb
           retention-days: 30
