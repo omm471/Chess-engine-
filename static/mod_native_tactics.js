@@ -228,11 +228,10 @@
                 bars[i].classList.add("jc-tac-hide");
             }
         }
-        // Hide ALL opening bars & live coach classification bars dynamically
         var allEls = document.querySelectorAll("div, button");
         for (var j = 0; j < allEls.length; j++) {
             var el = allEls[j];
-            if (el.closest && (el.closest("#jc-tac-top-header") || el.closest("#jc-native-tactics-bar") || el.closest("#sidebar-drawer"))) continue;
+            if (el.closest && (el.closest("#jc-tac-top-header") || el.closest("#jc-native-tactics-bar") || el.closest("#sidebar-drawer") || el.closest(".modal-overlay"))) continue;
             var idCls = ((el.id || "") + " " + (el.className || "")).toLowerCase();
             var oc = el.getAttribute("onclick") || "";
             if (
@@ -240,23 +239,23 @@
                 oc.indexOf("OpeningPreview") !== -1 ||
                 /opening|coach-reason|coach-banner|jc-coach|move-coach|classification-banner|acc-banner/.test(idCls)
             ) {
-                if (!el.classList.contains("sidebar-nav-item") && !el.classList.contains("modal-overlay")) {
+                if (!el.classList.contains("sidebar-nav-item")) {
                     el.classList.add("jc-tac-hide");
                 }
             }
-            // Catch ECO / Opening bar ("A00: Starting Position >", "C00: French Defense", etc.)
             var txtClean = (el.textContent || "").replace(/\s+/g, " ").trim();
-            if (txtClean.length > 0 && txtClean.length < 95 && /^[A-E][0-9]{2}:\s/.test(txtClean)) {
-                var barTarget = el.closest(".opening-bar, .chessis-opening-bar, #opening-bar, #chessis-opening-bar") || el;
-                if (barTarget && !barTarget.classList.contains("modal-overlay") && !barTarget.closest("#jc-tac-top-header")) {
-                    barTarget.classList.add("jc-tac-hide");
-                    if (barTarget.parentElement && barTarget.parentElement.children.length <= 3 && barTarget.parentElement.offsetHeight < 56) {
-                        barTarget.parentElement.classList.add("jc-tac-hide");
+            if (txtClean.length > 0 && txtClean.length < 110) {
+                if (/^[A-E][0-9]{2}:\s/.test(txtClean) || /White Acc:/i.test(txtClean)) {
+                    var node = el;
+                    while (node && node.parentElement && node.parentElement !== document.body && node.parentElement.offsetHeight > 0 && node.parentElement.offsetHeight <= 58) {
+                        node = node.parentElement;
+                    }
+                    if (node && !node.closest("#jc-tac-top-header")) {
+                        node.classList.add("jc-tac-hide");
                     }
                 }
             }
         }
-        // Clear any leftover normal-game move badges on board squares
         var oldBadges = document.querySelectorAll(".jc-move-badge, .move-class-badge, .chessis-move-badge");
         for (var k = 0; k < oldBadges.length; k++) {
             oldBadges[k].style.display = "none";
@@ -1024,16 +1023,75 @@
             applyEvalBarVisibility();
         }
         pauseMatchClock();
+        clearTacticsVisuals();
+        if (typeof clearCustomAnnotations === "function") clearCustomAnnotations();
+
+        var startFen = it.fen_initial || it.fen_after_setup;
         game.reset();
-        game.load(it.fen_after_setup || it.fen_initial);
-        window.gameHistory = [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50.0, evalText: "0.0", cp: 0 }];
-        window.historyIndex = 0;
+        game.load(startFen);
+
+        var hist = [{
+            fen: game.fen(),
+            move: null,
+            moveObj: null,
+            soundType: "move",
+            evalScore: 50.0,
+            evalText: "0.0",
+            cp: 0
+        }];
+
+        // Replay full PGN moves so <, >, Play navigation works!
+        var pgnText = String(it.pgn || "").replace(/\[[^\]]*\]/g, " ").replace(/\{[^}]*\}/g, " ");
+        var tokens = pgnText.split(/\s+/).filter(function(t) {
+            return t && !/^\d+\.+$/.test(t) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t);
+        });
+        for (var m = 0; m < tokens.length; m++) {
+            var mvObj = null;
+            try { mvObj = game.move(tokens[m], { sloppy: true }); } catch (e) {}
+            if (!mvObj) break;
+            hist.push({
+                fen: game.fen(),
+                move: { from: mvObj.from, to: mvObj.to },
+                moveObj: mvObj,
+                soundType: mvObj.captured ? "capture" : "move",
+                evalScore: 50.0,
+                evalText: "0.0",
+                cp: 0
+            });
+        }
+
+        // Jump right after opponent's setup move (index 1) so user can play or step forward/backward
+        var startIdx = hist.length > 1 ? 1 : 0;
+        game.load(hist[startIdx].fen);
+        window.gameHistory = hist;
+        window.historyIndex = startIdx;
         window.playerColor = game.turn();
         window.currentBoardOrientation = game.turn();
-        tacticsState.currentPuzzle = { puzzle_id: it.puzzle_id, rating: it.rating, themes: it.themes };
+        window.isBotThinking = false;
+        window.selectedSquare = null;
+        window.currentLegalMoves = [];
+
+        tacticsState.currentPuzzle = {
+            puzzle_id: it.puzzle_id,
+            rating: it.rating,
+            themes: it.themes,
+            fen_initial: it.fen_initial,
+            fen_after_setup: it.fen_after_setup
+        };
+        window.activePuzzle = {
+            id: it.puzzle_id,
+            rating: it.rating,
+            theme: it.themes || "Tactics",
+            initialFen: hist[startIdx].fen,
+            initialHistory: hist.slice(0, startIdx + 1),
+            isRunning: false,
+            busy: false,
+            hintLevel: 0
+        };
+
         if (typeof renderBoard === "function") renderBoard();
         window.enterTacticsFreeAnalysis();
-        setCoachMsg("📜 #" + it.puzzle_id + " (" + it.rating + " Elo • " + it.level + ") — Free Analysis unlocked!", "ana");
+        setCoachMsg("📜 #" + it.puzzle_id + " (" + it.rating + " Elo • " + it.level + ") — Free Analysis & < > Replay ready!", "ana");
     };
 
     window.copyHistoryField = function(idx, field) {
@@ -1199,7 +1257,7 @@
         });
     };
 
-    window.exitNativeTacticsMode = function() {
+    window.exitNativeTacticsMode = function(skipRestore) {
         tacticsState.active = false;
         tacticsState.freeAnalysis = false;
         document.body.classList.remove("jc-tactics-active");
@@ -1212,11 +1270,11 @@
             tacticsState.rushTimerId = null;
         }
         tacticsState.rushActive = false;
-        if (window.activePuzzle) window.activePuzzle.isRunning = false;
+        window.activePuzzle = null;
         window.isAnalysisBranchMode = false;
         clearTacticsVisuals();
 
-        if (tacticsState.savedMatch && typeof game !== "undefined") {
+        if (!skipRestore && tacticsState.savedMatch && typeof game !== "undefined") {
             game.load(tacticsState.savedMatch.fen);
             window.gameHistory = tacticsState.savedMatch.history;
             window.historyIndex = tacticsState.savedMatch.idx;
@@ -1323,5 +1381,63 @@
             var daily = document.getElementById("jc-daily-puzzle-popup");
             if (daily && daily.style.display === "flex") { window.dismissDailyPuzzlePopup(); return; }
         });
+    });
+
+    // Hook startGame, backdrop-click-to-close, and clean Puzzle PGN export
+    window.addEventListener("load", function() {
+        // A) Starting ANY new match immediately exits Tactics Mode cleanly
+        if (typeof window.startGame === "function" && !window.startGame._jcTacWrapped) {
+            var _origStartGame = window.startGame;
+            window.startGame = function() {
+                if (tacticsState.active || document.body.classList.contains("jc-tactics-active") || window.activePuzzle) {
+                    window.exitNativeTacticsMode(true);
+                }
+                return _origStartGame.apply(this, arguments);
+            };
+            window.startGame._jcTacWrapped = true;
+        }
+
+        // B) Clean Puzzle PGN inside Share Modal (replaces "Ana" with actual Puzzle ID & Rating)
+        if (typeof window.openShareModal === "function" && !window.openShareModal._jcTacWrapped) {
+            var _origShare = window.openShareModal;
+            window.openShareModal = function() {
+                var out = _origShare.apply(this, arguments);
+                if (tacticsState.active && tacticsState.currentPuzzle) {
+                    setTimeout(function() {
+                        var pz = tacticsState.currentPuzzle;
+                        var pid = pz.puzzle_id || pz.id || "Tactics";
+                        var rat = pz.rating || tacticsState.targetRating || 1200;
+                        var boxes = document.querySelectorAll("#share-pgn-box, #share-pgn-text, #pgn-box, #share-modal textarea");
+                        for (var i = 0; i < boxes.length; i++) {
+                            var val = boxes[i].value || "";
+                            if (val) {
+                                val = val.replace(/\[Event "[^"]*"\]/, '[Event "Johnny Chess Puzzle #' + pid + '"]');
+                                val = val.replace(/\[Black "[^"]*"\]/, '[Black "Tactics Puzzle (' + rat + ' Elo)"]');
+                                val = val.replace(/\[Opening "[^"]*"\]/, '[Opening "Tactics: ' + (Array.isArray(pz.themes) ? pz.themes.join(", ") : (pz.themes || "Puzzle")) + '"]');
+                                boxes[i].value = val;
+                            }
+                        }
+                    }, 80);
+                }
+                return out;
+            };
+            window.openShareModal._jcTacWrapped = true;
+        }
+    });
+
+    // C) Tap outside on dark backdrop to close Opening Preview & all modals
+    document.addEventListener("click", function(e) {
+        var t = e.target;
+        if (!t) return;
+        if (t.id === "chessis-op-preview-modal" && typeof closeOpeningPreviewModal === "function") {
+            closeOpeningPreviewModal();
+            return;
+        }
+        if (t.id === "jc-history-modal") { window.closePuzzleHistoryModal(); return; }
+        if (t.id === "jc-solved-popup") { window.closeSolvedPopup(true); return; }
+        if (t.id === "jc-daily-puzzle-popup") { window.dismissDailyPuzzlePopup(); return; }
+        if (t.classList && t.classList.contains("modal-overlay") && t.id && typeof closeModal === "function") {
+            closeModal(t.id);
+        }
     });
 })();
