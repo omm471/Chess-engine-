@@ -1,6 +1,15 @@
 (function() {
     "use strict";
 
+    // Protect real match auto-save (chess_active_match) while Tactics Mode is active
+    var _origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, val) {
+        if (this === window.localStorage && key === "chess_active_match" && document.body && document.body.classList.contains("jc-tactics-active")) {
+            return; // Never overwrite real match with a puzzle position!
+        }
+        return _origSetItem.apply(this, arguments);
+    };
+
     function detectPlayerCareerElo() {
         var stored = parseInt(localStorage.getItem("career_elo") || "0", 10);
         if (stored >= 400 && stored <= 3500) return stored;
@@ -235,9 +244,16 @@
                     el.classList.add("jc-tac-hide");
                 }
             }
-            // Also catch ECO banner by text pattern (e.g. "C00: French Defense")
-            if (el.children.length <= 2 && /^[A-E][0-9]{2}:\s/.test((el.textContent || "").trim())) {
-                el.classList.add("jc-tac-hide");
+            // Catch ECO / Opening bar ("A00: Starting Position >", "C00: French Defense", etc.)
+            var txtClean = (el.textContent || "").replace(/\s+/g, " ").trim();
+            if (txtClean.length > 0 && txtClean.length < 95 && /^[A-E][0-9]{2}:\s/.test(txtClean)) {
+                var barTarget = el.closest(".opening-bar, .chessis-opening-bar, #opening-bar, #chessis-opening-bar") || el;
+                if (barTarget && !barTarget.classList.contains("modal-overlay") && !barTarget.closest("#jc-tac-top-header")) {
+                    barTarget.classList.add("jc-tac-hide");
+                    if (barTarget.parentElement && barTarget.parentElement.children.length <= 3 && barTarget.parentElement.offsetHeight < 56) {
+                        barTarget.parentElement.classList.add("jc-tac-hide");
+                    }
+                }
             }
         }
         // Clear any leftover normal-game move badges on board squares
@@ -286,6 +302,9 @@
             "#jc-tac-filter-drawer { display:none; grid-template-columns:1fr 1fr; gap:6px; margin-top:7px; padding-top:7px; border-top:1px solid #2d2b27; }",
             "#jc-tac-filter-drawer.open { display:grid; }",
             "#jc-tac-filter-drawer select { width:100%; background:#141311; border:1px solid #3c3934; color:#fff; padding:6px 7px; border-radius:5px; font-size:11px; }",
+            ".jc-drawer-toggles { grid-column:span 2; display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:2px; }",
+            ".jc-mini-toggle { display:flex; align-items:center; justify-content:space-between; background:#141311; border:1px solid #3c3934; border-radius:5px; padding:6px 8px; font-size:11px; font-weight:700; color:#e6e6e6; cursor:pointer; }",
+            ".jc-mini-toggle input { width:15px; height:15px; accent-color:#81b64c; cursor:pointer; margin:0; }",
 
             /* COMPACT BOTTOM BAR (Only 1 status line + 1 clean 4-button action row) */
             "#jc-native-tactics-bar { display:none; background:#1c1b18; border:1px solid #32302b; border-radius:8px; padding:8px 9px; margin-top:5px; width:100%; box-sizing:border-box; }",
@@ -365,6 +384,10 @@
                     '    <option value="2000">2000 Elo (Expert)</option>',
                     '    <option value="2400">2400+ Elo (Master/GM)</option>',
                     '  </select>',
+                    '  <div class="jc-drawer-toggles">',
+                    '    <label class="jc-mini-toggle"><span>📊 Eval Bar</span><input type="checkbox" id="jc-drawer-eval-chk" onchange="onTacticsEvalBarToggle(this)"></label>',
+                    '    <label class="jc-mini-toggle"><span>🔍 Coach Analysis</span><input type="checkbox" id="jc-drawer-analysis-chk" onchange="onTacticsDrawerAnalysisToggle(this)"></label>',
+                    '  </div>',
                     '</div>'
                 ].join("");
                 targetParent.parentNode.insertBefore(topBar, targetParent);
@@ -532,6 +555,10 @@
         if (langSel) langSel.value = getTacticsLang();
         var evalChk = document.getElementById("setting-tactics-eval-bar");
         if (evalChk) evalChk.checked = isTacticsEvalEnabled();
+        var dEval = document.getElementById("jc-drawer-eval-chk");
+        if (dEval) dEval.checked = isTacticsEvalEnabled();
+        var dAna = document.getElementById("jc-drawer-analysis-chk");
+        if (dAna) dAna.checked = !!tacticsState.freeAnalysis;
 
         updateHintButtonLabel();
         updateMidButton();
@@ -1130,6 +1157,16 @@
     window.onTacticsEvalBarToggle = function(chk) {
         localStorage.setItem("jc_tactics_eval_bar", chk.checked ? "on" : "off");
         applyEvalBarVisibility();
+        syncBadges();
+    };
+
+    window.onTacticsDrawerAnalysisToggle = function(chk) {
+        if (chk.checked) {
+            window.enterTacticsFreeAnalysis();
+        } else {
+            window.retryCurrentPuzzle();
+        }
+        syncBadges();
     };
 
     window.enterNativeTacticsMode = function(opts) {
@@ -1263,5 +1300,28 @@
                 return _origCoach.apply(this, arguments);
             };
         }
+
+        // Keep dynamically updated opening bar hidden while Tactics Mode is active
+        var obs = new MutationObserver(function() {
+            if (document.body.classList.contains("jc-tactics-active")) {
+                tagClutterElements();
+            }
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+
+        // Handle Android/Browser Back button cleanly for open modals
+        window.addEventListener("popstate", function() {
+            var opModal = document.getElementById("chessis-op-preview-modal");
+            if (opModal && opModal.style.display !== "none" && typeof closeOpeningPreviewModal === "function") {
+                closeOpeningPreviewModal();
+                return;
+            }
+            var hist = document.getElementById("jc-history-modal");
+            if (hist && hist.style.display === "flex") { window.closePuzzleHistoryModal(); return; }
+            var solved = document.getElementById("jc-solved-popup");
+            if (solved && solved.style.display === "flex") { window.closeSolvedPopup(true); return; }
+            var daily = document.getElementById("jc-daily-puzzle-popup");
+            if (daily && daily.style.display === "flex") { window.dismissDailyPuzzlePopup(); return; }
+        });
     });
 })();
