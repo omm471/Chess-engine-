@@ -414,7 +414,7 @@ class ChunkedPuzzleEngine(object):
                     FROM puzzle_themes pt
                     JOIN puzzles p ON p.puzzle_id = pt.puzzle_id
                     WHERE pt.theme = ? AND p.rating BETWEEN ? AND ?
-                    ORDER BY RANDOM() LIMIT ?
+                    ORDER BY (CASE WHEN rating >= 2400 AND (themes LIKE '%veryLong%' OR themes LIKE '%long%') THEN 0 ELSE 1 END), RANDOM() LIMIT ?
                     """,
                     (theme, rating_lo, rating_hi, fetch_n),
                 ).fetchall()
@@ -424,7 +424,7 @@ class ChunkedPuzzleEngine(object):
                     SELECT puzzle_id, fen, moves, rating, popularity, themes
                     FROM puzzles
                     WHERE rating BETWEEN ? AND ?
-                    ORDER BY RANDOM() LIMIT ?
+                    ORDER BY (CASE WHEN rating >= 2400 AND (themes LIKE '%veryLong%' OR themes LIKE '%long%') THEN 0 ELSE 1 END), RANDOM() LIMIT ?
                     """,
                     (rating_lo, rating_hi, fetch_n),
                 ).fetchall()
@@ -877,3 +877,5 @@ class ChunkedPuzzleEngine(object):
             conn.close()
 
 # FALLBACK_GM_MASTER_PATCH
+
+# GM_DEEP_LINE_PRIORITY_PATCH

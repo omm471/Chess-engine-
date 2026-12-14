@@ -2250,5 +2250,113 @@
 })();
 </script>
 
+
+<!-- JOHNNY_SF_REASONING_AND_CONVERT_UI -->
+<style>
+  #j-sf-reason-box {
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: #141920;
+    border: 1px solid #2f81f7;
+    border-radius: 8px;
+    font-size: 12px;
+    color: #e6edf3;
+    text-align: left;
+    line-height: 1.45;
+  }
+  #j-sf-reason-box .pv-line {
+    color: #7ee787;
+    font-family: monospace;
+    font-size: 11px;
+    margin-top: 4px;
+    display: block;
+  }
+  #j-convert-btn {
+    margin-top: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    background: #8957e5;
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    font-weight: bold;
+    font-size: 13px;
+    cursor: pointer;
+  }
+</style>
+<script>
+(function() {
+  if (window.__johnnySfReasonHooked) return;
+  window.__johnnySfReasonHooked = true;
+
+  function getCurrentFenSafe() {
+    try {
+      if (typeof game !== "undefined" && game && typeof game.fen === "function") return game.fen();
+      if (window.activePuzzle && window.activePuzzle.fen) return window.activePuzzle.fen;
+    } catch (e) {}
+    return "";
+  }
+
+  function enhanceSolvedModal() {
+    var modals = document.querySelectorAll("div");
+    for (var i = 0; i < modals.length; i++) {
+      var el = modals[i];
+      if (el.textContent && el.textContent.indexOf("Puzzle Solved!") !== -1 && el.querySelector("button")) {
+        if (el.querySelector("#j-sf-reason-box")) return;
+        var fen = getCurrentFenSafe();
+        if (!fen) return;
+
+        var box = document.createElement("div");
+        box.id = "j-sf-reason-box";
+        box.innerHTML = "<strong>Stockfish Deep Reasoning:</strong> Analyzing MultiPV line...";
+        el.appendChild(box);
+
+        var convBtn = document.createElement("button");
+        convBtn.id = "j-convert-btn";
+        convBtn.type = "button";
+        convBtn.textContent = "Play Out vs Stockfish (10-15 Move Conversion)";
+        convBtn.onclick = function() {
+          try {
+            if (typeof window.closePuzzleOverlay === "function") window.closePuzzleOverlay();
+            var closeX = document.querySelector("#puzzle-close-btn, .puzzle-close-x");
+            if (closeX) closeX.click();
+            if (typeof game !== "undefined" && game && typeof game.load === "function") {
+              game.load(fen);
+              if (typeof board !== "undefined" && board && typeof board.position === "function") {
+                board.position(fen);
+              }
+            }
+            if (typeof window.triggerEngineMove === "function") window.triggerEngineMove();
+          } catch (err) {}
+        };
+        el.appendChild(convBtn);
+
+        fetch("/api/puzzles/engine_reasoning", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fen: fen })
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d && d.ok) {
+            box.innerHTML =
+              "<strong>Stockfish MultiPV Reasoning:</strong> " + d.summary +
+              "<span class='pv-line'>Deep Line (6-8 ply): " + d.pv_line + "</span>";
+          } else {
+            box.innerHTML = "<strong>Stockfish Reasoning:</strong> " + ((d && d.error) || "Position already forced.");
+          }
+        })
+        .catch(function() {
+          box.innerHTML = "<strong>Stockfish Reasoning:</strong> Offline / busy.";
+        });
+        return;
+      }
+    }
+  }
+
+  setInterval(enhanceSolvedModal, 900);
+})();
+</script>
+
 </body>
 </html>

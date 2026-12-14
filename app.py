@@ -3782,5 +3782,21 @@ try:
 except Exception as _pe:
     print('[WARN] Puzzle module skipped:', _pe)
 
+
+# --- JOHNNY_ENGINE_REASONING_API ---
+try:
+    from engine_reasoning_connector import analyze_tactic_reasoning as _sf_tactic_reason
+    @app.route("/api/puzzles/engine_reasoning", methods=["POST"])
+    def api_puzzle_engine_reasoning():
+        data = request.get_json(silent=True) or {}
+        fen = data.get("fen", "")
+        played = data.get("move", "")
+        if not fen:
+            return jsonify({"ok": False, "error": "Missing FEN"}), 400
+        return jsonify(_sf_tactic_reason(fen, played))
+except Exception as _erc_err:
+    print("Engine reasoning connector warning:", _erc_err)
+# --- END_JOHNNY_ENGINE_REASONING_API ---
+
 if __name__ == '__main__':
     run_johnny_chess()
