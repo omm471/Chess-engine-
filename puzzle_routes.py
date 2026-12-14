@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import os
 import sys
+import datetime
 import chess
 from flask import Blueprint, jsonify, request, redirect
 from chunked_puzzle_engine import ChunkedPuzzleEngine, STORE_CATALOG, TRACKS
@@ -22,7 +23,110 @@ PIECE_NAMES = {
     chess.KING: "King",
 }
 
-def _build_chessbase_hint(puzzle_id, step_index, level):
+PIECE_NAMES_HI = {
+    chess.PAWN: "प्यादा (Pawn)",
+    chess.KNIGHT: "घोड़ा (Knight)",
+    chess.BISHOP: "ऊँट (Bishop)",
+    chess.ROOK: "हाथी (Rook)",
+    chess.QUEEN: "वज़ीर (Queen)",
+    chess.KING: "राजा (King)",
+}
+
+def _level_from_rating(r):
+    r = int(r or 1200)
+    if r < 1000:
+        return "Beginner"
+    if r < 1400:
+        return "Intermediate"
+    if r < 1800:
+        return "Club / Advanced"
+    if r < 2200:
+        return "Expert / Master"
+    return "Grandmaster"
+
+def _ensure_history_table():
+    conn = engine._uconn()
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS puzzle_history_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                puzzle_id TEXT,
+                rating INTEGER,
+                level TEXT,
+                themes TEXT,
+                fen_initial TEXT,
+                fen_after_setup TEXT,
+                pgn TEXT,
+                solved INTEGER DEFAULT 1,
+                solved_at TEXT
+            )
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+_ensure_history_table()
+
+def _build_puzzle_pgn(fen_initial, moves_list):
+    try:
+        board = chess.Board(fen_initial)
+        san_tokens = []
+        for idx, uci in enumerate(moves_list):
+            mv = chess.Move.from_uci(uci)
+            if mv not in board.legal_moves:
+                break
+            move_no = board.fullmove_number
+            san = board.san(mv)
+            if board.turn == chess.WHITE:
+                san_tokens.append(f"{move_no}. {san}")
+            else:
+                if idx == 0:
+                    san_tokens.append(f"{move_no}... {san}")
+                else:
+                    san_tokens.append(san)
+            board.push(mv)
+        return f'[FEN "{fen_initial}"]\n\n' + " ".join(san_tokens)
+    except Exception:
+        return f'[FEN "{fen_initial}"]\n\n' + " ".join(moves_list)
+
+def _save_puzzle_history(raw, solved=1):
+    try:
+        _ensure_history_table()
+        moves = raw["moves"].split()
+        fen_init = raw["fen"]
+        board = chess.Board(fen_init)
+        if moves:
+            try:
+                board.push(chess.Move.from_uci(moves[0]))
+            except Exception:
+                pass
+        fen_after = board.fen()
+        pgn_str = _build_puzzle_pgn(fen_init, moves)
+        rating = int(raw.get("rating", 1200))
+        level = _level_from_rating(rating)
+        themes = str(raw.get("themes", ""))
+        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+        conn = engine._uconn()
+        try:
+            conn.execute(
+                """
+                INSERT INTO puzzle_history_log
+                    (puzzle_id, rating, level, themes, fen_initial, fen_after_setup, pgn, solved, solved_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (raw["puzzle_id"], rating, level, themes, fen_init, fen_after, pgn_str, int(solved), now_str),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return pgn_str, level
+    except Exception:
+        return "", _level_from_rating(raw.get("rating", 1200))
+
+def _build_chessbase_hint(puzzle_id, step_index, level, lang="en"):
     raw = engine._fetch_by_id(puzzle_id)
     if not raw:
         return {"ok": False, "error": "Puzzle not found"}
@@ -40,40 +144,67 @@ def _build_chessbase_hint(puzzle_id, step_index, level):
     from_sq = uci[:2]
     to_sq = uci[2:4]
     piece = board.piece_at(mv.from_square)
-    piece_name = PIECE_NAMES.get(piece.piece_type, "Piece") if piece else "Piece"
+    p_en = PIECE_NAMES.get(piece.piece_type, "Piece") if piece else "Piece"
+    p_hi = PIECE_NAMES_HI.get(piece.piece_type, "मोहरा") if piece else "मोहरा"
     san = board.san(mv)
     is_cap = board.is_capture(mv)
     captured = board.piece_at(mv.to_square)
-    cap_name = PIECE_NAMES.get(captured.piece_type, "piece") if captured else ("Pawn" if is_cap else "")
+    cap_en = PIECE_NAMES.get(captured.piece_type, "piece") if captured else ("Pawn" if is_cap else "")
     gives_check = board.gives_check(mv)
     board_after = board.copy(stack=False)
     board_after.push(mv)
     is_mate = board_after.is_checkmate()
     theme_hint = themes[0] if themes else "tactics"
 
-    # Level 1: Position-aware strategic/tactical clue (no square spoiled)
     if level <= 1:
-        if is_mate:
-            msg = f"Hint 1/3 (Clue): There is an immediate CHECKMATE on the board! Look for a decisive strike against the King ({theme_hint})."
-        elif gives_check and is_cap:
-            msg = f"Hint 1/3 (Clue): Look for a forcing CHECK that also captures opponent material ({theme_hint})."
-        elif gives_check:
-            msg = f"Hint 1/3 (Clue): Look for a forcing CHECK to restrict the opponent's King ({theme_hint})."
-        elif mv.promotion:
-            msg = f"Hint 1/3 (Clue): Focus on your passed Pawn — promotion decides this position ({theme_hint})."
-        elif is_cap:
-            msg = f"Hint 1/3 (Clue): Look for a tactical capture targeting the opponent's {cap_name} ({theme_hint})."
+        if lang == "hi":
+            if is_mate:
+                msg = f"संकेत 1/3: बोर्ड पर सीधी चेकमेट है! विपक्षी राजा पर निर्णायक हमला खोजें ({theme_hint})।"
+            elif gives_check:
+                msg = f"संकेत 1/3: विपक्षी राजा को घेरने के लिए ज़बरदस्त चेक (Check) खोजें ({theme_hint})।"
+            elif is_cap:
+                msg = f"संकेत 1/3: विपक्षी के {cap_en} पर टैक्टिकल कैप्चर का मौका देखें ({theme_hint})।"
+            else:
+                msg = f"संकेत 1/3: एक शांत लेकिन जीत दिलाने वाली चाल खोजें जो अजेय ख़तरा बनाए ({theme_hint})।"
+        elif lang == "hinglish":
+            if is_mate:
+                msg = f"Hint 1/3: Board par seedha CHECKMATE hai! King par decisive strike dhoondhein ({theme_hint})."
+            elif gives_check:
+                msg = f"Hint 1/3: Opponent ke King ko restrict karne ke liye forcing CHECK dekhein ({theme_hint})."
+            elif is_cap:
+                msg = f"Hint 1/3: Opponent ke {cap_en} par tactical capture ka mauka dekhein ({theme_hint})."
+            else:
+                msg = f"Hint 1/3: Quiet winning move dhoondhein jo unstoppable threat banaye ({theme_hint})."
         else:
-            msg = f"Hint 1/3 (Clue): Look for a quiet winning move that creates an unstoppable threat ({theme_hint})."
+            if is_mate:
+                msg = f"Hint 1/3 (Clue): There is an immediate CHECKMATE on the board ({theme_hint})."
+            elif gives_check and is_cap:
+                msg = f"Hint 1/3 (Clue): Look for a forcing CHECK that also wins material ({theme_hint})."
+            elif gives_check:
+                msg = f"Hint 1/3 (Clue): Look for a forcing CHECK to restrict the opponent's King ({theme_hint})."
+            elif mv.promotion:
+                msg = f"Hint 1/3 (Clue): Focus on your passed Pawn — promotion decides the position ({theme_hint})."
+            elif is_cap:
+                msg = f"Hint 1/3 (Clue): Look for a tactical capture targeting the opponent's {cap_en} ({theme_hint})."
+            else:
+                msg = f"Hint 1/3 (Clue): Look for a quiet winning move creating an unstoppable threat ({theme_hint})."
         return {"ok": True, "level": 1, "hint": msg}
 
-    # Level 2: Exact piece & origin square to highlight
     if level == 2:
-        msg = f"Hint 2/3 (Piece): Move your {piece_name} on {from_sq.upper()}."
-        return {"ok": True, "level": 2, "from_sq": from_sq, "piece": piece_name, "hint": msg}
+        if lang == "hi":
+            msg = f"संकेत 2/3 (मोहरा): {from_sq.upper()} पर रखे अपने {p_hi} को चलें।"
+        elif lang == "hinglish":
+            msg = f"Hint 2/3 (Piece): {from_sq.upper()} par rakhe apne {p_en} ko move karein."
+        else:
+            msg = f"Hint 2/3 (Piece): Move your {p_en} on {from_sq.upper()}."
+        return {"ok": True, "level": 2, "from_sq": from_sq, "piece": p_en, "hint": msg}
 
-    # Level 3: Full arrow + SAN
-    msg = f"Hint 3/3 (Arrow): Play {san} ({from_sq.upper()} → {to_sq.upper()})."
+    if lang == "hi":
+        msg = f"संकेत 3/3 (ऐरो): सही चाल {san} ({from_sq.upper()} → {to_sq.upper()}) चलें।"
+    elif lang == "hinglish":
+        msg = f"Hint 3/3 (Arrow): Best move {san} ({from_sq.upper()} → {to_sq.upper()}) khelein."
+    else:
+        msg = f"Hint 3/3 (Arrow): Play {san} ({from_sq.upper()} → {to_sq.upper()})."
     return {
         "ok": True,
         "level": 3,
@@ -83,6 +214,26 @@ def _build_chessbase_hint(puzzle_id, step_index, level):
         "to_sq": to_sq,
         "hint": msg,
     }
+
+def _format_move_feedback(is_correct, is_solved, lang, themes, move_san=""):
+    th = themes[0] if themes else "tactics"
+    if not is_correct:
+        if lang == "hi":
+            return "✘ यह सर्वश्रेष्ठ चाल नहीं है! दोबारा कोशिश करें या Hint लें।"
+        if lang == "hinglish":
+            return "✘ Galat chaal! Dobara try karein ya Hint lein."
+        return "✘ Not the best move! Try again or tap Hint."
+    if is_solved:
+        if lang == "hi":
+            return f"★ शानदार! पज़ल हल हो गया ({th})।"
+        if lang == "hinglish":
+            return f"★ Brilliant! Puzzle solve ho gaya ({th})."
+        return f"★ Brilliant! Puzzle solved cleanly ({th})."
+    if lang == "hi":
+        return f"★ बेहतरीन चाल ({move_san})! विपक्षी जवाब दे रहा है..."
+    if lang == "hinglish":
+        return f"★ Best move ({move_san})! Opponent reply kar raha hai..."
+    return f"★ Best move ({move_san})! Opponent replying..."
 
 @puzzle_bp.route("/puzzles")
 def puzzles_page():
@@ -123,22 +274,93 @@ def api_next():
 @puzzle_bp.route("/api/puzzles/validate", methods=["POST"])
 def api_validate():
     d = request.get_json(force=True)
+    puzzle_id = d["puzzle_id"]
+    step_index = int(d["step_index"])
+    move_uci = d["move_uci"]
+    mode = d.get("mode", "rated")
+    lang = d.get("lang", "en")
+
+    # Fetch raw puzzle BEFORE validate_move (which may flush it from RAM when solved)
+    raw = engine._fetch_by_id(puzzle_id)
+    moves = raw["moves"].split() if raw else []
+    themes = raw["themes"].split() if raw else []
+
     res = engine.validate_move(
-        puzzle_id=d["puzzle_id"],
-        step_index=int(d["step_index"]),
-        move_uci=d["move_uci"],
-        mode=d.get("mode", "rated"),
+        puzzle_id=puzzle_id,
+        step_index=step_index,
+        move_uci=move_uci,
+        mode=mode,
         used_hint=bool(d.get("used_hint", False)),
         first_attempt=bool(d.get("first_attempt", True)),
     )
+
     if isinstance(res, dict):
+        is_correct = bool(res.get("correct"))
+        is_solved = bool(res.get("solved"))
+        move_san = move_uci
+        reply_uci = ""
+        reply_san = ""
+
+        if raw and is_correct:
+            try:
+                b = chess.Board(raw["fen"])
+                for i in range(step_index):
+                    b.push(chess.Move.from_uci(moves[i]))
+                umv = chess.Move.from_uci(move_uci)
+                if umv in b.legal_moves:
+                    move_san = b.san(umv)
+                    b.push(umv)
+                if not is_solved and (step_index + 1) < len(moves):
+                    reply_uci = moves[step_index + 1]
+                    rmv = chess.Move.from_uci(reply_uci)
+                    if rmv in b.legal_moves:
+                        reply_san = b.san(rmv)
+            except Exception:
+                pass
+
+        # Guarantee reply_move is always returned on multi-move puzzles
+        if is_correct and not is_solved and reply_uci:
+            res["reply_move"] = reply_uci
+            res["reply_san"] = reply_san
+
+        res["move_san"] = move_san
+        res["feedback"] = _format_move_feedback(is_correct, is_solved, lang, themes, move_san)
+
+        if raw and is_solved:
+            pgn_str, lvl = _save_puzzle_history(raw, solved=1)
+            res["pgn"] = pgn_str
+            res["level"] = lvl
+
         res["profile"] = engine.get_profile()
     return jsonify(res)
 
 @puzzle_bp.route("/api/puzzles/hint", methods=["POST"])
 def api_hint():
     d = request.get_json(force=True)
-    return jsonify(_build_chessbase_hint(d["puzzle_id"], int(d["step_index"]), int(d.get("level", 1))))
+    return jsonify(_build_chessbase_hint(
+        d["puzzle_id"],
+        int(d["step_index"]),
+        int(d.get("level", 1)),
+        lang=d.get("lang", "en"),
+    ))
+
+@puzzle_bp.route("/api/puzzles/history")
+def api_history():
+    _ensure_history_table()
+    conn = engine._uconn()
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, puzzle_id, rating, level, themes, fen_initial, fen_after_setup, pgn, solved, solved_at
+            FROM puzzle_history_log
+            ORDER BY id DESC
+            LIMIT 150
+            """
+        ).fetchall()
+        items = [dict(r) for r in rows]
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "count": len(items), "history": items})
 
 @puzzle_bp.route("/api/puzzles/skip", methods=["POST"])
 def api_skip():

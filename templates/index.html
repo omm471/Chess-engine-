@@ -634,6 +634,7 @@
         <button class="sidebar-nav-item" id="sidebar-premove-btn" onclick="togglePremoveMode()"><span>⚡ Multi-Premove</span><span id="sidebar-premove-val" style="color:#81b64c;">ON</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); takebackMove();"><span>↩ Takeback Move</span><span></span></button>
         <button class="sidebar-nav-item" style="border-color:#81b64c; color:#a4e066;" onclick="toggleSidebarDrawer(false); enterNativeTacticsMode();"><span>🧩 Tactics &amp; Puzzles (59.3L)</span><span>→</span></button>
+          <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openPuzzleHistoryModal();"><span>📜 Solved Puzzles History</span><span>→</span></button>
           <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openOpeningTrainerModal();"><span>📖 Opening Explorer</span><span>→</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openMatchVaultModal();"><span>🗂 Saved Games Archive</span><span>→</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openShareModal();"><span>📤 Export / Share PGN</span><span>→</span></button>
@@ -1049,6 +1050,24 @@
                 <option value="2100">2100 Elo</option>
                 <option value="2400">2400 Elo</option>
             </select>
+        </div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Tactics Hint &amp; Feedback Language</div>
+                <div class="chessis-row-sub">Choose English, Hinglish, or Hindi for hints</div>
+            </div>
+            <select id="setting-tactics-lang" onchange="onTacticsLangChange(this)">
+                <option value="en" selected>English</option>
+                <option value="hinglish">Hinglish</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+            </select>
+        </div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Show Eval Bar in Tactics (Optional)</div>
+                <div class="chessis-row-sub">OFF by default so the bar doesn't spoil tactics</div>
+            </div>
+            <label class="switch-toggle"><input type="checkbox" id="setting-tactics-eval-bar" onchange="onTacticsEvalBarToggle(this)"><span class="switch-slider"></span></label>
         </div>
         <div class="chessis-row">
             <div>
@@ -2123,6 +2142,6 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis47"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=5"></script>
+    <script src="/static/mod_native_tactics.js?v=6"></script>
 </body>
 </html>
