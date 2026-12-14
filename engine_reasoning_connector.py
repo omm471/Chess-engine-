@@ -20,14 +20,14 @@ def _find_sf_binary():
     return None
 
 def _score_to_cp(score_obj, turn):
-    pov = score_obj.pov(turn)
+    pov = score_obj.white()
     if pov.is_mate():
         m = pov.mate()
         return (10000 - abs(m) * 10) if m > 0 else (-10000 + abs(m) * 10)
     return int(pov.score(mate_score=10000) or 0)
 
 def _format_score(score_obj, turn):
-    pov = score_obj.pov(turn)
+    pov = score_obj.white()
     if pov.is_mate():
         m = pov.mate()
         return ("+M" + str(abs(m))) if m > 0 else ("-M" + str(abs(m)))
@@ -127,9 +127,11 @@ def analyze_tactic_reasoning(fen, played_uci=None, depth=12, time_limit=0.22):
                 motif = "Quiet GM Move (Non-obvious)"
 
             only_move_tag = "Only Winning Move! " if gap_cp >= 180 else ""
-            summary = "%s%s (%s) [%s]. %s" % (
+            turn_lbl = "White" if board.turn == chess.WHITE else "Black"
+            summary = "%s%s to play %s (%s) [%s]. %s" % (only_move_tag, turn_lbl, best_san, best_eval_str, motif, alt_text)
+            _unused = ("%s%s (%s) [%s]. %s" % (
                 only_move_tag, best_san, best_eval_str, motif, alt_text
-            )
+            ))
 
             res = {
                 "ok": True,

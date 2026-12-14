@@ -2251,10 +2251,12 @@
 </script>
 
 
+
+
 <!-- JOHNNY_SF_REASONING_AND_CONVERT_UI -->
 <style>
   #j-sf-reason-box {
-    margin-top: 8px;
+    margin-top: 10px;
     padding: 8px 10px;
     background: #141920;
     border: 1px solid #2f81f7;
@@ -2262,7 +2264,9 @@
     font-size: 12px;
     color: #e6edf3;
     text-align: left;
-    line-height: 1.45;
+    line-height: 1.4;
+    width: 100%;
+    box-sizing: border-box;
   }
   #j-sf-reason-box .pv-line {
     color: #7ee787;
@@ -2270,24 +2274,27 @@
     font-size: 11px;
     margin-top: 4px;
     display: block;
+    word-break: break-word;
   }
   #j-convert-btn {
     margin-top: 8px;
     width: 100%;
-    padding: 8px 10px;
+    padding: 9px 10px;
     background: #8957e5;
     color: #fff;
     border: none;
-    border-radius: 7px;
+    border-radius: 8px;
     font-weight: bold;
     font-size: 13px;
     cursor: pointer;
+    display: block;
+    box-sizing: border-box;
   }
 </style>
 <script>
 (function() {
-  if (window.__johnnySfReasonHooked) return;
-  window.__johnnySfReasonHooked = true;
+  if (window.__johnnySfReasonV2) return;
+  window.__johnnySfReasonV2 = true;
 
   function getCurrentFenSafe() {
     try {
@@ -2297,66 +2304,76 @@
     return "";
   }
 
-  function enhanceSolvedModal() {
-    var modals = document.querySelectorAll("div");
-    for (var i = 0; i < modals.length; i++) {
-      var el = modals[i];
-      if (el.textContent && el.textContent.indexOf("Puzzle Solved!") !== -1 && el.querySelector("button")) {
-        if (el.querySelector("#j-sf-reason-box")) return;
-        var fen = getCurrentFenSafe();
-        if (!fen) return;
-
-        var box = document.createElement("div");
-        box.id = "j-sf-reason-box";
-        box.innerHTML = "<strong>Stockfish Deep Reasoning:</strong> Analyzing MultiPV line...";
-        el.appendChild(box);
-
-        var convBtn = document.createElement("button");
-        convBtn.id = "j-convert-btn";
-        convBtn.type = "button";
-        convBtn.textContent = "Play Out vs Stockfish (10-15 Move Conversion)";
-        convBtn.onclick = function() {
-          try {
-            if (typeof window.closePuzzleOverlay === "function") window.closePuzzleOverlay();
-            var closeX = document.querySelector("#puzzle-close-btn, .puzzle-close-x");
-            if (closeX) closeX.click();
-            if (typeof game !== "undefined" && game && typeof game.load === "function") {
-              game.load(fen);
-              if (typeof board !== "undefined" && board && typeof board.position === "function") {
-                board.position(fen);
-              }
-            }
-            if (typeof window.triggerEngineMove === "function") window.triggerEngineMove();
-          } catch (err) {}
-        };
-        el.appendChild(convBtn);
-
-        fetch("/api/puzzles/engine_reasoning", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fen: fen })
-        })
-        .then(function(r) { return r.json(); })
-        .then(function(d) {
-          if (d && d.ok) {
-            box.innerHTML =
-              "<strong>Stockfish MultiPV Reasoning:</strong> " + d.summary +
-              "<span class='pv-line'>Deep Line (6-8 ply): " + d.pv_line + "</span>";
-          } else {
-            box.innerHTML = "<strong>Stockfish Reasoning:</strong> " + ((d && d.error) || "Position already forced.");
-          }
-        })
-        .catch(function() {
-          box.innerHTML = "<strong>Stockfish Reasoning:</strong> Offline / busy.";
-        });
-        return;
+  function findInnerSolvedCard() {
+    var all = document.querySelectorAll("div");
+    var best = null;
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el.offsetParent) continue;
+      var txt = el.textContent || "";
+      if (txt.indexOf("Puzzle Solved!") !== -1 && el.querySelector("button")) {
+        // Pick the innermost card (not the full-screen flex backdrop)
+        if (!best || best.contains(el)) best = el;
       }
     }
+    return best;
   }
 
-  setInterval(enhanceSolvedModal, 900);
+  function enhanceSolvedModal() {
+    var card = findInnerSolvedCard();
+    if (!card || card.querySelector("#j-sf-reason-box")) return;
+    var fen = getCurrentFenSafe();
+    if (!fen) return;
+
+    // Ensure card stacks vertically and stays readable on mobile
+    card.style.maxHeight = "88vh";
+    card.style.overflowY = "auto";
+
+    var box = document.createElement("div");
+    box.id = "j-sf-reason-box";
+    box.innerHTML = "<strong>Stockfish MultiPV:</strong> Analyzing continuation...";
+    card.appendChild(box);
+
+    var convBtn = document.createElement("button");
+    convBtn.id = "j-convert-btn";
+    convBtn.type = "button";
+    convBtn.textContent = "Play Out vs Stockfish (10-15 Moves)";
+    convBtn.onclick = function() {
+      try {
+        if (typeof window.closePuzzleOverlay === "function") window.closePuzzleOverlay();
+        var closeX = document.querySelector("#puzzle-close-btn, .puzzle-close-x");
+        if (closeX) closeX.click();
+        if (typeof game !== "undefined" && game && typeof game.load === "function") {
+          game.load(fen);
+          if (typeof board !== "undefined" && board && typeof board.position === "function") board.position(fen);
+        }
+        if (typeof window.triggerEngineMove === "function") window.triggerEngineMove();
+      } catch (err) {}
+    };
+    card.appendChild(convBtn);
+
+    fetch("/api/puzzles/engine_reasoning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fen: fen })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (d && d.ok) {
+        box.innerHTML =
+          "<strong>Stockfish MultiPV:</strong> " + d.summary +
+          "<span class='pv-line'>Line: " + d.pv_line + "</span>";
+      } else {
+        box.innerHTML = "<strong>Stockfish:</strong> " + ((d && d.error) || "Position forced.");
+      }
+    })
+    .catch(function() {
+      box.innerHTML = "<strong>Stockfish:</strong> Busy.";
+    });
+  }
+
+  setInterval(enhanceSolvedModal, 800);
 })();
 </script>
-
 </body>
 </html>
