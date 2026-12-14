@@ -633,7 +633,7 @@
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openDeepReport();"><span>📊 Full Game Report</span><span>→</span></button>
         <button class="sidebar-nav-item" id="sidebar-premove-btn" onclick="togglePremoveMode()"><span>⚡ Multi-Premove</span><span id="sidebar-premove-val" style="color:#81b64c;">ON</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); takebackMove();"><span>↩ Takeback Move</span><span></span></button>
-        <button class="menu-btn" onclick="window.location.href='/puzzles'" style="background:linear-gradient(135deg,#2e7d32,#1b5e20);color:#fff;font-weight:700;margin-bottom:8px;width:100%;padding:12px;border:none;border-radius:8px;text-align:left;cursor:pointer;">🧩 Tactics &amp; Puzzles (59L) <span>→</span></button>
+        <button class="sidebar-nav-item" style="border-color:#81b64c; color:#a4e066;" onclick="toggleSidebarDrawer(false); enterNativeTacticsMode();"><span>🧩 Tactics &amp; Puzzles (59.3L)</span><span>→</span></button>
           <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openOpeningTrainerModal();"><span>📖 Opening Explorer</span><span>→</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openMatchVaultModal();"><span>🗂 Saved Games Archive</span><span>→</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openShareModal();"><span>📤 Export / Share PGN</span><span>→</span></button>
@@ -1025,7 +1025,42 @@
                 </select>
             </div>
 
-            <div class="chessis-sec-title">Board, Audio & Optional Helpers</div>
+            <div class="chessis-sec-title">Tactics &amp; Puzzles (59.3 Lakh Native Board)</div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Open Tactics on Main Board</div>
+                <div id="setting-tactics-db-status" class="chessis-row-sub">59.3L Lichess Puzzles • Native Pieces, Sound &amp; Hint Arrows</div>
+            </div>
+            <button type="button" onclick="closeModal('settings-modal'); enterNativeTacticsMode();" style="background:#81b64c;color:#111;border:none;padding:7px 12px;border-radius:5px;font-weight:700;font-size:11.5px;cursor:pointer;">▶ Start Tactics</button>
+        </div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Target Puzzle Rating</div>
+                <div class="chessis-row-sub">Matches puzzles to your chosen Elo level</div>
+            </div>
+            <select id="setting-tactics-rating" onchange="onNativeTacticsRatingChange(parseInt(this.value, 10))">
+                <option value="400">400 Elo</option>
+                <option value="800">800 Elo</option>
+                <option value="1000">1000 Elo</option>
+                <option value="1200" selected>1200 Elo</option>
+                <option value="1500">1500 Elo</option>
+                <option value="1800">1800 Elo</option>
+                <option value="2100">2100 Elo</option>
+                <option value="2400">2400 Elo</option>
+            </select>
+        </div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Auto Daily Puzzle Popup</div>
+                <div class="chessis-row-sub">Automatically pops up when date/day changes (dismissible)</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+                <button type="button" onclick="showDailyPuzzlePopup(true)" style="background:#262421;border:1px solid #444;color:#ddd;padding:4px 8px;border-radius:4px;font-size:10.5px;cursor:pointer;">Preview</button>
+                <label class="switch-toggle"><input type="checkbox" id="setting-auto-daily-puzzle" checked onchange="toggleAutoDailyPuzzleSetting(this)"><span class="switch-slider"></span></label>
+            </div>
+        </div>
+
+        <div class="chessis-sec-title">Board, Audio & Optional Helpers</div>
             <div class="chessis-row"><div class="chessis-row-title">Board Theme</div>
                 <select id="setting-board-theme" onchange="applyThemeAndPieces()">
                     <option value="theme-green" selected>Classic Green</option>
@@ -2087,5 +2122,6 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis47"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
+    <script src="/static/mod_native_tactics.js?v=1"></script>
 </body>
 </html>

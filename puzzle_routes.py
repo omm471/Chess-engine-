@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import os
 import sys
-from flask import Blueprint, jsonify, request, render_template
+from flask import Blueprint, jsonify, request, redirect
 from chunked_puzzle_engine import ChunkedPuzzleEngine, STORE_CATALOG, TRACKS
 
 def _app_base_dir():
@@ -15,7 +15,7 @@ engine = ChunkedPuzzleEngine(app_root=_app_base_dir())
 
 @puzzle_bp.route("/puzzles")
 def puzzles_page():
-    return render_template("puzzles.html")
+    return redirect("/?tactics=1")
 
 
 @puzzle_bp.route("/api/puzzles/dashboard")

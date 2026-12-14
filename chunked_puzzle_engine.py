@@ -281,6 +281,9 @@ class ChunkedPuzzleEngine(object):
             r"D:\puzzles_bundle",
             r"E:\JohnnyChess_Puzzles",
             r"E:\JohnnyChess_Puzzles\puzzles_bundle",
+            "/mnt/home/JohnnyChess_Puzzles",
+            "/mnt/home/JohnnyChess_Puzzles/puzzles_bundle",
+            "/mnt/home/puzzles_bundle",
         ]
         for path in candidates:
             if self._is_valid_bundle(path):
