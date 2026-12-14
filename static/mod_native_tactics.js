@@ -283,6 +283,7 @@
             "body.jc-tactics-active #multipv-bar { display:none !important; }",
             "body.jc-tactics-active #chessis-branch-bar { display:none !important; }",
             "body.jc-tactics-active .jc-tac-hide { display:none !important; }",
+            "body.jc-tactics-active #chessis-op-title, body.jc-tactics-active #opening-bar, body.jc-tactics-active #opening-preview-modal, body.jc-tactics-active #setting-opening-mode, body.jc-tactics-active #trainer-opening-preview, body.jc-tactics-active #trainer-opening-select { display:none !important; }",
             "body.jc-tactics-active:not(.jc-tactics-show-eval) #eval-wrapper { display:none !important; }",
             "body.jc-tactics-active .bottom-player-bar { display:none !important; }",
 
@@ -780,10 +781,16 @@
             return true;
         }
 
-        // Play authentic chess piece move/capture/check sound immediately!
+        // Play single clean move/capture/check sound (avoid double game-end on checkmate)
         if (window.gameHistory && window.gameHistory.length > 0) {
             var lastRec = window.gameHistory[window.gameHistory.length - 1];
-            if (lastRec && lastRec.moveObj) playNativeMoveSnd(lastRec.moveObj);
+            if (lastRec && lastRec.moveObj) {
+                if (typeof game !== "undefined" && game.in_checkmate && game.in_checkmate()) {
+                    // Checkmate sound will play ONCE on validation below
+                } else {
+                    playNativeMoveSnd(lastRec.moveObj);
+                }
+            }
         }
         pz.busy = true;
         clearTacticsVisuals();
@@ -1438,6 +1445,91 @@
         if (t.id === "jc-daily-puzzle-popup") { window.dismissDailyPuzzlePopup(); return; }
         if (t.classList && t.classList.contains("modal-overlay") && t.id && typeof closeModal === "function") {
             closeModal(t.id);
+        }
+    });
+
+    // =========================================================================
+    // 1. PROMOTION & PIECE OVERLAP GLITCH GUARD (Works in ALL modes & matches!)
+    // 2. FREE ANALYSIS / HISTORY LIVE EVAL BAR & MOVE SOUND SYNC
+    // =========================================================================
+    function sanitizeBoardPiecesDOM() {
+        var boardEl = document.getElementById("board");
+        if (!boardEl) return;
+        // Remove any duplicate piece elements stacked inside the same square
+        var squares = boardEl.querySelectorAll("[data-square], .square-55d63, .square");
+        for (var i = 0; i < squares.length; i++) {
+            var sq = squares[i];
+            var pieces = sq.querySelectorAll("img.piece, img[data-piece], .piece-417db, .chess-piece");
+            if (pieces.length > 1) {
+                for (var j = 0; j < pieces.length - 1; j++) {
+                    pieces[j].remove();
+                }
+            }
+        }
+        // Clean up any stale flying animation ghosts left behind after promotion/capture
+        var ghosts = document.querySelectorAll(".jc-flying-piece, .flying-piece, .piece-ghost, .anim-piece");
+        for (var g = 0; g < ghosts.length; g++) {
+            if (ghosts[g].dataset && ghosts[g].dataset.jcStamp) {
+                if (Date.now() - parseInt(ghosts[g].dataset.jcStamp, 10) > 420) {
+                    ghosts[g].remove();
+                }
+            } else {
+                ghosts[g].dataset.jcStamp = String(Date.now());
+            }
+        }
+    }
+
+    var _lastEvalFen = "";
+    var _evalDebounceId = null;
+    var _lastHistIdx = -1;
+    var _promoResyncId = null;
+
+    window.addEventListener("load", function() {
+        if (typeof window.renderBoard === "function" && !window.renderBoard._jcPolishWrapped) {
+            var _prevRender = window.renderBoard;
+            window.renderBoard = function() {
+                var out = _prevRender.apply(this, arguments);
+                try {
+                    sanitizeBoardPiecesDOM();
+
+                    // Force crisp re-sync after any pawn promotion so promoted piece NEVER overlaps!
+                    if (window.gameHistory && typeof window.historyIndex === "number") {
+                        var rec = window.gameHistory[window.historyIndex];
+                        if (rec && rec.moveObj && (rec.moveObj.promotion || (rec.moveObj.flags && rec.moveObj.flags.indexOf("p") !== -1))) {
+                            if (_promoResyncId) clearTimeout(_promoResyncId);
+                            _promoResyncId = setTimeout(function() {
+                                sanitizeBoardPiecesDOM();
+                                _prevRender.apply(window, []);
+                                sanitizeBoardPiecesDOM();
+                            }, 340);
+                        }
+
+                        // Play sound in Tactics Free Analysis / History when stepping with < > or moving freely
+                        if (tacticsState.active && tacticsState.freeAnalysis && window.historyIndex !== _lastHistIdx) {
+                            if (_lastHistIdx !== -1 && rec && rec.moveObj) {
+                                playNativeMoveSnd(rec.moveObj);
+                            }
+                            _lastHistIdx = window.historyIndex;
+                        } else if (!tacticsState.freeAnalysis) {
+                            _lastHistIdx = window.historyIndex;
+                        }
+                    }
+
+                    // Keep Live Eval Bar updating smoothly in Free Analysis / History
+                    if (tacticsState.active && isTacticsEvalEnabled() && typeof game !== "undefined") {
+                        var curFen = game.fen();
+                        if (curFen !== _lastEvalFen) {
+                            _lastEvalFen = curFen;
+                            if (_evalDebounceId) clearTimeout(_evalDebounceId);
+                            _evalDebounceId = setTimeout(function() {
+                                updateOptionalEvalBar();
+                            }, 160);
+                        }
+                    }
+                } catch (e) {}
+                return out;
+            };
+            window.renderBoard._jcPolishWrapped = true;
         }
     });
 })();
