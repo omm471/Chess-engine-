@@ -53,6 +53,9 @@ jobs:
           fi
 
           docker run --rm \
+            --network host \
+            --dns 8.8.8.8 \
+            --dns 1.1.1.1 \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             -e DEBIAN_FRONTEND=noninteractive \
@@ -62,6 +65,7 @@ jobs:
             "$DOCKER_IMG" \
             $LINUX_WRAP bash -e -c '
               set -e
+              printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" > /etc/resolv.conf
               ldd --version | head -n 1 || true
               uname -m
 
