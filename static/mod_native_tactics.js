@@ -196,6 +196,10 @@
         var botTxt = document.getElementById("eval-text-bottom");
         var topTxt = document.getElementById("eval-text-top");
         var pct = Math.max(3, Math.min(97, Number(sc)));
+        var _rawT = String(txt || "0.0").trim().replace(/^[+-]/, "");
+        if (_rawT === "0.0" || _rawT === "0.00") { txt = "0.0"; }
+        else if (pct > 50.5) { txt = "+" + _rawT; }
+        else if (pct < 49.5) { txt = "-" + _rawT; }
         if (fill) fill.style.height = pct + "%";
         if (botTxt) botTxt.textContent = (sc >= 50) ? (txt || "0.0") : "";
         if (topTxt) topTxt.textContent = (sc < 50) ? (txt || "0.0") : "";
