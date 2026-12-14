@@ -28,7 +28,8 @@ TRACKS = {
     "beginner": {"label": "Beginner", "min": 400, "max": 999},
     "intermediate": {"label": "Intermediate", "min": 1000, "max": 1599},
     "advanced": {"label": "Advanced", "min": 1600, "max": 2199},
-    "master": {"label": "Master", "min": 2200, "max": 3200},
+    "master": {"label": "Master", "min": 2200, "max": 2399},
+    "grandmaster": {"label": "Grandmaster", "min": 2400, "max": 3200},
 }
 
 TRACK_FOR_BAND = {}
@@ -38,8 +39,10 @@ for _b in range(1000, 1600, 100):
     TRACK_FOR_BAND[_b] = "intermediate"
 for _b in range(1600, 2200, 100):
     TRACK_FOR_BAND[_b] = "advanced"
-for _b in range(2200, 3000, 100):
+for _b in range(2200, 2400, 100):
     TRACK_FOR_BAND[_b] = "master"
+for _b in range(2400, 3000, 100):
+    TRACK_FOR_BAND[_b] = "grandmaster"
 
 THEME_EXPLANATIONS = {
     "fork": "Fork: Ek hi mohre se ek saath do ya zyada dushman mohron par attack.",

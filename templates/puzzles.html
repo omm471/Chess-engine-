@@ -477,5 +477,121 @@ function setBanner(msg, type) {
 
 initHub();
 </script>
+
+<!-- JOHNNY_PUZZLES_V3_ENHANCEMENTS -->
+<style>
+  .sticky-top-bar, .top-bar, header {
+    position: relative !important;
+    z-index: 9990 !important;
+    overflow: visible !important;
+  }
+  .sticky-top-bar select, .sticky-top-bar button, .dropdown-menu {
+    z-index: 9999 !important;
+  }
+  #j-tier-toggle-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    background: #181b20;
+    border: 1px solid #2e3440;
+    border-radius: 8px;
+    padding: 6px 10px;
+    margin: 6px 0;
+    font-size: 12px;
+    color: #eceff4;
+    z-index: 9995;
+    position: relative;
+  }
+  #j-tier-toggle-bar select {
+    background: #252a34;
+    color: #fff;
+    border: 1px solid #4c566a;
+    border-radius: 5px;
+    padding: 3px 8px;
+  }
+</style>
+<script>
+(function() {
+  if (window.__johnnyPuzzlesV3) return;
+  window.__johnnyPuzzlesV3 = true;
+
+  // Left-click on board immediately removes right-click arrows & square highlights
+  document.addEventListener("mousedown", function(e) {
+    if (e.button !== 0) return;
+    var inBoard = e.target && (e.target.closest("#myBoard") || e.target.closest(".board-b72b1") || e.target.closest("#board-wrapper"));
+    if (!inBoard) return;
+    try {
+      if (Array.isArray(window.customAnnotations)) window.customAnnotations.length = 0;
+      if (typeof window.clearArrows === "function") window.clearArrows();
+      var svg = document.getElementById("arrow-overlay");
+      if (svg) svg.innerHTML = "";
+      document.querySelectorAll(".highlight-yellow, .highlight-red, .highlight-blue, .highlight-green, [data-right-highlight]").forEach(function(el) {
+        el.classList.remove("highlight-yellow", "highlight-red", "highlight-blue", "highlight-green");
+        el.style.boxShadow = "";
+      });
+    } catch (err) {}
+  }, true);
+
+  // Add Grandmaster option to any existing track dropdown
+  document.querySelectorAll("select").forEach(function(sel) {
+    if (sel.querySelector('option[value="master"]') && !sel.querySelector('option[value="grandmaster"]')) {
+      var opt = document.createElement("option");
+      opt.value = "grandmaster";
+      opt.textContent = "Grandmaster (2400-3200+)";
+      sel.appendChild(opt);
+    }
+  });
+
+  // Mount Auto (Rated) vs Manual Level Selector bar
+  function initTierToggle() {
+    if (document.getElementById("j-tier-toggle-bar")) return;
+    var anchor = document.querySelector(".sticky-top-bar") || document.querySelector("#bundle-status");
+    if (!anchor || !anchor.parentNode) return;
+    var bar = document.createElement("div");
+    bar.id = "j-tier-toggle-bar";
+    bar.innerHTML =
+      '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:bold;">' +
+        '<input type="checkbox" id="j-auto-rated-chk" checked> <span id="j-auto-rated-txt">Auto Mode (Calculated Elo)</span>' +
+      '</label>' +
+      '<select id="j-manual-track-sel" disabled>' +
+        '<option value="beginner">Beginner (400-999)</option>' +
+        '<option value="intermediate" selected>Intermediate (1000-1599)</option>' +
+        '<option value="advanced">Advanced (1600-2199)</option>' +
+        '<option value="master">Master (2200-2399)</option>' +
+        '<option value="grandmaster">Grandmaster (2400-3200+)</option>' +
+      '</select>';
+    anchor.parentNode.insertBefore(bar, anchor.nextSibling);
+
+    var chk = document.getElementById("j-auto-rated-chk");
+    var sel = document.getElementById("j-manual-track-sel");
+    var txt = document.getElementById("j-auto-rated-txt");
+
+    function applySelection() {
+      var isAuto = chk.checked;
+      sel.disabled = isAuto;
+      txt.textContent = isAuto ? "Auto Mode (Calculated Elo)" : "Manual Level (" + sel.options[sel.selectedIndex].text.split(" ")[0] + ")";
+      if (typeof startMode === "function") {
+        var curTheme = (typeof S !== "undefined" && S.theme) ? S.theme : "all";
+        if (isAuto) {
+          startMode("rated", null, curTheme);
+        } else {
+          startMode("track", sel.value, curTheme);
+        }
+      }
+    }
+
+    chk.addEventListener("change", applySelection);
+    sel.addEventListener("change", applySelection);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initTierToggle);
+  } else {
+    initTierToggle();
+  }
+})();
+</script>
+
 </body>
 </html>

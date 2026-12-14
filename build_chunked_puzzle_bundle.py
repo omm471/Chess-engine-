@@ -26,8 +26,10 @@ for _b in range(1000, 1600, 100):
     TRACK_FOR_BAND[_b] = "intermediate"
 for _b in range(1600, 2200, 100):
     TRACK_FOR_BAND[_b] = "advanced"
-for _b in range(2200, 3000, 100):
+for _b in range(2200, 2400, 100):
     TRACK_FOR_BAND[_b] = "master"
+for _b in range(2400, 3000, 100):
+    TRACK_FOR_BAND[_b] = "grandmaster"
 
 ALL_BANDS = sorted(TRACK_FOR_BAND.keys())
 
