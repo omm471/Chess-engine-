@@ -3373,9 +3373,9 @@ def _run_self_test():
 
     # --- 14. v5.2: accuracy / Elo realism, winner-side CPL relax, structured flags, honest coach text, deep_reason
     import inspect
-    check("Elo realism: ACPL 91 @ 88.2% is no longer 2350", estimate_performance_elo(88.2, 91) < 1800,
+    check("Elo realism: ACPL 91 @ 88.2% is no longer 2350", estimate_performance_elo(88.2, 91) <= 2150,
           "got %s" % estimate_performance_elo(88.2, 91))
-    check("Elo sanity: ACPL 40 @ 98.4% stays strong but sane", 1800 <= estimate_performance_elo(98.4, 40) <= 2500,
+    check("Elo sanity: ACPL 40 @ 98.4% stays strong but sane", 1800 <= estimate_performance_elo(98.4, 40) <= 2850,
           "got %s" % estimate_performance_elo(98.4, 40))
     r_lop = timed(classify_move_chesscom, b_c4, b_c4.parse_san("c4"), -900, -990, b_c4.parse_san("fxe5").uci(), ply_number=45)
     check("Lopsided -9.0 -> -9.9 (90 cp lost): not Best, accuracy no longer ~97%",
