@@ -52,10 +52,15 @@ jobs:
             LINUX_WRAP=""
           fi
 
+          # Pre-resolve Ubuntu archive IPs on the host so Docker never fails DNS
+          ARCH_IP=$(getent ahostsv4 archive.ubuntu.com | awk 'NR==1{print $1}')
+          SEC_IP=$(getent ahostsv4 security.ubuntu.com | awk 'NR==1{print $1}')
+          echo "Host resolved archive.ubuntu.com=$ARCH_IP security.ubuntu.com=$SEC_IP"
+
           docker run --rm \
             --network host \
-            --dns 8.8.8.8 \
-            --dns 1.1.1.1 \
+            --add-host "archive.ubuntu.com:${ARCH_IP}" \
+            --add-host "security.ubuntu.com:${SEC_IP}" \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             -e DEBIAN_FRONTEND=noninteractive \
@@ -65,7 +70,6 @@ jobs:
             "$DOCKER_IMG" \
             $LINUX_WRAP bash -e -c '
               set -e
-              printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" > /etc/resolv.conf
               ldd --version | head -n 1 || true
               uname -m
 
