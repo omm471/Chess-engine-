@@ -191,32 +191,34 @@
     }
 
     var _evalReqSeq = 0;
-    function updateOptionalEvalBar() {
-        if (!tacticsState.active || !isTacticsEvalEnabled() || typeof game === "undefined") return;
+    function applyEvalToBar(sc, txt) {
+        var fill = document.getElementById("eval-fill");
+        var botTxt = document.getElementById("eval-text-bottom");
+        var topTxt = document.getElementById("eval-text-top");
+        var pct = Math.max(3, Math.min(97, Number(sc)));
+        if (fill) fill.style.height = pct + "%";
+        if (botTxt) botTxt.textContent = (sc >= 50) ? (txt || "0.0") : "";
+        if (topTxt) topTxt.textContent = (sc < 50) ? (txt || "0.0") : "";
+    }
+
+    function updateOptionalEvalBar(forceEvenIfHidden, onDone) {
+        if (!tacticsState.active || typeof game === "undefined") return;
+        if (!forceEvenIfHidden && !isTacticsEvalEnabled()) return;
         var fenNow = game.fen();
         var mySeq = ++_evalReqSeq;
-        var formData = new URLSearchParams();
-        formData.append("fen", fenNow);
-        formData.append("depth", "10");
-        formData.append("time", "0.45");
-        formData.append("mode", "local_fast");
+        var bodyStr = "fen=" + encodeURIComponent(fenNow) + "&depth=12&time=0.55&mode=local_fast";
         fetch("/deep_eval", {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: formData.toString()
+            body: bodyStr
         })
         .then(function(r) { return r.json(); })
         .then(function(data) {
             if (mySeq !== _evalReqSeq || !tacticsState.active || !data) return;
-            var fill = document.getElementById("eval-fill");
-            var botTxt = document.getElementById("eval-text-bottom");
-            var topTxt = document.getElementById("eval-text-top");
             var sc = (data.score !== undefined) ? Number(data.score) : 50;
-            var pct = Math.max(3, Math.min(97, sc));
             var txt = data.text || "0.0";
-            if (fill) fill.style.height = pct + "%";
-            if (botTxt) botTxt.textContent = (sc >= 50) ? txt : "";
-            if (topTxt) topTxt.textContent = (sc < 50) ? txt : "";
+            if (isTacticsEvalEnabled()) applyEvalToBar(sc, txt);
+            if (typeof onDone === "function") onDone(data);
         })
         .catch(function() {});
     }
@@ -726,7 +728,7 @@
         var metaEl = document.getElementById("jc-solved-meta");
         var noteEl = document.getElementById("jc-solved-note");
         var lvl = (res && res.level) || (pz.rating >= 2200 ? "Grandmaster" : (pz.rating >= 1800 ? "Expert" : "Club"));
-        if (titleEl) titleEl.textContent = "Puzzle Solved! ★";
+        if (titleEl) titleEl.textContent = (String(pz.theme || "").toLowerCase().indexOf("sacrifice") !== -1) ? "Brilliant Sacrifice! ‼" : "Puzzle Solved! ★";
         if (metaEl) metaEl.textContent = "Rating: " + pz.rating + " Elo • " + lvl + " • #" + pz.id;
         if (noteEl) noteEl.textContent = (res && res.feedback) || ("Solved cleanly (" + pz.theme + ")");
         pop.style.display = "flex";
@@ -969,6 +971,22 @@
             });
             return;
         }
+        // In Tactics Free Analysis, run live Stockfish /deep_eval directly for arrow + eval!
+        if (tacticsState.active && tacticsState.freeAnalysis && typeof game !== "undefined") {
+            setCoachMsg("⚙️ Stockfish analyzing position...", "ana");
+            updateOptionalEvalBar(true, function(data) {
+                var uci = (data && data.best_uci) ? String(data.best_uci).trim() : "";
+                var san = (data && data.best_san) ? data.best_san : uci;
+                var evTxt = (data && data.text) ? data.text : "0.0";
+                if (uci.length >= 4) {
+                    drawTacticsArrow(uci.slice(0, 2), uci.slice(2, 4));
+                    setCoachMsg("💡 Engine Best: " + san + " (" + evTxt + ")", "ana");
+                } else {
+                    setCoachMsg("💡 Eval: " + evTxt + " (No legal moves)", "ana");
+                }
+            });
+            return;
+        }
         if (typeof _origHint === "function") _origHint();
     };
 
@@ -1105,12 +1123,29 @@
         var it = window._jcHistCache && window._jcHistCache[idx];
         if (!it) return;
         var val = it[field] || "";
+        function legacyCopy(txt) {
+            try {
+                var ta = document.createElement("textarea");
+                ta.value = txt;
+                ta.style.position = "fixed";
+                ta.style.opacity = "0";
+                document.body.appendChild(ta);
+                ta.select();
+                var ok = document.execCommand("copy");
+                document.body.removeChild(ta);
+                if (ok) {
+                    setCoachMsg("📋 Copied " + (field === "pgn" ? "PGN" : "FEN") + " for #" + it.puzzle_id, "");
+                    return;
+                }
+            } catch (e) {}
+            prompt("Copy " + (field === "pgn" ? "PGN" : "FEN") + ":", txt);
+        }
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(val).then(function() {
                 setCoachMsg("📋 Copied " + (field === "pgn" ? "PGN" : "FEN") + " for #" + it.puzzle_id, "");
-            });
+            }).catch(function() { legacyCopy(val); });
         } else {
-            prompt("Copy " + (field === "pgn" ? "PGN" : "FEN") + ":", val);
+            legacyCopy(val);
         }
     };
 
@@ -1504,15 +1539,8 @@
                             }, 340);
                         }
 
-                        // Play sound in Tactics Free Analysis / History when stepping with < > or moving freely
-                        if (tacticsState.active && tacticsState.freeAnalysis && window.historyIndex !== _lastHistIdx) {
-                            if (_lastHistIdx !== -1 && rec && rec.moveObj) {
-                                playNativeMoveSnd(rec.moveObj);
-                            }
-                            _lastHistIdx = window.historyIndex;
-                        } else if (!tacticsState.freeAnalysis) {
-                            _lastHistIdx = window.historyIndex;
-                        }
+                        // Let mod_core.js handle normal move sounds cleanly (prevents double-sound echo!)
+                        _lastHistIdx = window.historyIndex;
                     }
 
                     // Keep Live Eval Bar updating smoothly in Free Analysis / History

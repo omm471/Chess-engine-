@@ -297,11 +297,12 @@ def _format_move_feedback(is_correct, is_solved, lang, themes, move_san=""):
             return "✘ Galat chaal! Dobara try karein ya Hint lein."
         return "✘ Not the best move! Try again or tap Hint."
     if is_solved:
+        is_sac = any(t.lower() == "sacrifice" for t in (themes or []))
         if lang == "hi":
-            return f"★ शानदार! पज़ल हल हो गया ({th})।"
+            return f"‼ ब्रिलियंट सैक्रिफाइस! पज़ल हल हो गया ({th})।" if is_sac else f"★ बेहतरीन चाल! पज़ल हल हो गया ({th})।"
         if lang == "hinglish":
-            return f"★ Brilliant! Puzzle solve ho gaya ({th})."
-        return f"★ Brilliant! Puzzle solved cleanly ({th})."
+            return f"‼ Brilliant Sacrifice! Puzzle solve ho gaya ({th})." if is_sac else f"★ Best Move! Puzzle solve ho gaya ({th})."
+        return f"‼ Brilliant Sacrifice! Puzzle solved ({th})." if is_sac else f"★ Best Move! Puzzle solved cleanly ({th})."
     if lang == "hi":
         return f"★ बेहतरीन चाल ({move_san})! विपक्षी जवाब दे रहा है..."
     if lang == "hinglish":
