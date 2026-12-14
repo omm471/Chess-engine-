@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""
+custom_personality_engine.py — Johnny Chess v5.1
+Custom Minimax (Negamax) + Alpha-Beta Pruning + Quiescence Search +
+Weighted Personality Evaluation + Multi-PV Gaussian Noise Selector +
+Dynamic Chess.com-Style Bot Chat Reactions.
+
+Works alongside verbatim Chessis_Master_Bundle/chessis_engine.py (untouched!):
+- Pillar 1: Alpha-Beta Pruning + MVV-LVA Move Ordering + Quiescence Search
+- Pillar 2: ELO-calibrated Depth/Noise/Softmax (400-1300 true human feel)
+- Pillar 3: Personality Evaluation Weights (Aggressive, Defensive, Trappy, Positional/Natural)
+- Pillar 4: Context-aware Human Chat Reactions
+"""
+
+import math
+import random
+import time
+import chess
+
+# Base piece values (centipawns)
+PIECE_VAL = {
+    chess.PAWN: 100,
+    chess.KNIGHT: 320,
+    chess.BISHOP: 330,
+    chess.ROOK: 500,
+    chess.QUEEN: 900,
+    chess.KING: 20000,
+}
+
+# Classic Piece-Square Tables (White POV, index 0 = a1 .. 63 = h8)
+PST_PAWN = [
+     0,  0,  0,  0,  0,  0,  0,  0,
+     5, 10, 10,-20,-20, 10, 10,  5,
+     5, -5,-10,  0,  0,-10, -5,  5,
+     0,  0,  0, 20, 20,  0,  0,  0,
+     5,  5, 10, 25, 25, 10,  5,  5,
+    10, 10, 20, 30, 30, 20, 10, 10,
+    50, 50, 50, 50, 50, 50, 50, 50,
+     0,  0,  0,  0,  0,  0,  0,  0,
+]
+
+PST_KNIGHT = [
+   -50,-40,-30,-30,-30,-30,-40,-50,
+   -40,-20,  0,  5,  5,  0,-20,-40,
+   -30,  5, 10, 15, 15, 10,  5,-30,
+   -30,  0, 15, 20, 20, 15,  0,-30,
+   -30,  5, 15, 20, 20, 15,  5,-30,
+   -30,  0, 10, 15, 15, 10,  0,-30,
+   -40,-20,  0,  0,  0,  0,-20,-40,
+   -50,-40,-30,-30,-30,-30,-40,-50,
+]
+
+PST_BISHOP = [
+   -20,-10,-10,-10,-10,-10,-10,-20,
+   -10,  5,  0,  0,  0,  0,  5,-10,
+   -10, 10, 10, 10, 10, 10, 10,-10,
+   -10,  0, 10, 10, 10, 10,  0,-10,
+   -10,  5,  5, 10, 10,  5,  5,-10,
+   -10,  0,  5, 10, 10,  5,  0,-10,
+   -10,  0,  0,  0,  0,  0,  0,-10,
+   -20,-10,-10,-10,-10,-10,-10,-20,
+]
+
+PST_ROOK = [
+     0,  0,  0,  5,  5,  0,  0,  0,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+     5, 10, 10, 10, 10, 10, 10,  5,
+     0,  0,  0,  0,  0,  0,  0,  0,
+]
+
+PST_QUEEN = [
+   -20,-10,-10, -5, -5,-10,-10,-20,
+   -10,  0,  5,  0,  0,  0,  0,-10,
+   -10,  5,  5,  5,  5,  5,  0,-10,
+     0,  0,  5,  5,  5,  5,  0, -5,
+    -5,  0,  5,  5,  5,  5,  0, -5,
+   -10,  0,  5,  5,  5,  5,  0,-10,
+   -10,  0,  0,  0,  0,  0,  0,-10,
+   -20,-10,-10, -5, -5,-10,-10,-20,
+]
+
+PST_KING_MID = [
+    20, 30, 10,  0,  0, 10, 30, 20,
+    20, 20,  0,  0,  0,  0, 20, 20,
+   -10,-20,-20,-20,-20,-20,-20,-10,
+   -20,-30,-30,-40,-40,-30,-30,-20,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+]
+
+PST_MAP = {
+    chess.PAWN: PST_PAWN,
+    chess.KNIGHT: PST_KNIGHT,
+    chess.BISHOP: PST_BISHOP,
+    chess.ROOK: PST_ROOK,
+    chess.QUEEN: PST_QUEEN,
+    chess.KING: PST_KING_MID,
+}
+
+# Pillar 3: Personality Evaluation Weights
+PERSONALITY_WEIGHTS = {
+    "aggressive": {
+        "material": 0.92,
+        "pst": 1.10,
+        "king_safety": 0.85,
+        "king_attack": 1.95,
+        "mobility": 1.25,
+        "pawn_structure": 0.80,
+        "contempt": 38,
+        "trade_bonus": -12,
+        "trap_bonus": 22,
+    },
+    "defensive": {
+        "material": 1.05,
+        "pst": 1.00,
+        "king_safety": 1.95,
+        "king_attack": 0.70,
+        "mobility": 0.90,
+        "pawn_structure": 1.75,
+        "contempt": -15,
+        "trade_bonus": 15,
+        "trap_bonus": 0,
+    },
+    "trappy": {
+        "material": 0.95,
+        "pst": 1.05,
+        "king_safety": 0.90,
+        "king_attack": 1.55,
+        "mobility": 1.15,
+        "pawn_structure": 0.85,
+        "contempt": 25,
+        "trade_bonus": -18,
+        "trap_bonus": 45,
+    },
+    "natural": {
+        "material": 1.00,
+        "pst": 1.05,
+        "king_safety": 1.15,
+        "king_attack": 1.10,
+        "mobility": 1.15,
+        "pawn_structure": 1.15,
+        "contempt": 8,
+        "trade_bonus": 20,  # Endgame grinder when ahead!
+        "trap_bonus": 8,
+    },
+}
+
+
+def get_personality_weights(style_name: str):
+    key = str(style_name or "natural").strip().lower()
+    if "aggress" in key or "attack" in key:
+        return PERSONALITY_WEIGHTS["aggressive"]
+    if "defens" in key or "solid" in key:
+        return PERSONALITY_WEIGHTS["defensive"]
+    if "trap" in key or "gambit" in key:
+        return PERSONALITY_WEIGHTS["trappy"]
+    return PERSONALITY_WEIGHTS["natural"]
+
+
+def _king_shield_score(board: chess.Board, color: bool) -> int:
+    ksq = board.king(color)
+    if ksq is None:
+        return 0
+    kf = chess.square_file(ksq)
+    kr = chess.square_rank(ksq)
+    score = 0
+    # Bonus for castled king position on g/b/h/a files
+    if color == chess.WHITE and kr == 0 and kf in (1, 2, 6, 7):
+        score += 28
+    elif color == chess.BLACK and kr == 7 and kf in (1, 2, 6, 7):
+        score += 28
+    # Pawn shield in front of king
+    shield_rank = kr + (1 if color == chess.WHITE else -1)
+    if 0 <= shield_rank <= 7:
+        for df in (-1, 0, 1):
+            nf = kf + df
+            if 0 <= nf <= 7:
+                p = board.piece_at(chess.square(nf, shield_rank))
+                if p and p.color == color and p.piece_type == chess.PAWN:
+                    score += 14
+    return score
+
+
+def _pawn_structure_score(board: chess.Board, color: bool) -> int:
+    pawns = board.pieces(chess.PAWN, color)
+    if not pawns:
+        return 0
+    file_counts = [0] * 8
+    for sq in pawns:
+        file_counts[chess.square_file(sq)] += 1
+    score = 0
+    for f in range(8):
+        c = file_counts[f]
+        if c > 1:
+            score -= 14 * (c - 1)  # Doubled pawn penalty
+        if c > 0:
+            left_has = (f > 0 and file_counts[f - 1] > 0)
+            right_has = (f < 7 and file_counts[f + 1] > 0)
+            if not left_has and not right_has:
+                score -= 10  # Isolated pawn penalty
+    return score
+
+
+def _king_attack_pressure(board: chess.Board, attacker: bool) -> int:
+    enemy_king = board.king(not attacker)
+    if enemy_king is None:
+        return 0
+    ek_f = chess.square_file(enemy_king)
+    ek_r = chess.square_rank(enemy_king)
+    pressure = 0
+    for pt, wt in ((chess.KNIGHT, 12), (chess.BISHOP, 12), (chess.ROOK, 16), (chess.QUEEN, 26)):
+        for sq in board.pieces(pt, attacker):
+            dist = abs(chess.square_file(sq) - ek_f) + abs(chess.square_rank(sq) - ek_r)
+            if dist <= 3:
+                pressure += wt
+            elif dist <= 5:
+                pressure += wt // 2
+    return pressure
+
+
+def evaluate_board_personality(board: chess.Board, style: str = "natural") -> int:
+    """
+    Weighted Evaluation Function (Side-to-move POV, centipawns):
+    Total = W1*Material + W2*PST + W3*KingSafety + W4*KingAttack + W5*PawnStructure + W6*Mobility
+    """
+    if board.is_checkmate():
+        return -99999
+    if board.is_stalemate() or board.is_insufficient_material():
+        return 0
+
+    w = get_personality_weights(style)
+    mat_w = mat_b = 0
+    pst_w = pst_b = 0
+    bishops_w = bishops_b = 0
+
+    for sq, piece in board.piece_map().items():
+        pt = piece.piece_type
+        val = PIECE_VAL[pt]
+        pst_tbl = PST_MAP[pt]
+        if piece.color == chess.WHITE:
+            mat_w += val
+            pst_w += pst_tbl[sq]
+            if pt == chess.BISHOP:
+                bishops_w += 1
+        else:
+            mat_b += val
+            pst_b += pst_tbl[chess.square_mirror(sq)]
+            if pt == chess.BISHOP:
+                bishops_b += 1
+
+    # Bishop pair bonus
+    if bishops_w >= 2:
+        pst_w += 25
+    if bishops_b >= 2:
+        pst_b += 25
+
+    ks_w = _king_shield_score(board, chess.WHITE)
+    ks_b = _king_shield_score(board, chess.BLACK)
+    ka_w = _king_attack_pressure(board, chess.WHITE)
+    ka_b = _king_attack_pressure(board, chess.BLACK)
+    ps_w = _pawn_structure_score(board, chess.WHITE)
+    ps_b = _pawn_structure_score(board, chess.BLACK)
+
+    white_score = (
+        w["material"] * (mat_w - mat_b)
+        + w["pst"] * (pst_w - pst_b)
+        + w["king_safety"] * (ks_w - ks_b)
+        + w["king_attack"] * (ka_w - ka_b)
+        + w["pawn_structure"] * (ps_w - ps_b)
+    )
+
+    # Lightweight mobility proxy (center control + legal moves bonus for side to move)
+    mob = min(35, board.legal_moves.count()) * 1.4 * w["mobility"]
+    score_stm = white_score if board.turn == chess.WHITE else -white_score
+    return int(round(score_stm + mob))
+
+
+def _move_order_key(board: chess.Board, move: chess.Move) -> int:
+    """MVV-LVA + promotion + check ordering so Alpha-Beta prunes maximum branches."""
+    score = 0
+    if board.is_capture(move):
+        vic = board.piece_at(move.to_square)
+        att = board.piece_at(move.from_square)
+        vic_v = PIECE_VAL.get(vic.piece_type, 100) if vic else 100
+        att_v = PIECE_VAL.get(att.piece_type, 100) if att else 100
+        score += 10000 + (vic_v * 10 - att_v)
+    if move.promotion:
+        score += 9000 + PIECE_VAL.get(move.promotion, 0)
+    if board.gives_check(move):
+        score += 500
+    return score
+
+
+def quiescence_search(board: chess.Board, alpha: int, beta: int, style: str, q_depth: int, deadline: float) -> int:
+    """Pillar 1 Quiescence Search: extends tactical captures/checks at leaf nodes to avoid horizon blunders."""
+    stand_pat = evaluate_board_personality(board, style)
+    if stand_pat >= beta:
+        return beta
+    if stand_pat > alpha:
+        alpha = stand_pat
+    if q_depth <= 0 or time.monotonic() >= deadline:
+        return alpha
+
+    tactical = [m for m in board.legal_moves if board.is_capture(m) or m.promotion]
+    tactical.sort(key=lambda m: _move_order_key(board, m), reverse=True)
+
+    for mv in tactical[:10]:
+        board.push(mv)
+        score = -quiescence_search(board, -beta, -alpha, style, q_depth - 1, deadline)
+        board.pop()
+        if score >= beta:
+            return beta
+        if score > alpha:
+            alpha = score
+    return alpha
+
+
+def alpha_beta_search(board: chess.Board, depth: int, alpha: int, beta: int, style: str, deadline: float) -> int:
+    """Pillar 1 Minimax (Negamax) + Alpha-Beta Pruning + Quiescence Search."""
+    if board.is_checkmate():
+        return -99000 - depth * 10
+    if board.is_stalemate() or board.is_insufficient_material():
+        return -get_personality_weights(style)["contempt"]
+    if depth <= 0 or time.monotonic() >= deadline:
+        return quiescence_search(board, alpha, beta, style, q_depth=3, deadline=deadline)
+
+    moves = list(board.legal_moves)
+    moves.sort(key=lambda m: _move_order_key(board, m), reverse=True)
+
+    best = -100000
+    for mv in moves:
+        board.push(mv)
+        val = -alpha_beta_search(board, depth - 1, -beta, -alpha, style, deadline)
+        board.pop()
+        if val > best:
+            best = val
+        if val > alpha:
+            alpha = val
+        if alpha >= beta:
+            break  # Alpha-Beta Cutoff!
+        if time.monotonic() >= deadline:
+            break
+    return best
+
+
+def pick_move_alpha_beta_personality(
+    board: chess.Board,
+    elo: int = 1200,
+    style: str = "natural",
+    time_budget_ms: int = 180,
+) -> tuple:
+    """
+    Full Pillar 1 + Pillar 2 + Pillar 3 move selector:
+    Runs Alpha-Beta + Quiescence over all legal moves, applies Personality + Trap + Endgame-Trade
+    scoring, and selects from Top-N Multi-PV candidates using ELO-scaled Gaussian Noise + Softmax.
+    Returns: (chess.Move, score_cp, search_meta_dict)
+    """
+    legal = list(board.legal_moves)
+    if not legal:
+        return None, 0, {"engine": "alpha_beta_quiescence", "depth": 0}
+    if len(legal) == 1:
+        return legal[0], 0, {"engine": "alpha_beta_quiescence", "depth": 1}
+
+    # Pillar 2 ELO scaling parameters
+    if elo <= 700:
+        depth, top_k, noise_sigma, temp = 1, 9, 210.0, 145.0
+    elif elo <= 1050:
+        depth, top_k, noise_sigma, temp = 2, 7, 130.0, 95.0
+    elif elo <= 1350:
+        depth, top_k, noise_sigma, temp = 2, 5, 85.0, 65.0
+    else:
+        depth, top_k, noise_sigma, temp = 3, 4, 45.0, 38.0
+
+    w = get_personality_weights(style)
+    deadline = time.monotonic() + max(0.08, min(0.45, time_budget_ms / 1000.0))
+
+    # Material balance before move (for Endgame Grinder trade bonus)
+    mat_before = sum(PIECE_VAL[p.piece_type] * (1 if p.color == board.turn else -1)
+                     for p in board.piece_map().values() if p.piece_type != chess.KING)
+
+    legal.sort(key=lambda m: _move_order_key(board, m), reverse=True)
+    scored = []
+    for mv in legal:
+        is_cap = board.is_capture(mv)
+        gives_chk = board.gives_check(mv)
+        board.push(mv)
+        val = -alpha_beta_search(board, depth - 1, -100000, 100000, style, deadline)
+
+        # Pillar 3 Contempt: Aggressive bots avoid repetitions when not losing
+        if (board.is_repetition(2) or board.can_claim_threefold_repetition()) and val > -80:
+            val -= w["contempt"]
+
+        # Pillar 3 Endgame Grinder: when winning (>= +150), reward equal piece trades
+        if mat_before >= 150 and is_cap and w["trade_bonus"] > 0:
+            val += w["trade_bonus"]
+
+        # Pillar 3 Trappy / Aggressive tactical bonus on forcing checks/captures
+        if gives_chk and w["trap_bonus"] > 0:
+            val += w["trap_bonus"] // 2
+
+        board.pop()
+        scored.append((mv, val))
+        if time.monotonic() >= deadline and len(scored) >= min(6, len(legal)):
+            break
+
+    scored.sort(key=lambda x: x[1], reverse=True)
+    top_candidates = scored[:min(top_k, len(scored))]
+
+    # Pillar 2: Gaussian Noise + Softmax Temperature probabilistic selection
+    noisy = []
+    for mv, sc in top_candidates:
+        n_sc = sc + random.gauss(0.0, noise_sigma)
+        noisy.append((mv, sc, n_sc))
+
+    max_n = max(x[2] for x in noisy)
+    weights = [math.exp(max(-20.0, (x[2] - max_n) / max(10.0, temp))) for x in noisy]
+    chosen_mv, chosen_sc, _ = random.choices(noisy, weights=weights, k=1)[0]
+
+    return chosen_mv, chosen_sc, {
+        "engine": "alpha_beta_quiescence",
+        "depth": depth,
+        "candidates": len(top_candidates),
+        "style": style,
+    }
+
+
+def generate_bot_chat_reaction(board_before: chess.Board, move: chess.Move, bot_cfg: dict, source: str = "engine") -> str:
+    """Pillar 4 Human Feel: Context-aware Chess.com-style short personality reactions."""
+    style = str(bot_cfg.get("style", "natural")).lower()
+    elo = int(bot_cfg.get("elo", 1500) or 1500)
+    if source == "book":
+        return ""
+    try:
+        is_cap = board_before.is_capture(move)
+        gives_chk = board_before.gives_check(move)
+        is_castle = board_before.is_castling(move)
+        if gives_chk:
+            if style == "aggressive":
+                return random.choice(["Check! Turning up the heat.", "Check — nowhere to hide!", "Let's test your king safety."])
+            if elo >= 2500:
+                return random.choice(["Check — precise forcing line.", "Forcing check."])
+            return random.choice(["Check!", "Keeping the initiative with check."])
+        if is_castle:
+            if style == "defensive":
+                return random.choice(["King safe first, then we build.", "Solid fortress time."])
+            return random.choice(["Tucking the king away safely.", "Connecting the rooks."])
+        if is_cap:
+            vic = board_before.piece_at(move.to_square)
+            if vic and vic.piece_type == chess.QUEEN:
+                return random.choice(["Queens off the board!", "Big trade — let's see the endgame."])
+            if style == "aggressive" and random.random() < 0.35:
+                return random.choice(["Opening up the position!", "Sharp exchange!"])
+    except Exception:
+        pass
+    return ""

@@ -1,0 +1,750 @@
+/* ============================================================================
+   static/chessis_bot_ui.css (v4.4 Complete)
+   - Fixed 36px #opening-bar (zero board vertical jump)
+   - Full readable wrapping #coach-bubble & #status (never cuts off Brilliant text)
+   - Visible green live-analysis progress bar
+   - Analysis Free-Play "Back to Real Game" bar & 34-bot Chessis picker
+   ============================================================================ */
+
+/* --- FIXED-HEIGHT OPENING BAR (ZERO BOARD JUMPING) --- */
+#opening-bar {
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: 36px !important;
+    line-height: 24px !important;
+    overflow: hidden !important;
+    white-space: nowrap !important;
+    text-overflow: ellipsis !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px;
+    padding: 0 10px !important;
+}
+
+/* --- FULL READABLE COACH & STATUS EXPLANATIONS (NO CUT-OFF) --- */
+#coach-bubble {
+    min-height: 30px;
+    max-height: 68px;
+    line-height: 1.32;
+    white-space: normal !important;
+    word-break: break-word;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 5px 9px;
+}
+
+#status {
+    min-height: 22px;
+    max-height: 52px;
+    line-height: 1.3;
+    white-space: normal !important;
+    word-break: break-word;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 2px 8px;
+}
+
+/* --- LIVE ANALYSIS PROGRESS BAR VISIBILITY --- */
+#kundli-progress-wrap .jc-live-prog-track,
+#jc-live-prog-track {
+    width: 100% !important;
+    height: 8px !important;
+    background: #262421 !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+    margin-top: 6px !important;
+    display: block !important;
+}
+
+#kundli-progress-fill,
+.jc-live-prog-fill {
+    display: block !important;
+    height: 8px !important;
+    min-width: 2%;
+    background: linear-gradient(90deg, #6ca33b, #9be15d) !important;
+    border-radius: 4px !important;
+    transition: width 0.18s ease-out !important;
+}
+
+/* --- ANALYSIS BRANCH BANNER ("BACK TO REAL GAME") --- */
+.chessis-branch-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(96, 165, 250, 0.48);
+    border-radius: 6px;
+    padding: 4px 8px;
+    margin: 4px 0;
+    font-size: 11px;
+    color: #dbeafe;
+}
+
+.chessis-branch-bar.active {
+    display: flex;
+}
+
+.chessis-branch-btn {
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    border-radius: 5px;
+    padding: 4px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.chessis-branch-btn:hover {
+    background: #1d4ed8;
+}
+
+/* --- ACTIVE BOT AVATAR, BADGES & THINKING INDICATOR ON PLAYER BAR --- */
+.player-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+}
+
+.player-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.player-title-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.player-avatar-wrap {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #1a1917;
+    border: 1.5px solid #3c3a36;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.player-avatar-wrap.is-bot-avatar {
+    border-color: #81b64c;
+    background: #1e241b;
+}
+
+.player-avatar-wrap.is-thinking {
+    border-color: #f0c15c;
+    box-shadow: 0 0 0 2px rgba(240, 193, 92, 0.35);
+    animation: chessisPulseRing 1.2s infinite ease-in-out;
+}
+
+.player-avatar-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.player-avatar-fallback {
+    font-size: 14px;
+    line-height: 1;
+    color: #d8d5cf;
+}
+
+@keyframes chessisPulseRing {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(240, 193, 92, 0.25); }
+    50% { box-shadow: 0 0 0 4px rgba(240, 193, 92, 0.55); }
+}
+
+.chessis-meta-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+}
+
+.chessis-elo-pill {
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #2f2d29;
+    color: #f0c15c;
+    border: 1px solid #4c4637;
+    white-space: nowrap;
+}
+
+.chessis-style-pill {
+    font-size: 8.5px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+}
+
+.chessis-style-pill.style-aggressive {
+    background: rgba(229, 77, 66, 0.18);
+    color: #ff7b72;
+    border: 1px solid rgba(229, 77, 66, 0.45);
+}
+
+.chessis-style-pill.style-defensive {
+    background: rgba(74, 158, 255, 0.18);
+    color: #7cc0ff;
+    border: 1px solid rgba(74, 158, 255, 0.45);
+}
+
+.chessis-style-pill.style-natural,
+.chessis-style-pill.style-neutral {
+    background: rgba(129, 182, 76, 0.18);
+    color: #a6dc70;
+    border: 1px solid rgba(129, 182, 76, 0.45);
+}
+
+.chessis-thinking-badge {
+    display: none;
+    align-items: center;
+    gap: 3px;
+    font-size: 8.5px;
+    font-weight: 700;
+    color: #f0c15c;
+    background: rgba(240, 193, 92, 0.14);
+    border: 1px solid rgba(240, 193, 92, 0.4);
+    border-radius: 999px;
+    padding: 1px 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.chessis-thinking-badge.active {
+    display: inline-flex;
+}
+
+.chessis-thinking-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #f0c15c;
+    animation: chessisDotBlink 0.9s infinite ease-in-out;
+}
+
+@keyframes chessisDotBlink {
+    0%, 100% { opacity: 0.3; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.15); }
+}
+
+/* --- OPENING BANNER BADGE --- */
+#opening-bar.chessis-book-active {
+    background: linear-gradient(90deg, rgba(129, 182, 76, 0.2), rgba(38, 36, 33, 0.95));
+    border-color: #81b64c;
+    color: #d8f3b7;
+}
+
+.chessis-book-tag {
+    display: inline-block;
+    background: #81b64c;
+    color: #141412;
+    font-size: 8.5px;
+    font-weight: 900;
+    padding: 1px 4px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    line-height: 1.2;
+}
+
+.chessis-opening-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+/* --- EMBEDDED 34-BOT CHESSIS PICKER INSIDE NEW GAME SETUP MODAL --- */
+.chessis-setup-picker {
+    width: 100%;
+    background: #181714;
+    border: 1px solid #35322e;
+    border-radius: 8px;
+    padding: 8px;
+    box-sizing: border-box;
+    margin-bottom: 6px;
+    text-align: left;
+}
+
+.chessis-selected-preview {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #22201c;
+    border: 1px solid #3c472f;
+    border-radius: 7px;
+    padding: 7px 9px;
+    margin-bottom: 8px;
+}
+
+.chessis-preview-avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid #81b64c;
+    background: #141311;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.chessis-preview-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+}
+
+.chessis-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.chessis-preview-name {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #fff;
+}
+
+.chessis-preview-sub {
+    font-size: 10px;
+    color: #9e9a92;
+    font-weight: 600;
+}
+
+/* 5 Category Tier Tabs */
+.chessis-tier-tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 7px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+}
+
+.chessis-tier-tab {
+    flex: 1 0 auto;
+    background: #262421;
+    color: #b7b4ae;
+    border: 1px solid #383530;
+    border-radius: 6px;
+    padding: 5px 6px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    transition: all 0.15s;
+}
+
+.chessis-tier-tab:hover {
+    background: #302d29;
+    color: #fff;
+}
+
+.chessis-tier-tab.active {
+    background: #81b64c;
+    color: #141612;
+    border-color: #96cc5e;
+}
+
+.chessis-tier-tab-name {
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.chessis-tier-tab-elo {
+    font-size: 8px;
+    opacity: 0.85;
+    font-weight: 700;
+}
+
+/* Authentic 3-Column Chessis Bot Grid */
+.chessis-bot-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    max-height: 225px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.chessis-bot-card {
+    background: #24221f;
+    border: 1.5px solid #34312d;
+    border-radius: 8px;
+    padding: 7px 4px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 3px;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.chessis-bot-card:hover {
+    background: #2d2a26;
+    border-color: #5a564e;
+}
+
+.chessis-bot-card.selected {
+    background: #253020;
+    border-color: #4f86f7;
+    box-shadow: 0 0 0 1px rgba(79, 134, 247, 0.45);
+}
+
+.chessis-bot-card-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #171614;
+    border: 1.5px solid #44403a;
+    object-fit: cover;
+}
+
+.chessis-bot-card.selected .chessis-bot-card-avatar {
+    border-color: #4f86f7;
+}
+
+.chessis-bot-card-name {
+    font-size: 11px;
+    font-weight: 800;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.chessis-bot-card-style {
+    font-size: 8.5px;
+    font-weight: 800;
+    text-transform: capitalize;
+}
+
+.chessis-bot-card-style.style-aggressive { color: #ff7b72; }
+.chessis-bot-card-style.style-defensive { color: #7cc0ff; }
+.chessis-bot-card-style.style-natural,
+.chessis-bot-card-style.style-neutral { color: #a6dc70; }
+
+.chessis-bot-card-elo {
+    font-size: 10px;
+    font-weight: 700;
+    color: #cfc9be;
+}
+
+
+/* === v4.6 ZERO BOARD JUMP: STRICT FIXED HEIGHTS === */
+#opening-bar {
+    cursor: pointer !important;
+    position: relative !important;
+    padding-right: 26px !important;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+#opening-bar:hover {
+    border-color: #81b64c !important;
+    background: #282c24 !important;
+}
+#opening-bar::after {
+    content: "›";
+    position: absolute;
+    right: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #9ec5ff;
+    font-size: 16px;
+    font-weight: 800;
+    pointer-events: none;
+}
+
+#coach-bubble {
+    height: 46px !important;
+    min-height: 46px !important;
+    max-height: 46px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    white-space: normal !important;
+    line-height: 1.32 !important;
+    box-sizing: border-box !important;
+    align-items: flex-start !important;
+    padding: 5px 9px !important;
+}
+
+#status {
+    height: 38px !important;
+    min-height: 38px !important;
+    max-height: 38px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    white-space: normal !important;
+    line-height: 1.28 !important;
+    box-sizing: border-box !important;
+}
+
+/* === v4.6 UNRATED BADGE, BvB VISUAL SLOTS, BvE CONTROLS === */
+.chessis-unrated-badge {
+    background: rgba(56, 130, 246, 0.14);
+    border: 1px solid rgba(96, 165, 250, 0.4);
+    color: #b7d4ff;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 6px 10px;
+    border-radius: 7px;
+    margin-bottom: 8px;
+    text-align: center;
+}
+.chessis-bvb-side-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.chessis-bvb-slot {
+    background: #1b1a17;
+    border: 2px solid #35332f;
+    border-radius: 9px;
+    padding: 8px 9px;
+    text-align: left;
+    cursor: pointer;
+    color: #e6e6e6;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+.chessis-bvb-slot.active {
+    border-color: #81b64c;
+    background: #232a1d;
+    box-shadow: 0 0 0 1px rgba(129, 182, 76, 0.35);
+}
+.chessis-bvb-slot-tag {
+    display: block;
+    font-size: 10px;
+    font-weight: 800;
+    color: #9ec5ff;
+    letter-spacing: 0.4px;
+    margin-bottom: 3px;
+}
+.chessis-bvb-slot-info {
+    font-size: 12px;
+    font-weight: 800;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.chessis-bve-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.chessis-dual-card {
+    background: #1b1a17;
+    border: 1px solid #35332f;
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+
+/* === v4.6 CHESSIS-STYLE OPENING PREVIEW MODAL === */
+.chessis-op-modal {
+    max-width: 390px !important;
+    width: 94% !important;
+    background: #11151e !important;
+    border: 1px solid #2b3548 !important;
+    border-radius: 14px !important;
+    padding: 14px 14px 16px 14px !important;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72) !important;
+}
+.chessis-op-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.chessis-op-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.chessis-op-icon {
+    font-size: 18px;
+    color: #9ec5ff;
+    flex-shrink: 0;
+}
+.chessis-op-title {
+    color: #f3f6fc;
+    font-size: 13.5px;
+    font-weight: 800;
+    line-height: 1.25;
+    word-break: break-word;
+}
+.chessis-op-close {
+    background: transparent;
+    border: none;
+    color: #9aa7bd;
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 2px 6px;
+}
+.chessis-op-moves {
+    background: #171d29;
+    border: 1px solid #263042;
+    border-radius: 8px;
+    padding: 7px 9px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #d7e0ef;
+    max-height: 60px;
+    overflow-y: auto;
+    text-align: center;
+    margin-bottom: 7px;
+}
+.chessis-op-mv {
+    display: inline-block;
+    padding: 1px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin: 0 1px;
+}
+.chessis-op-mv:hover { background: rgba(255,255,255,0.1); }
+.chessis-op-mv.active {
+    background: #f0c15c;
+    color: #11151e;
+    font-weight: 800;
+}
+.chessis-op-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 10px;
+}
+.chessis-op-stats {
+    font-size: 12px;
+    font-weight: 700;
+    color: #d8e2f0;
+    letter-spacing: 0.2px;
+}
+.chessis-op-style {
+    font-size: 11px;
+    font-weight: 800;
+    color: #9ec5ff;
+    background: rgba(56, 130, 246, 0.16);
+    border: 1px solid rgba(96, 165, 250, 0.35);
+    padding: 2px 10px;
+    border-radius: 999px;
+}
+.chessis-op-games {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #8ea0be;
+}
+.chessis-op-board-wrap {
+    width: 100%;
+    max-width: 288px;
+    margin: 0 auto 10px auto;
+}
+.chessis-op-board {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border: 2px solid #2c374c;
+    border-radius: 6px;
+    overflow: hidden;
+    user-select: none;
+}
+.chessis-op-sq {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.chessis-op-sq.light { background: #dee3e6; }
+.chessis-op-sq.dark  { background: #8ca2ad; }
+.chessis-op-sq img {
+    width: 88%;
+    height: 88%;
+    object-fit: contain;
+    pointer-events: none;
+}
+.chessis-op-controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 12px;
+}
+.chessis-op-ctrl-btn {
+    background: #1b2231;
+    border: 1px solid #2f3b52;
+    color: #eef3fb;
+    border-radius: 8px;
+    width: 44px;
+    height: 36px;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.chessis-op-ctrl-btn.chessis-op-play {
+    background: #2563eb;
+    border-color: #3b82f6;
+    width: 52px;
+}
+.chessis-op-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.chessis-op-actions-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.chessis-op-btn {
+    width: 100%;
+    padding: 11px 10px;
+    border-radius: 8px;
+    border: none;
+    font-size: 12.5px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    color: #ffffff;
+}
+.chessis-op-btn-primary {
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+}
+.chessis-op-btn-secondary {
+    background: #1d4ed8;
+    border: 1px solid #3b82f6;
+}
