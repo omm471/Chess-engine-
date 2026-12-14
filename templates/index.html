@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>JoHnnY Chess (Offline PC & Mobile)</title>
     <link rel="stylesheet" href="/static/style.css?v=pc32r5">
+    <link rel="stylesheet" href="/static/chessis_bot_ui.css?v=chessis47">
     <style>
         body {
             background: #161512 !important;
@@ -632,7 +633,9 @@
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openDeepReport();"><span>📊 Full Game Report</span><span>→</span></button>
         <button class="sidebar-nav-item" id="sidebar-premove-btn" onclick="togglePremoveMode()"><span>⚡ Multi-Premove</span><span id="sidebar-premove-val" style="color:#81b64c;">ON</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); takebackMove();"><span>↩ Takeback Move</span><span></span></button>
-        <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openOpeningTrainerModal();"><span>📖 Opening Explorer</span><span>→</span></button>
+        <button class="sidebar-nav-item" style="border-color:#81b64c; color:#a4e066;" onclick="toggleSidebarDrawer(false); enterNativeTacticsMode();"><span>🧩 Tactics &amp; Puzzles (59.3L)</span><span>→</span></button>
+          <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openPuzzleHistoryModal();"><span>📜 Solved Puzzles History</span><span>→</span></button>
+          <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openOpeningTrainerModal();"><span>📖 Opening Explorer</span><span>→</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openMatchVaultModal();"><span>🗂 Saved Games Archive</span><span>→</span></button>
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openShareModal();"><span>📤 Export / Share PGN</span><span>→</span></button>
         <button class="sidebar-nav-item" style="border-color:#ca3431; color:#ff8080; margin-top:8px;" onclick="window.shutdownJohnnyServer()"><span>⏻ Exit App (Stop Server)</span><span>✕</span></button>
@@ -706,7 +709,9 @@
                 <label>Game Mode:</label>
                 <select id="setup-mode" onchange="toggleSetupMode()">
                     <option value="pvb" selected>Player vs Bot (Rated Match)</option>
-                    <option value="bvb">Bot vs Bot (Rating Levels Match)</option>
+                    <option value="pvb_unrated">Player vs Bot (Unrated / Casual)</option>
+                    <option value="bvb">Bot vs Bot (34 Chessis Bots)</option>
+                    <option value="bve">Bot vs Engine (Chessis Bot vs Stockfish)</option>
                     <option value="eve">Engine vs Engine (Duel)</option>
                     <option value="pvp">Pass & Play (2 Players)</option>
                 </select>
@@ -787,8 +792,41 @@
             </div>
 
             <div class="setup-group" id="setup-black-bot-group">
-                <label id="opponent-elo-label" style="color:#f0c15c;">Opponent Bot Level & Name:</label>
-                <div style="display: flex; gap: 5px;">
+                <label id="opponent-elo-label" style="color:#f0c15c;">Choose Chessis Bot (34 Bots):</label>
+                <div id="chessis-setup-picker-group" class="chessis-setup-picker">
+                    <div id="chessis-unrated-badge" class="chessis-unrated-badge" style="display:none;">
+                        🕊️ Unrated Casual Match — Your career ELO will not change
+                    </div>
+                    <div id="chessis-bvb-side-bar" class="chessis-bvb-side-bar" style="display:none;">
+                        <button type="button" id="chessis-bvb-slot-w" class="chessis-bvb-slot active" onclick="chessisSelectBvbSlot('w')">
+                            <span class="chessis-bvb-slot-tag">♔ WHITE BOT</span>
+                            <div id="chessis-bvb-slot-w-info" class="chessis-bvb-slot-info">Mara • 1600</div>
+                        </button>
+                        <button type="button" id="chessis-bvb-slot-b" class="chessis-bvb-slot" onclick="chessisSelectBvbSlot('b')">
+                            <span class="chessis-bvb-slot-tag">♚ BLACK BOT</span>
+                            <div id="chessis-bvb-slot-b-info" class="chessis-bvb-slot-info">Kasimir • 3300</div>
+                        </button>
+                    </div>
+                    <div id="setup-bve-controls" class="chessis-bve-controls" style="display:none;">
+                        <div class="chessis-dual-card">
+                            <label style="color:#f0c15c; font-size:11.5px; font-weight:700;">⚡ Opponent Stockfish Engine:</label>
+                            <select id="setup-bve-engine" style="width:100%; margin-top:4px;">
+                                <option value="Stockfish 15" selected>Stockfish 15 (Classical)</option>
+                            </select>
+                        </div>
+                        <div class="chessis-dual-card">
+                            <label style="color:#9ec5ff; font-size:11.5px; font-weight:700;">⇄ Match Sides:</label>
+                            <select id="setup-bve-side" style="width:100%; margin-top:4px;">
+                                <option value="bot_white" selected>Chessis Bot (White) vs Engine (Black)</option>
+                                <option value="engine_white">Engine (White) vs Chessis Bot (Black)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="chessis-selected-preview" class="chessis-selected-preview"></div>
+                    <div id="chessis-tier-tabs" class="chessis-tier-tabs"></div>
+                    <div id="chessis-bot-grid" class="chessis-bot-grid"></div>
+                </div>
+                <div id="setup-black-bot-legacy-row" style="display: none; gap: 5px; width: 100%;">
                     <select id="setup-black-bot" style="flex: 1.2;">
                         <option value="400">Lvl 1 (400)</option>
                         <option value="600">Lvl 2 (600)</option>
@@ -817,7 +855,7 @@
 
             <div class="setup-group" id="setup-think-group">
                 <label>Bot Think Time per Move: <span id="setup-think-label" style="color:#5c9ded; font-weight:bold;">0.5s / move</span></label>
-                <input type="range" id="setup-think-time" min="0.1" max="3.0" step="0.1" value="0.5" style="width:100%;" oninput="document.getElementById('setup-think-label').innerText=this.value+'s / move'">
+                <input type="range" id="setup-think-time" min="0.1" max="5.0" step="0.1" value="0.5" style="width:100%;" oninput="document.getElementById('setup-think-label').innerText=this.value+'s / move'">
             </div>
 
             <div class="setup-group" id="setup-depth-group">
@@ -870,7 +908,7 @@
 
             <div id="kundli-progress-wrap" style="margin: 4px 0 8px 0;">
                 <div id="kundli-progress-text" style="font-size: 11px; color: #81b64c; margin-bottom: 3px;">Ready to analyze...</div>
-                <div class="progress-bar-bg"><div id="kundli-progress-fill" class="progress-bar-fill"></div></div>
+                
             </div>
             <div style="background:#181715; padding:6px; border-radius:5px; border:1px solid #2e2c29;">
                 <canvas id="kundli-eval-graph" width="310" height="75" class="eval-graph-canvas"></canvas>
@@ -957,7 +995,92 @@
                 </select>
             </div>
 
-            <div class="chessis-sec-title">Board, Audio & Optional Helpers</div>
+                        <div class="chessis-row">
+                <div>
+                    <div class="chessis-row-title">Auto-Detect Hardware</div>
+                    <div id="chessis-hw-badge" style="font-size:10px;color:#81b64c;font-weight:700;margin-top:2px;">Auto: Detecting device...</div>
+                </div>
+                <select id="setting-auto-hardware" onchange="onChessisAutoHardwareChange()">
+                    <option value="on" selected>AUTO</option>
+                    <option value="off">Manual</option>
+                </select>
+            </div>
+            <div class="chessis-row"><div class="chessis-row-title">Chessis Bot Engine</div>
+                <select id="setting-chessis-engine" onchange="onChessisEngineBinaryChange()">
+                    <option value="auto" selected>Auto (Recommended)</option>
+                    <option value="lib_sf13.so">Stockfish 13 (Low-Spec)</option>
+                    <option value="lib_sf18.so">Stockfish 18 (Balanced)</option>
+                    <option value="lib_sf19.so">Stockfish 19 (High-Spec)</option>
+                </select>
+            </div>
+            <div class="chessis-row"><div class="chessis-row-title">Coach &amp; Opening Language</div>
+                <select id="setting-explainer-lang" onchange="onChessisExplainerLangChange()">
+                    <option value="en" selected>English</option>
+                    <option value="hi">Hindi (हिन्दी)</option>
+                </select>
+            </div>
+            <div class="chessis-row"><div class="chessis-row-title">Opening Book Style</div>
+                <select id="setting-opening-mode" onchange="onChessisOpeningModeChange()">
+                    <option value="variety" selected>GM Variety (Chess.com / Chessis)</option>
+                    <option value="exact">Pure Engine (Exact Chessis Pro)</option>
+                </select>
+            </div>
+
+            <div class="chessis-sec-title">Tactics &amp; Puzzles (59.3 Lakh Native Board)</div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Open Tactics on Main Board</div>
+                <div id="setting-tactics-db-status" class="chessis-row-sub">59.3L Lichess Puzzles • Native Pieces, Sound &amp; Hint Arrows</div>
+            </div>
+            <button type="button" onclick="closeModal('settings-modal'); enterNativeTacticsMode();" style="background:#81b64c;color:#111;border:none;padding:7px 12px;border-radius:5px;font-weight:700;font-size:11.5px;cursor:pointer;">▶ Start Tactics</button>
+        </div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Target Puzzle Rating</div>
+                <div class="chessis-row-sub">Matches puzzles to your chosen Elo level</div>
+            </div>
+            <select id="setting-tactics-rating" onchange="onNativeTacticsRatingChange(this.value)">
+                <option value="auto" selected>Auto (My Live Elo)</option>
+                <option value="400">400 Elo</option>
+                <option value="800">800 Elo</option>
+                <option value="1000">1000 Elo</option>
+                <option value="1200" selected>1200 Elo</option>
+                <option value="1500">1500 Elo</option>
+                <option value="1800">1800 Elo</option>
+                <option value="2100">2100 Elo</option>
+                <option value="2400">2400 Elo</option>
+            </select>
+        </div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Tactics Hint &amp; Feedback Language</div>
+                <div class="chessis-row-sub">Choose English, Hinglish, or Hindi for hints</div>
+            </div>
+            <select id="setting-tactics-lang" onchange="onTacticsLangChange(this)">
+                <option value="en" selected>English</option>
+                <option value="hinglish">Hinglish</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+            </select>
+        </div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Show Eval Bar in Tactics (Optional)</div>
+                <div class="chessis-row-sub">OFF by default so the bar doesn't spoil tactics</div>
+            </div>
+            <label class="switch-toggle"><input type="checkbox" id="setting-tactics-eval-bar" onchange="onTacticsEvalBarToggle(this)"><span class="switch-slider"></span></label>
+        </div>
+        <div class="chessis-row">
+            <div>
+                <div class="chessis-row-title">Auto Daily Puzzle Popup</div>
+                <div class="chessis-row-sub">Automatically pops up when date/day changes (dismissible)</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+                <button type="button" onclick="showDailyPuzzlePopup(true)" style="background:#262421;border:1px solid #444;color:#ddd;padding:4px 8px;border-radius:4px;font-size:10.5px;cursor:pointer;">Preview</button>
+                <label class="switch-toggle"><input type="checkbox" id="setting-auto-daily-puzzle" checked onchange="toggleAutoDailyPuzzleSetting(this)"><span class="switch-slider"></span></label>
+            </div>
+        </div>
+
+        <div class="chessis-sec-title">Board, Audio & Optional Helpers</div>
             <div class="chessis-row"><div class="chessis-row-title">Board Theme</div>
                 <select id="setting-board-theme" onchange="applyThemeAndPieces()">
                     <option value="theme-green" selected>Classic Green</option>
@@ -978,6 +1101,9 @@
             </div>
             <div class="chessis-row"><div class="chessis-row-title">Piece Style</div>
                 <select id="setting-piece-style" onchange="applyThemeAndPieces()"><option value="wikipedia" selected>Classic (Offline)</option></select>
+            </div>
+            <div class="chessis-row"><div class="chessis-row-title">Sound Theme Pack</div>
+                <select id="setting-sound-pack" onchange="onChessisSoundPackChange()"></select>
             </div>
             <div class="chessis-row"><div class="chessis-row-title">Move & Game Sounds</div>
                 <select id="setting-sound"><option value="on" selected>ON</option><option value="off">OFF</option></select>
@@ -1097,9 +1223,15 @@
         </div>
 
         <div class="timer-bar top-player-bar">
-            <div class="player-info">
-                <div class="player-title-row"><span id="top-player-label" style="font-weight: 700; color: #aaa;">Black</span><span id="top-player-name" style="font-weight: 600;">Stockfish GM (2500 ELO)</span></div>
-                <div id="top-captured" class="captured-pieces"></div>
+            <div class="player-bar-left">
+                <div id="top-avatar-wrap" class="player-avatar-wrap is-bot-avatar" onclick="openSetupModal()" title="Change Opponent" style="cursor:pointer;">
+                    <img id="top-bot-avatar" class="player-avatar-img" src="/bundle/assets/bots/bot-04-mara.svg" alt="Bot Avatar">
+                    <span id="top-avatar-fallback" class="player-avatar-fallback" style="display:none;">♟</span>
+                </div>
+                <div class="player-info">
+                    <div class="player-title-row"><span id="top-player-label" style="font-weight: 700; color: #aaa;">Black</span><span id="top-player-name" style="font-weight: 600;">Mara 🇦🇷</span><span id="top-bot-pills" class="chessis-meta-pills"><span class="chessis-elo-pill">1600</span><span class="chessis-style-pill style-natural">NATURAL</span></span><span id="top-bot-thinking" class="chessis-thinking-badge"><span class="chessis-thinking-dot"></span>Thinking...</span></div>
+                    <div id="top-captured" class="captured-pieces"></div>
+                </div>
             </div>
             <div class="timer-box" id="top-timer">10:00</div>
         </div>
@@ -1118,9 +1250,15 @@
         </div>
 
         <div class="timer-bar bottom-player-bar">
-            <div class="player-info">
-                <div class="player-title-row"><span id="bottom-player-label" style="font-weight: 700; color: #fff;">White</span><span id="bottom-player-name" style="font-weight: 600;">Player</span><span id="live-player-elo-pill" class="elo-badge-live">1200 ELO</span></div>
-                <div id="bottom-captured" class="captured-pieces"></div>
+            <div class="player-bar-left">
+                <div id="bottom-avatar-wrap" class="player-avatar-wrap">
+                    <img id="bottom-bot-avatar" class="player-avatar-img" src="" alt="Bot Avatar" style="display:none;">
+                    <span id="bottom-avatar-fallback" class="player-avatar-fallback">♔</span>
+                </div>
+                <div class="player-info">
+                    <div class="player-title-row"><span id="bottom-player-label" style="font-weight: 700; color: #fff;">White</span><span id="bottom-player-name" style="font-weight: 600;">Player</span><span id="live-player-elo-pill" class="elo-badge-live">1200 ELO</span><span id="bottom-bot-pills" class="chessis-meta-pills" style="display:none;"></span><span id="bottom-bot-thinking" class="chessis-thinking-badge"><span class="chessis-thinking-dot"></span>Thinking...</span></div>
+                    <div id="bottom-captured" class="captured-pieces"></div>
+                </div>
             </div>
             <div class="timer-box" id="bottom-timer">10:00</div>
         </div>
@@ -1152,7 +1290,12 @@
                 <button class="nav-btn" id="btn-nav-end" onclick="goLive()" title="Last Move">&gt;|</button>
             </div>
 
+            <div id="chessis-branch-bar" class="chessis-branch-bar">
+                <span>🔍 Exploring Analysis What-If Line (Real game safely saved)</span>
+                <button type="button" id="btn-back-mainline" class="chessis-branch-btn" onclick="restoreRealGameMainline()">↩ Back to Real Game</button>
+            </div>
             <div id="front-match-bar" class="front-board-bar">
+                <button id="btn-front-undo" class="front-ctrl-btn" onclick="takebackMove()" title="Undo last move">Undo</button>
                 <button id="btn-front-resign" class="front-ctrl-btn" onclick="resignGame()">Resign</button>
                 <button id="btn-front-draw" class="front-ctrl-btn" onclick="offerDrawToBot()">Offer Draw</button>
                 <button id="btn-front-flip" class="front-ctrl-btn" onclick="flipBoardUI()">Flip</button>
@@ -1776,8 +1919,8 @@
                     let bInp = document.getElementById('setup-bot-name');
                     let wName = (wInp && wInp.value.trim()) ? wInp.value.trim() : "Club Master";
                     let bName = (bInp && bInp.value.trim()) ? bInp.value.trim() : "Stockfish GM";
-                    let wRatingStr = (parseInt(wLevel) >= 2800) ? "2800+" : wLevel;
-                    let bRatingStr = (parseInt(bLevel) >= 2800) ? "2800+" : bLevel;
+                    let wRatingStr = wLevel;
+                    let bRatingStr = bLevel;
                     whiteVal = `${wName} (${wRatingStr} ELO)`;
                     blackVal = `${bName} (${bRatingStr} ELO)`;
                     bottomLabelVal = "White"; bottomNameVal = whiteVal;
@@ -1791,7 +1934,7 @@
                     let bInp = document.getElementById('setup-bot-name');
                     let uName = (uInp && uInp.value.trim()) ? uInp.value.trim() : "Player";
                     let bName = (bInp && bInp.value.trim()) ? bInp.value.trim() : "Stockfish GM";
-                    let bRatingStr = (parseInt(bLevel) >= 2800) ? "2800+" : bLevel;
+                    let bRatingStr = bLevel;
                     window.currentBlackElo = bLevel;
 
                     let chosenCol = 'w';
@@ -1960,60 +2103,86 @@
             });
         })();
     </script>
+    
+    <div id="opening-preview-modal" class="modal-overlay" style="display: none; z-index: 12000;">
+        <div class="modal-content chessis-op-modal">
+            <div class="chessis-op-header">
+                <div class="chessis-op-title-wrap">
+                    <span class="chessis-op-icon">♞</span>
+                    <span id="chessis-op-title" class="chessis-op-title">A00: Starting Position</span>
+                </div>
+                <button class="chessis-op-close" onclick="closeOpeningPreviewModal()" aria-label="Close">✕</button>
+            </div>
+            <div id="chessis-op-moves" class="chessis-op-moves"></div>
+            <div class="chessis-op-meta">
+                <div id="chessis-op-stats" class="chessis-op-stats">W 52.0% • D 10.0% • B 38.0%</div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <div id="chessis-op-style" class="chessis-op-style">Natural</div>
+                    <div id="chessis-op-games" class="chessis-op-games" style="display:none;"></div>
+                </div>
+            </div>
+            <div class="chessis-op-board-wrap">
+                <div id="chessis-op-board" class="chessis-op-board"></div>
+            </div>
+            <div class="chessis-op-controls">
+                <button class="chessis-op-ctrl-btn" onclick="openingPreviewFlip()" title="Flip Board">⇄</button>
+                <button class="chessis-op-ctrl-btn" onclick="openingPreviewStep(-1)" title="Previous Move">◀</button>
+                <button id="chessis-op-play-btn" class="chessis-op-ctrl-btn chessis-op-play" onclick="openingPreviewTogglePlay()" title="Play / Pause">▶</button>
+                <button class="chessis-op-ctrl-btn" onclick="openingPreviewStep(1)" title="Next Move">▶|</button>
+            </div>
+            <div class="chessis-op-actions">
+                <button class="chessis-op-btn chessis-op-btn-primary" onclick="openingPreviewPractice()">💡 PRACTICE</button>
+                <div class="chessis-op-actions-row">
+                    <button class="chessis-op-btn chessis-op-btn-secondary" onclick="openingPreviewOpenExplorer()">🧭 EXPLORER</button>
+                    <button class="chessis-op-btn chessis-op-btn-secondary" onclick="openingPreviewToMainBoard()">🎯 MAIN BOARD</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
-<!-- JOHNNY_V2_UI_ENHANCEMENTS -->
-<style id="johnny-v2-enhancements">
-  /* Fix 1: Keep Puzzle top bar & dropdowns strictly above the chessboard */
-  .sticky-top-bar, .top-bar, #puzzle-top-bar, .modal-header {
+    <script src="/static/chessis_bot_ui.js?v=chessis47"></script>
+    <script src="/static/mod_piece_motion.js?v=73"></script>
+    <script src="/static/mod_native_tactics.js?v=1210"></script>
+    <script src="/static/mod_move_timing.js?v=2"></script>
+
+<!-- JOHNNY_V3_RESTORED_UI_ADDON -->
+<style>
+  .sticky-top-bar, .top-bar, header {
     position: relative !important;
     z-index: 9990 !important;
     overflow: visible !important;
   }
-  .sticky-top-bar select, .sticky-top-bar button, .dropdown-menu, #j-smart-puzzle-bar {
+  .sticky-top-bar select, .sticky-top-bar button, .dropdown-menu {
     z-index: 9999 !important;
   }
-  .move-time-tag {
-    font-size: 10px;
-    color: #8b949e;
-    margin-left: 5px;
-    font-weight: normal;
-  }
-  #j-smart-puzzle-bar {
+  #j-tier-toggle-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    background: #1b1e24;
-    border: 1px solid #30363d;
+    background: #181b20;
+    border: 1px solid #2e3440;
     border-radius: 8px;
     padding: 6px 10px;
     margin: 6px 0;
-    color: #e6edf3;
     font-size: 12px;
+    color: #eceff4;
+    z-index: 9995;
+    position: relative;
   }
-  #j-smart-puzzle-bar select, #j-smart-puzzle-bar button {
-    background: #262b33;
+  #j-tier-toggle-bar select {
+    background: #252a34;
     color: #fff;
-    border: 1px solid #444c56;
+    border: 1px solid #4c566a;
     border-radius: 5px;
-    padding: 3px 7px;
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .j-elo-badge {
-    background: #238636;
-    color: #fff;
-    font-weight: bold;
-    padding: 2px 8px;
-    border-radius: 12px;
+    padding: 3px 8px;
   }
 </style>
 <script>
 (function() {
-  if (window.__johnnyV2Loaded) return;
-  window.__johnnyV2Loaded = true;
+  if (window.__johnnyV3Restored) return;
+  window.__johnnyV3Restored = true;
 
-  // Fix 2: Left-click anywhere on board immediately clears right-click arrows & square highlights
   document.addEventListener("mousedown", function(e) {
     if (e.button !== 0) return;
     var inBoard = e.target && (e.target.closest("#myBoard") || e.target.closest(".board-b72b1") || e.target.closest("#board-wrapper"));
@@ -2030,118 +2199,54 @@
     } catch (err) {}
   }, true);
 
-  // Fix 3: Track and display time spent per move (White & Black) in Move History
-  window.__lastMoveTs = Date.now();
-  var _origSyncMoves = window.syncDesktopMovesList;
-  window.syncDesktopMovesList = function() {
-    try {
-      if (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) {
-        var now = Date.now();
-        for (var i = 1; i < gameHistory.length; i++) {
-          if (gameHistory[i] && !gameHistory[i].moveTimeSec) {
-            var dt = Math.max(0.1, (now - window.__lastMoveTs) / 1000);
-            gameHistory[i].moveTimeSec = dt.toFixed(1) + "s";
-            window.__lastMoveTs = now;
-          }
-        }
-      }
-    } catch (e) {}
-    if (typeof _origSyncMoves === "function") _origSyncMoves.apply(this, arguments);
-    try {
-      if (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) {
-        var list = document.getElementById("desktop-moves-list");
-        if (list) {
-          list.querySelectorAll("[onclick*='jumpToHistoryPly']").forEach(function(el) {
-            if (el.querySelector(".move-time-tag")) return;
-            var m = (el.getAttribute("onclick") || "").match(/jumpToHistoryPly\((\d+)\)/);
-            if (m) {
-              var idx = parseInt(m[1], 10);
-              var rec = gameHistory[idx];
-              if (rec && rec.moveTimeSec) {
-                var sp = document.createElement("span");
-                sp.className = "move-time-tag";
-                sp.textContent = rec.moveTimeSec;
-                el.appendChild(sp);
-              }
-            }
-          });
-        }
-      }
-    } catch (e) {}
-  };
+  document.querySelectorAll("select").forEach(function(sel) {
+    if (sel.querySelector('option[value="master"]') && !sel.querySelector('option[value="grandmaster"]')) {
+      var opt = document.createElement("option");
+      opt.value = "grandmaster";
+      opt.textContent = "Grandmaster (2400-3200+)";
+      sel.appendChild(opt);
+    }
+  });
 
-  // Fix 4: Auto (Rated) / Manual Level Toggle + Live Calculated Elo UI
-  window.johnnyPuzzleSettings = { mode: "auto", tier: "intermediate", elo: 1200 };
-
-  function mountSmartPuzzleBar() {
-    if (document.getElementById("j-smart-puzzle-bar")) return;
-    var anchor = document.querySelector("#puzzle-modal .sticky-top-bar") || document.querySelector(".sticky-top-bar");
+  function initTierToggle() {
+    if (document.getElementById("j-tier-toggle-bar")) return;
+    var anchor = document.querySelector(".sticky-top-bar") || document.querySelector("#bundle-status");
     if (!anchor || !anchor.parentNode) return;
     var bar = document.createElement("div");
-    bar.id = "j-smart-puzzle-bar";
+    bar.id = "j-tier-toggle-bar";
     bar.innerHTML =
-      '<span class="j-elo-badge" id="j-elo-display">Elo: 1200</span>' +
-      '<label style="display:flex;align-items:center;gap:4px;cursor:pointer;">' +
-        '<input type="checkbox" id="j-mode-toggle" checked> <span id="j-mode-label">Auto (Rated)</span>' +
+      '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:bold;">' +
+        '<input type="checkbox" id="j-auto-rated-chk" checked> <span id="j-auto-rated-txt">Auto Mode (Calculated Elo)</span>' +
       '</label>' +
-      '<select id="j-tier-select" disabled>' +
-        '<option value="beginner">Beginner (400-1000)</option>' +
-        '<option value="intermediate" selected>Intermediate (1000-1500)</option>' +
-        '<option value="advanced">Advanced (1500-1900)</option>' +
-        '<option value="master">Master (1900-2300)</option>' +
-        '<option value="grandmaster">Grandmaster (2300+)</option>' +
-      '</select>' +
-      '<button type="button" id="j-fetch-smart-puzzle">Next Smart Puzzle</button>';
+      '<select id="j-manual-track-sel" disabled>' +
+        '<option value="beginner">Beginner (400-999)</option>' +
+        '<option value="intermediate" selected>Intermediate (1000-1599)</option>' +
+        '<option value="advanced">Advanced (1600-2199)</option>' +
+        '<option value="master">Master (2200-2399)</option>' +
+        '<option value="grandmaster">Grandmaster (2400-3200+)</option>' +
+      '</select>';
     anchor.parentNode.insertBefore(bar, anchor.nextSibling);
 
-    var toggle = document.getElementById("j-mode-toggle");
-    var tierSel = document.getElementById("j-tier-select");
-    var lbl = document.getElementById("j-mode-label");
-    toggle.addEventListener("change", function() {
-      var isAuto = toggle.checked;
-      window.johnnyPuzzleSettings.mode = isAuto ? "auto" : "manual";
-      tierSel.disabled = isAuto;
-      lbl.textContent = isAuto ? "Auto (Rated)" : "Manual Level (Practice)";
-    });
-    tierSel.addEventListener("change", function() {
-      window.johnnyPuzzleSettings.tier = tierSel.value;
-    });
-    document.getElementById("j-fetch-smart-puzzle").addEventListener("click", function() {
-      var s = window.johnnyPuzzleSettings;
-      fetch("/api/puzzles/smart_next?mode=" + encodeURIComponent(s.mode) + "&tier=" + encodeURIComponent(s.tier))
-        .then(function(r) { return r.json(); })
-        .then(function(d) {
-          if (d && d.profile && typeof d.profile.elo === "number") {
-            s.elo = d.profile.elo;
-            document.getElementById("j-elo-display").textContent = "Elo: " + s.elo + " (" + d.tier + ")";
-          }
-          if (d && d.puzzle && typeof window.loadCustomPuzzleObject === "function") {
-            window.loadCustomPuzzleObject(d.puzzle);
-          }
-        }).catch(function() {});
-    });
+    var chk = document.getElementById("j-auto-rated-chk");
+    var sel = document.getElementById("j-manual-track-sel");
+    var txt = document.getElementById("j-auto-rated-txt");
+
+    function applySelection() {
+      var isAuto = chk.checked;
+      sel.disabled = isAuto;
+      txt.textContent = isAuto ? "Auto Mode (Calculated Elo)" : "Manual Level (" + sel.options[sel.selectedIndex].text.split(" ")[0] + ")";
+      if (typeof startMode === "function") {
+        var curTheme = (typeof S !== "undefined" && S.theme) ? S.theme : "all";
+        if (isAuto) startMode("rated", null, curTheme);
+        else startMode("track", sel.value, curTheme);
+      }
+    }
+    chk.addEventListener("change", applySelection);
+    sel.addEventListener("change", applySelection);
   }
 
-  window.reportPuzzleOutcome = function(solved, puzzleRating) {
-    var s = window.johnnyPuzzleSettings;
-    return fetch("/api/puzzles/calculate_elo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ solved: !!solved, puzzle_rating: puzzleRating || s.elo, mode: s.mode })
-    }).then(function(r) { return r.json(); }).then(function(d) {
-      if (d && d.profile) {
-        s.elo = d.profile.elo;
-        var badge = document.getElementById("j-elo-display");
-        if (badge) {
-          var sign = d.delta >= 0 ? "+" : "";
-          badge.textContent = "Elo: " + s.elo + (d.rated ? " (" + sign + d.delta + ")" : " [Practice]");
-        }
-      }
-      return d;
-    });
-  };
-
-  setInterval(mountSmartPuzzleBar, 1500);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initTierToggle);
+  else initTierToggle();
 })();
 </script>
 

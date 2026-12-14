@@ -478,7 +478,7 @@ function setBanner(msg, type) {
 initHub();
 </script>
 
-<!-- JOHNNY_PUZZLES_V3_ENHANCEMENTS -->
+<!-- JOHNNY_V3_RESTORED_UI_ADDON -->
 <style>
   .sticky-top-bar, .top-bar, header {
     position: relative !important;
@@ -513,10 +513,9 @@ initHub();
 </style>
 <script>
 (function() {
-  if (window.__johnnyPuzzlesV3) return;
-  window.__johnnyPuzzlesV3 = true;
+  if (window.__johnnyV3Restored) return;
+  window.__johnnyV3Restored = true;
 
-  // Left-click on board immediately removes right-click arrows & square highlights
   document.addEventListener("mousedown", function(e) {
     if (e.button !== 0) return;
     var inBoard = e.target && (e.target.closest("#myBoard") || e.target.closest(".board-b72b1") || e.target.closest("#board-wrapper"));
@@ -533,7 +532,6 @@ initHub();
     } catch (err) {}
   }, true);
 
-  // Add Grandmaster option to any existing track dropdown
   document.querySelectorAll("select").forEach(function(sel) {
     if (sel.querySelector('option[value="master"]') && !sel.querySelector('option[value="grandmaster"]')) {
       var opt = document.createElement("option");
@@ -543,7 +541,6 @@ initHub();
     }
   });
 
-  // Mount Auto (Rated) vs Manual Level Selector bar
   function initTierToggle() {
     if (document.getElementById("j-tier-toggle-bar")) return;
     var anchor = document.querySelector(".sticky-top-bar") || document.querySelector("#bundle-status");
@@ -573,23 +570,16 @@ initHub();
       txt.textContent = isAuto ? "Auto Mode (Calculated Elo)" : "Manual Level (" + sel.options[sel.selectedIndex].text.split(" ")[0] + ")";
       if (typeof startMode === "function") {
         var curTheme = (typeof S !== "undefined" && S.theme) ? S.theme : "all";
-        if (isAuto) {
-          startMode("rated", null, curTheme);
-        } else {
-          startMode("track", sel.value, curTheme);
-        }
+        if (isAuto) startMode("rated", null, curTheme);
+        else startMode("track", sel.value, curTheme);
       }
     }
-
     chk.addEventListener("change", applySelection);
     sel.addEventListener("change", applySelection);
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initTierToggle);
-  } else {
-    initTierToggle();
-  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initTierToggle);
+  else initTierToggle();
 })();
 </script>
 

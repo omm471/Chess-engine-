@@ -1,4 +1,4 @@
-# --- JOHNNY_WIN7_NO_CMD_AND_LOW_RAM_PATCH ---
+# --- JOHNNY_WIN7_NO_CMD_PATCH ---
 import os as _os, subprocess as _sp
 if _os.name == "nt" and hasattr(_sp, "CREATE_NO_WINDOW"):
     _orig_popen = _sp.Popen
@@ -8,6 +8,7 @@ if _os.name == "nt" and hasattr(_sp, "CREATE_NO_WINDOW"):
             super().__init__(*args, **kwargs)
     _sp.Popen = _NoWindowPopen
 # --- END_JOHNNY_WIN7_PATCH ---
+import re
 import os
 import sys
 import math
@@ -56,12 +57,32 @@ if OFFLINE_MODE:
 
 import chess
 import chess.engine
-from flask import Flask, render_template, request, jsonify, send_from_directory
+from flask import Flask, render_template, request, jsonify, send_from_directory, Response
 
 try:
     import chess_classifier
 except ImportError:
     chess_classifier = None
+
+try:
+    import custom_personality_engine
+except Exception:
+    custom_personality_engine = None
+
+try:
+    import polyglot_book_manager
+except Exception:
+    polyglot_book_manager = None
+
+try:
+    import gm_openings_repertoire
+except Exception:
+    gm_openings_repertoire = None
+
+try:
+    import maia_engine
+except Exception:
+    maia_engine = None
 
 IS_FROZEN = getattr(sys, 'frozen', False)
 BUNDLE_DIR = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
@@ -451,6 +472,14 @@ def _reset_analysis_strength(eng):
 
 def apply_hardware_settings_to_engine():
     applied = {}
+    if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
+        safe_t, safe_h, _ = custom_personality_engine.clamp_safe_engine_resources(
+            engine_state.get("threads", 1),
+            engine_state.get("hash", 32),
+            dual_engine=(_chessis_bot_engine is not None),
+        )
+        engine_state["threads"] = safe_t
+        engine_state["hash"] = safe_h
     if engine is None:
         save_hw_config()
         return applied
@@ -590,6 +619,7 @@ def shutdown_server():
     def _exit_soon():
         time.sleep(0.35)
         _cleanup_engine()
+        _cleanup_chessis_bot()
         os._exit(0)
     threading.Thread(target=_exit_soon, daemon=True).start()
     return jsonify({'status': 'stopping'})
@@ -849,6 +879,1460 @@ def export_all_pgn():
     return jsonify({'status': 'success', 'count': len(all_pgns), 'multi_pgn': '\n\n\n'.join(all_pgns)})
 
 
+
+# ============================================================================
+# CHESSIS MASTER BUNDLE FINAL (VERBATIM chessis_engine.py - ZERO MODIFICATIONS)
+# ============================================================================
+CHESSIS_BUNDLE_DIR = os.path.join(APP_DIR, "Chessis_Master_Bundle")
+if not os.path.isdir(CHESSIS_BUNDLE_DIR):
+    CHESSIS_BUNDLE_DIR = os.path.join(BUNDLE_DIR, "Chessis_Master_Bundle")
+
+CHESSIS_ASSETS_DIR = os.path.join(CHESSIS_BUNDLE_DIR, "assets")
+CHESSIS_AUDIO_DIR = os.path.join(CHESSIS_BUNDLE_DIR, "audio")
+CHESSIS_MANIFEST_PATH = os.path.join(CHESSIS_BUNDLE_DIR, "manifest.json")
+
+if os.path.isdir(CHESSIS_BUNDLE_DIR) and CHESSIS_BUNDLE_DIR not in sys.path:
+    sys.path.insert(0, CHESSIS_BUNDLE_DIR)
+
+try:
+    from chessis_engine import (
+        ChessisBotEngine,
+        CHESSIS_BOTS,
+        CHESSIS_BOTS_LIST,
+        find_stockfish_binary,
+        compute_bot_engine_profile,
+        detect_device_profile,
+        compute_book_delay_ms,
+        select_polyglot_book_for_bot,
+        query_polyglot_book,
+        evaluate_move_tags,
+    )
+except Exception as _chessis_final_err:
+    ChessisBotEngine = None
+    CHESSIS_BOTS = {}
+    CHESSIS_BOTS_LIST = []
+    find_stockfish_binary = None
+    compute_bot_engine_profile = None
+    detect_device_profile = None
+    compute_book_delay_ms = None
+    select_polyglot_book_for_bot = None
+    query_polyglot_book = None
+    evaluate_move_tags = None
+
+chessis_bot_lock = threading.Lock()
+_chessis_bot_engine = None
+_chessis_manifest_cache = None
+_chessis_piece_zip_cache = {}
+_chessis_piece_cache_lock = threading.Lock()
+
+CHESSIS_ENGINE_PRESET_FILES = {
+    "sf13": "lib_sf13.so",
+    "sf18": "lib_sf18.so",
+    "sf19": "lib_sf19.so",
+}
+
+
+def _load_chessis_manifest():
+    global _chessis_manifest_cache
+    if _chessis_manifest_cache is not None:
+        return _chessis_manifest_cache
+    if os.path.isfile(CHESSIS_MANIFEST_PATH):
+        with open(CHESSIS_MANIFEST_PATH, "r", encoding="utf-8") as mf:
+            data = json.load(mf)
+        for _b in data.get("bots", []):
+            try:
+                if int(_b.get("elo", 0) or 0) > 3000:
+                    _b["elo"] = 3000
+            except Exception:
+                pass
+        _chessis_manifest_cache = data
+        return _chessis_manifest_cache
+    return {"bots": [], "piece_themes": {}, "audio_packs": {}}
+
+
+def _cleanup_chessis_bot():
+    global _chessis_bot_engine
+    with chessis_bot_lock:
+        if _chessis_bot_engine is not None:
+            try:
+                _chessis_bot_engine.close()
+            except Exception:
+                pass
+            _chessis_bot_engine = None
+
+
+atexit.register(_cleanup_chessis_bot)
+if maia_engine is not None:
+    atexit.register(maia_engine.close_maia_engine)
+
+
+def _engine_label_from_path(path_str):
+    low = os.path.basename(path_str or "").lower()
+    if "sf19" in low:
+        return "Stockfish 19"
+    if "sf18" in low:
+        return "Stockfish 18"
+    if "sf13" in low:
+        return "Stockfish 13"
+    return "Stockfish"
+
+
+def _is_chessis_sf_alive(eng):
+    """Verify the Stockfish subprocess is alive and responds to UCI isready/readyok."""
+    if eng is None or eng.sf is None:
+        return False
+    if eng.sf.poll() is not None:
+        return False
+    try:
+        eng.sf.stdin.write("isready\n")
+        eng.sf.stdin.flush()
+        while True:
+            line = eng.sf.stdout.readline()
+            if not line:
+                return False
+            if "readyok" in line:
+                return True
+    except Exception:
+        return False
+
+
+def _safe_close_chessis_sf(eng):
+    """Close Chessis Stockfish subprocess quietly without writing to an already-dead stdin pipe."""
+    if eng is None or eng.sf is None:
+        return
+    proc = eng.sf
+    if proc.poll() is not None:
+        for stream in (proc.stdout, proc.stderr, proc.stdin):
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+        eng.sf = None
+        return
+    try:
+        eng.close()
+    except Exception:
+        eng.sf = None
+
+
+def _probe_chessis_sf_can_search(eng):
+    """Real 1-ply UCI search probe ('position startpos' + 'go depth 1').
+    Catches stripped lib_sf19.so / lib_sf18.so binaries that reply 'readyok'
+    but crash immediately on 'go' because external .nnue weight files are absent.
+    """
+    if not _is_chessis_sf_alive(eng):
+        return False
+    try:
+        eng.sf.stdin.write("position startpos\ngo depth 1\n")
+        eng.sf.stdin.flush()
+        while True:
+            line = eng.sf.stdout.readline()
+            if not line:
+                return False
+            if line.strip().startswith("bestmove"):
+                return True
+    except Exception:
+        return False
+
+
+def _ensure_chessis_engine_alive(eng, force_fallback=False, safe_threads=2, safe_hash=32):
+    """Self-heal dead/BrokenPipeError Stockfish binaries and verify with a real 'go depth 1' probe.
+    Priority:
+      1. Installed full system/local Stockfish with embedded NNUE (e.g. Termux latest stockfish or Win7 32-bit stockfish.exe)
+      2. Bundled classical-capable lib_sf13.so (Use NNUE = false, 100% offline verified)
+      3. Bundled lib_sf19.so / lib_sf18.so only if .nnue weights are present and pass search probe
+    """
+    if eng is None:
+        return False
+    if not force_fallback and _probe_chessis_sf_can_search(eng):
+        return True
+
+    saved_bot_id = eng.bot_id
+    is_low_pc = False
+    if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
+        safe_threads, safe_hash, meta = custom_personality_engine.clamp_safe_engine_resources(
+            safe_threads, safe_hash, dual_engine=True
+        )
+        is_low_pc = bool(meta.get("low_spec_pc", False))
+    else:
+        safe_threads = min(int(safe_threads or 2), 2)
+        safe_hash = min(int(safe_hash or 32), 32)
+
+    candidates = []
+    local_sf = _scan_dir_for_engine(ENGINES_DIR) or find_default_engine()
+    if local_sf:
+        candidates.append((local_sf, not is_low_pc))
+        candidates.append((local_sf, False))
+    sys_sf = shutil.which("stockfish")
+    if sys_sf and sys_sf != local_sf:
+        candidates.append((sys_sf, not is_low_pc))
+        candidates.append((sys_sf, False))
+
+    candidates.extend([
+        ("lib_sf13.so", False),
+        ("lib_sf19.so", True),
+        ("lib_sf18.so", True),
+    ])
+
+    seen = set()
+    for cand_name, cand_nnue in candidates:
+        key = (cand_name, cand_nnue)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            _safe_close_chessis_sf(eng)
+            eng.stockfish_path = None
+            eng.configure_engine(
+                engine_name=cand_name,
+                use_nnue=cand_nnue,
+                threads=safe_threads,
+                hash_mb=safe_hash,
+            )
+            if _probe_chessis_sf_can_search(eng):
+                if saved_bot_id and saved_bot_id in CHESSIS_BOTS:
+                    eng.switch_bot(saved_bot_id)
+                return True
+        except Exception:
+            _safe_close_chessis_sf(eng)
+            continue
+    return False
+
+
+def _get_or_init_chessis_engine(bot_id=None, dual_engine=False):
+    """Initialize or reuse the single managed verbatim ChessisBotEngine with RAM guard
+    and real 'go depth 1' verification (prefers latest installed NNUE Stockfish on Termux,
+    auto-clamps to 1C/16MB on Win7 32-bit 1GB RAM).
+    """
+    global _chessis_bot_engine
+    if ChessisBotEngine is None:
+        raise RuntimeError("Chessis_Master_Bundle/chessis_engine.py could not be imported.")
+
+    requested_id = bot_id if (bot_id and bot_id in CHESSIS_BOTS) else None
+
+    if _chessis_bot_engine is None:
+        initial_id = requested_id or (
+            "bot_04_natural_mara"
+            if "bot_04_natural_mara" in CHESSIS_BOTS
+            else (CHESSIS_BOTS_LIST[0]["id"] if CHESSIS_BOTS_LIST else "bot_04_natural_mara")
+        )
+        # Prefer latest native Stockfish (e.g. Termux /usr/bin/stockfish or engines/stockfish.exe)
+        preferred_sf = _scan_dir_for_engine(ENGINES_DIR) or shutil.which("stockfish") or find_default_engine()
+        try:
+            _chessis_bot_engine = ChessisBotEngine(
+                stockfish_path=preferred_sf if preferred_sf else None,
+                bot_id=initial_id,
+                auto_hardware=True,
+            )
+        except (OSError, BrokenPipeError, RuntimeError):
+            _chessis_bot_engine = ChessisBotEngine(
+                bot_id=initial_id,
+                auto_hardware=False,
+            )
+        if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
+            safe_t, safe_h, meta = custom_personality_engine.clamp_safe_engine_resources(
+                getattr(_chessis_bot_engine, "threads", 2),
+                getattr(_chessis_bot_engine, "hash_mb", 64),
+                dual_engine=(dual_engine or engine is not None),
+            )
+            try:
+                _chessis_bot_engine.configure_engine(
+                    threads=safe_t,
+                    hash_mb=safe_h,
+                    use_nnue=(False if meta.get("low_spec_pc") else getattr(_chessis_bot_engine, "use_nnue", True)),
+                )
+            except (BrokenPipeError, OSError, EOFError, RuntimeError):
+                pass
+        if not _probe_chessis_sf_can_search(_chessis_bot_engine):
+            _ensure_chessis_engine_alive(_chessis_bot_engine, force_fallback=True, safe_threads=2, safe_hash=32)
+    else:
+        if not _is_chessis_sf_alive(_chessis_bot_engine):
+            _ensure_chessis_engine_alive(_chessis_bot_engine, force_fallback=True, safe_threads=2, safe_hash=32)
+        if requested_id is not None and _chessis_bot_engine.bot_id != requested_id:
+            try:
+                _chessis_bot_engine.switch_bot(requested_id)
+            except (BrokenPipeError, OSError, EOFError):
+                _ensure_chessis_engine_alive(_chessis_bot_engine, force_fallback=True, safe_threads=2, safe_hash=32)
+                _chessis_bot_engine.switch_bot(requested_id)
+
+    return _chessis_bot_engine
+
+
+def _get_manifest_bot(bot_id):
+    manifest = _load_chessis_manifest()
+    for b in manifest.get("bots", []):
+        if b.get("id") == bot_id:
+            return b
+    return CHESSIS_BOTS.get(bot_id, {})
+
+
+def _build_hardware_response(eng=None):
+    if eng is not None:
+        hw = eng.hardware_profile
+        active = {
+            "engine_path": eng.stockfish_path,
+            "engine_label": _engine_label_from_path(eng.stockfish_path),
+            "threads": eng.threads,
+            "hash_mb": eng.hash_mb,
+            "use_nnue": eng.use_nnue,
+            "depth_override": eng.depth_override,
+            "movetime_override": eng.movetime_override,
+            "active_bot_id": eng.bot_id,
+        }
+    else:
+        hw = detect_device_profile() if detect_device_profile else {}
+        rec = hw.get("recommended", {})
+        active = {
+            "engine_path": rec.get("engine_pref", ""),
+            "engine_label": _engine_label_from_path(rec.get("engine_pref", "")),
+            "threads": rec.get("threads", 1),
+            "hash_mb": rec.get("hash_mb", 16),
+            "use_nnue": rec.get("use_nnue", False),
+            "depth_override": None,
+            "movetime_override": None,
+            "active_bot_id": None,
+        }
+    return {"status": "ok", "hardware": hw, "active_config": active, "maia": (maia_engine.maia_status() if maia_engine is not None else {"available": False})}
+
+
+def _explain_bot_move(eng, fen_before, uci_move, bot_cfg, prev_uci, opening_en, lang="en"):
+    """Localize opening name and summarize move reasoning via eng.explainer."""
+    safe_lang = "hi" if str(lang or "en").lower().startswith("hi") else "en"
+    opening_loc = opening_en or ""
+    if opening_en and getattr(eng, "explainer", None):
+        try:
+            opening_loc = eng.explainer.translate_opening(opening_en, lang=safe_lang)
+        except Exception:
+            opening_loc = opening_en
+
+    reasoning = ""
+    if evaluate_move_tags and getattr(eng, "explainer", None):
+        try:
+            purposes, penalties, _ = evaluate_move_tags(
+                fen_before, uci_move, bot_cfg["elo"], bot_cfg["style"], prev_uci
+            )
+            reasoning = eng.explainer.summarize_reasoning(purposes, penalties, lang=safe_lang)
+        except Exception:
+            reasoning = ""
+    return opening_loc, reasoning
+
+
+@app.route('/bundle/assets/<path:filename>')
+def serve_bundle_assets(filename):
+    if os.path.isdir(CHESSIS_ASSETS_DIR):
+        return send_from_directory(CHESSIS_ASSETS_DIR, filename)
+    return ('', 404)
+
+
+@app.route('/bundle/audio/<path:filename>')
+def serve_bundle_audio(filename):
+    if os.path.isdir(CHESSIS_AUDIO_DIR):
+        return send_from_directory(CHESSIS_AUDIO_DIR, filename)
+    return ('', 404)
+
+
+
+_CHESSIS_OPENINGS_DB_CACHE = None
+
+def _load_chessis_openings_db():
+    """Load real Chessis opening database (moves, ECO, name, games, W%, B%, D%, style)
+    from Chessis_Master_Bundle/assets/openings_with_fens.txt, supplemented by eco_openings_full.json."""
+    global _CHESSIS_OPENINGS_DB_CACHE
+    if _CHESSIS_OPENINGS_DB_CACHE is not None:
+        return _CHESSIS_OPENINGS_DB_CACHE
+
+    entries = []
+    style_map = {"A": "Aggressive", "D": "Defensive", "N": "Natural"}
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+
+    # 1. Authentic Chessis real stats file
+    txt_path = os.path.join(base_dir, "Chessis_Master_Bundle", "assets", "openings_with_fens.txt")
+    if os.path.exists(txt_path):
+        try:
+            with open(txt_path, "r", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    parts = line.split("|")
+                    if len(parts) < 8:
+                        continue
+                    moves = [m for m in parts[0].strip().split() if m]
+                    title = parts[1].strip()
+                    eco = ""
+                    name = title
+                    m_eco = re.match(r'^([A-E]\d\d)\s*[:\-]\s*(.+)$', title)
+                    if m_eco:
+                        eco = m_eco.group(1).upper()
+                        name = m_eco.group(2).strip()
+                    try:
+                        games_cnt = int(parts[3].strip())
+                    except Exception:
+                        games_cnt = 0
+                    try:
+                        w_pct = round(float(parts[4].strip()), 1)
+                    except Exception:
+                        w_pct = 48.0
+                    try:
+                        b_pct = round(float(parts[5].strip()), 1)
+                    except Exception:
+                        b_pct = 38.0
+                    d_pct = round(max(0.0, 100.0 - w_pct - b_pct), 1)
+                    st_code = parts[7].strip().upper()
+                    style = style_map.get(st_code, "Natural")
+                    entries.append({
+                        "eco": eco,
+                        "name": name,
+                        "moves": moves,
+                        "games": games_cnt,
+                        "stats": {"w": w_pct, "d": d_pct, "b": b_pct},
+                        "style": style,
+                        "source": "chessis_db"
+                    })
+        except Exception:
+            pass
+
+    # 2. Secondary fallback: eco_openings_full.json
+    json_path = os.path.join(base_dir, "eco_openings_full.json")
+    if os.path.exists(json_path):
+        try:
+            with open(json_path, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+            if isinstance(raw, list):
+                for row in raw:
+                    if isinstance(row, list) and len(row) >= 3:
+                        eco = str(row[0] or "").strip().upper()
+                        name = str(row[1] or "").strip()
+                        moves = [m for m in str(row[2] or "").strip().split() if m]
+                        low = name.lower()
+                        if any(k in low for k in ("gambit", "attack", "sharp", "sicilian", "dragon")):
+                            st = "Aggressive"
+                            w_p, d_p, b_p = 51.2, 8.6, 40.2
+                        elif any(k in low for k in ("french", "caro-kann", "slav", "berlin", "london", "defense")):
+                            st = "Defensive"
+                            w_p, d_p, b_p = 44.8, 19.4, 35.8
+                        else:
+                            st = "Natural"
+                            w_p, d_p, b_p = 48.0, 16.5, 35.5
+                        entries.append({
+                            "eco": eco,
+                            "name": name,
+                            "moves": moves,
+                            "games": 0,
+                            "stats": {"w": w_p, "d": d_p, "b": b_p},
+                            "style": st,
+                            "source": "eco_db"
+                        })
+        except Exception:
+            pass
+
+    _CHESSIS_OPENINGS_DB_CACHE = entries
+    return entries
+
+
+@app.route('/api/opening-preview', methods=['POST'])
+def api_opening_preview():
+    payload = request.get_json(silent=True) or request.form or {}
+    opening_text = str(payload.get("opening_text") or "").strip()
+    history_san = payload.get("history_san") or []
+    if isinstance(history_san, str):
+        try:
+            history_san = json.loads(history_san)
+        except Exception:
+            history_san = [s for s in history_san.split() if s.strip()]
+    history_san = [str(s).strip() for s in history_san if str(s).strip()]
+
+    entries = _load_chessis_openings_db()
+    matched = None
+
+    # 1. Exact/strong match by ECO + Opening Name (preferring real chessis_db entries with games > 0)
+    if opening_text and "starting position" not in opening_text.lower():
+        clean_txt = opening_text.strip()
+        eco_q = ""
+        name_q = clean_txt
+        m_eco = re.match(r'^([A-E]\d\d)\s*[:\-]\s*(.+)$', clean_txt)
+        if m_eco:
+            eco_q = m_eco.group(1).upper()
+            name_q = m_eco.group(2).strip()
+        name_low = name_q.lower()
+
+        best_score = -1
+        for item in entries:
+            nl = item["name"].lower()
+            score = 0
+            if nl == name_low:
+                score += 120
+            elif name_low in nl or nl in name_low:
+                score += 65
+            if eco_q and item["eco"] == eco_q:
+                score += 35
+            if score > 0:
+                if item["source"] == "chessis_db":
+                    score += 30
+                    if item["games"] > 100:
+                        score += 10
+                if history_san:
+                    pref = 0
+                    for a, b in zip(history_san, item["moves"]):
+                        if a == b:
+                            pref += 1
+                        else:
+                            break
+                    score += pref * 9
+                if score > best_score and score >= 65:
+                    best_score = score
+                    matched = item
+
+    # 2. Fallback: longest prefix match against history_san (preferring chessis_db)
+    if matched is None and history_san:
+        best_rank = (-1, -1)
+        for item in entries:
+            mvs = item["moves"]
+            if mvs and len(mvs) <= len(history_san) and mvs == history_san[:len(mvs)]:
+                rank = (len(mvs), 1 if item["source"] == "chessis_db" else 0, item["games"])
+                if rank > best_rank:
+                    best_rank = rank
+                    matched = item
+
+    if matched is None:
+        if history_san:
+            eco = "A00"
+            name = opening_text or "Current Opening Line"
+            moves = history_san[:16]
+            style = "Natural"
+            stats = {"w": 48.0, "d": 16.0, "b": 36.0}
+            games_cnt = 0
+        else:
+            eco = "A00"
+            name = "Starting Position"
+            moves = []
+            style = "Natural"
+            stats = {"w": 52.0, "d": 10.0, "b": 38.0}
+            games_cnt = 0
+    else:
+        eco = matched["eco"]
+        name = matched["name"]
+        moves = matched["moves"]
+        style = matched["style"]
+        stats = matched["stats"]
+        games_cnt = matched["games"]
+
+    board = chess.Board()
+    fens = [board.fen()]
+    valid_moves = []
+    for san in moves:
+        try:
+            mv = board.parse_san(san)
+            board.push(mv)
+            valid_moves.append(san)
+            fens.append(board.fen())
+        except Exception:
+            break
+
+    return jsonify({
+        "eco": eco,
+        "name": name,
+        "moves_san": valid_moves,
+        "fens": fens,
+        "style": style,
+        "stats": stats,
+        "games": games_cnt
+    })
+
+
+
+def _build_maia_roster():
+    if maia_engine is None:
+        return []
+    st = maia_engine.maia_status()
+    if not st.get("available"):
+        return []
+    avatars = [
+        "bots/bot-02-luna.svg", "bots/bot-03-theo.svg", "bots/bot-04-mara.svg",
+        "bots/bot-05-idris.svg", "bots/bot-06-yuki.svg", "bots/bot-07-dane.svg",
+        "bots/bot-08-zara.svg", "bots/bot-09-anton.svg", "bots/bot-10-nikola-rs.svg",
+    ]
+    roster = []
+    for idx, elo in enumerate(st.get("weights_elos") or []):
+        roster.append({
+            "id": f"maia_{elo}",
+            "index": 35 + idx,
+            "name": f"Maia {elo}",
+            "elo": int(elo),
+            "style": "natural",
+            "tier": "maia",
+            "flag": "🧠",
+            "svg": avatars[idx % len(avatars)],
+            "full_strength": False,
+            "is_maia": True,
+        })
+    return roster
+
+
+def _resolve_bot_entry(bot_id):
+    if bot_id and str(bot_id).startswith("maia_"):
+        for mb in _build_maia_roster():
+            if mb["id"] == bot_id:
+                return mb
+    return CHESSIS_BOTS.get(bot_id)
+
+
+def _is_position_tactical_for_clock(board):
+    try:
+        if board.is_check():
+            return True
+        caps = 0
+        checks = 0
+        for mv in board.legal_moves:
+            if board.is_capture(mv):
+                caps += 1
+            if board.gives_check(mv):
+                checks += 1
+            if caps >= 4 or checks >= 2:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _compute_human_time_plan_ms(remaining_ms, increment_ms, is_infinite, slider_ms, time_mgmt_mode="human_smart", is_book=False, is_tactical=False, ply=0):
+    mode = str(time_mgmt_mode or "human_smart").strip().lower()
+    base = max(250, min(5000, int(slider_ms or 1500)))
+
+    if mode == "fast":
+        target = random.randint(240, 420)
+        if not is_infinite and remaining_ms is not None and remaining_ms <= 15000:
+            target = min(target, max(90, int(remaining_ms // 45)))
+        return target
+
+    if not is_infinite and remaining_ms is not None and remaining_ms > 0:
+        inc = max(0, int(increment_ms or 0))
+        rem = max(500, int(remaining_ms))
+        if rem <= 5000:
+            return max(80, min(160, rem // 25 + inc // 2))
+        if rem <= 15000:
+            return max(120, min(320, rem // 40 + int(inc * 0.50)))
+        if rem <= 35000:
+            base = min(base, max(240, min(680, rem // 45 + int(inc * 0.65))))
+        elif rem <= 70000:
+            base = min(base, max(350, min(950, int(rem / 65.0 + inc * 0.70))))
+        else:
+            max_safe = max(base, min(4200, int(rem / 85.0 + inc * 0.85)))
+            base = min(base, max_safe)
+
+    if mode == "strict_slider":
+        return int(round(base * random.uniform(0.94, 1.06)))
+
+    if is_book:
+        mult = random.uniform(0.50, 0.72) if ply <= 6 else random.uniform(0.62, 0.85)
+    elif is_tactical:
+        mult = random.uniform(1.20, 1.65)
+    elif ply <= 16:
+        mult = random.uniform(0.85, 1.12)
+    else:
+        mult = random.uniform(0.92, 1.28)
+
+    cap_hi = 4500 if is_infinite else (min(4200, int(remaining_ms * 0.08)) if remaining_ms else 3500)
+    return max(160, min(cap_hi, int(round(base * mult))))
+
+
+def _compute_clock_budget_ms(remaining_ms, increment_ms, is_infinite, slider_ms):
+    if is_infinite or remaining_ms is None or remaining_ms <= 0:
+        return None
+    return _compute_human_time_plan_ms(remaining_ms, increment_ms, False, slider_ms, "human_smart", False, False, 18)
+
+
+@app.route('/api/maia-status', methods=['GET'])
+def api_maia_status():
+    if maia_engine is None:
+        return jsonify({"available": False, "reason": "maia_engine module not loaded"})
+    return jsonify(maia_engine.maia_status())
+
+@app.route('/api/books-status', methods=['GET'])
+def api_books_status():
+    if polyglot_book_manager is None:
+        return jsonify({"count": 0, "books": []})
+    return jsonify(polyglot_book_manager.book_inventory_summary())
+
+
+@app.route('/api/manifest', methods=['GET'])
+def api_chessis_manifest():
+    data = dict(_load_chessis_manifest())
+    st = maia_engine.maia_status() if maia_engine is not None else {"available": False}
+    data["maia_available"] = bool(st.get("available"))
+    data["maia_status"] = st
+    return jsonify(data)
+
+
+@app.route('/api/hardware', methods=['GET'])
+def api_chessis_hardware():
+    with chessis_bot_lock:
+        eng = _chessis_bot_engine
+    return jsonify(_build_hardware_response(eng))
+
+
+@app.route('/api/engine-config', methods=['POST'])
+def api_chessis_engine_config():
+    payload = request.get_json(silent=True) or request.form.to_dict() or {}
+    req_bot_id = payload.get("bot_id") or None
+    dual_engine = bool(payload.get("dual_engine", False)) or (engine is not None)
+    recovered_from_oom = False
+    mem_meta = {}
+    try:
+        with chessis_bot_lock:
+            eng = _get_or_init_chessis_engine(req_bot_id, dual_engine=dual_engine)
+            if payload.get("auto_hardware") is True:
+                rec = eng.hardware_profile.get("recommended", {})
+                req_t = rec.get("threads", 1)
+                req_h = rec.get("hash_mb", 16)
+                req_nnue = rec.get("use_nnue", False)
+                eng_name = shutil.which("stockfish") or _scan_dir_for_engine(ENGINES_DIR) or rec.get("engine_pref")
+                depth_ov = 0
+                mt_ov = 0
+            else:
+                raw_eng = payload.get("engine_name")
+                eng_name = CHESSIS_ENGINE_PRESET_FILES.get(str(raw_eng).lower(), raw_eng) if raw_eng else None
+                if eng_name == "auto":
+                    eng_name = shutil.which("stockfish") or _scan_dir_for_engine(ENGINES_DIR) or eng.hardware_profile.get("recommended", {}).get("engine_pref")
+                req_t = payload.get("threads", getattr(eng, "threads", 2))
+                req_h = payload.get("hash_mb", getattr(eng, "hash_mb", 32))
+                req_nnue = payload.get("use_nnue")
+                depth_ov = payload.get("depth_override")
+                mt_ov = payload.get("movetime_override")
+
+            if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
+                safe_t, safe_h, mem_meta = custom_personality_engine.clamp_safe_engine_resources(
+                    req_t, req_h, dual_engine=dual_engine
+                )
+                if mem_meta.get("low_spec_pc"):
+                    req_nnue = False
+            else:
+                safe_t = max(1, min(2, int(req_t or 2)))
+                safe_h = max(8, min(64, int(req_h or 32)))
+
+            try:
+                eng.configure_engine(
+                    engine_name=eng_name,
+                    threads=safe_t,
+                    hash_mb=safe_h,
+                    use_nnue=req_nnue,
+                    depth_override=depth_ov,
+                    movetime_override=mt_ov,
+                )
+                if not _probe_chessis_sf_can_search(eng):
+                    raise BrokenPipeError("Engine failed search probe (missing .nnue or OOM)")
+            except (BrokenPipeError, OSError, EOFError, RuntimeError):
+                recovered_from_oom = True
+                _ensure_chessis_engine_alive(eng, force_fallback=True, safe_threads=2, safe_hash=32)
+
+            resp = _build_hardware_response(eng)
+            resp["memory_guard"] = mem_meta
+            resp["recovered_from_oom"] = recovered_from_oom
+        return jsonify(resp)
+    except Exception as exc:
+        return jsonify({"status": "error", "error": str(exc)}), 500
+
+
+@app.route('/api/piece/<theme>/<piece_code>')
+def api_chessis_piece(theme, piece_code):
+    """Serve piece SVGs/PNGs directly from assets/pieces/<theme>.zip using manifest.json naming/ext."""
+    safe_theme = os.path.basename(theme)
+    code_clean = os.path.splitext(os.path.basename(piece_code))[0]
+    if len(code_clean) != 2 or code_clean[0].lower() not in ("w", "b") or code_clean[1].lower() not in ("k", "q", "r", "b", "n", "p"):
+        return ('', 404)
+
+    manifest = _load_chessis_manifest()
+    piece_themes_map = manifest.get("piece_themes", {})
+    theme_info = piece_themes_map.get(safe_theme)
+    if not theme_info:
+        for fb in ("cburnett", "chessis", "merida"):
+            if fb in piece_themes_map:
+                safe_theme = fb
+                theme_info = piece_themes_map[fb]
+                break
+    if not theme_info:
+        return ('', 404)
+
+    naming = theme_info.get("naming", "lower")
+    ext = theme_info.get("ext", "svg").lower()
+    if naming == "mixed":
+        target_name = f"{code_clean[0].lower()}{code_clean[1].upper()}.{ext}"
+    else:
+        target_name = f"{code_clean.lower()}.{ext}"
+
+    mime = "image/png" if ext == "png" else "image/svg+xml"
+    zip_rel = theme_info.get("zip", f"assets/pieces/{safe_theme}.zip")
+    zip_path = os.path.join(CHESSIS_BUNDLE_DIR, zip_rel)
+
+    with _chessis_piece_cache_lock:
+        theme_cache = _chessis_piece_zip_cache.get(safe_theme)
+        if theme_cache is None:
+            theme_cache = {}
+            if os.path.isfile(zip_path):
+                with zipfile.ZipFile(zip_path, "r") as zf:
+                    for member in zf.namelist():
+                        base = os.path.basename(member)
+                        if base:
+                            theme_cache[base] = zf.read(member)
+                            theme_cache[base.lower()] = theme_cache[base]
+            _chessis_piece_zip_cache[safe_theme] = theme_cache
+
+    data = theme_cache.get(target_name) or theme_cache.get(target_name.lower())
+    if data is not None:
+        resp = Response(data, mimetype=mime)
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
+    return ('', 404)
+
+
+@app.route('/api/new-game', methods=['POST'])
+def api_chessis_new_game():
+    payload = request.get_json(silent=True) or request.form or {}
+    bot_id = payload.get("bot_id") or None
+    try:
+        with chessis_bot_lock:
+            maia_bot = _resolve_bot_entry(bot_id) if (bot_id and str(bot_id).startswith("maia_")) else None
+            eng = _get_or_init_chessis_engine(None if maia_bot else bot_id)
+            if bot_id and bot_id in CHESSIS_BOTS:
+                eng.switch_bot(bot_id)
+            eng.new_game()
+            if polyglot_book_manager is not None:
+                polyglot_book_manager.reset_game_book_selection()
+            if gm_openings_repertoire is not None:
+                gm_openings_repertoire.reset_game_opening_target()
+            bot_meta = maia_bot if maia_bot else _get_manifest_bot(eng.bot_id)
+            profile = compute_bot_engine_profile(CHESSIS_BOTS[eng.bot_id]) if compute_bot_engine_profile else {}
+            hw_resp = _build_hardware_response(eng)
+        return jsonify({
+            "status": "ok",
+            "bot": bot_meta,
+            "engine_profile": profile,
+            "hardware": hw_resp["hardware"],
+            "active_config": hw_resp["active_config"],
+        })
+    except Exception as exc:
+        return jsonify({"status": "error", "error": str(exc)}), 500
+
+
+
+def _apply_rookie_humanizer(board, chosen_move, bot_cfg):
+    """For sub-1000 rookie bots (Kanya 400, Min-jun 550, Ren 650, Youssef 850, Bea 950),
+    Stockfish's UCI_Elo floor is 1320 so even Skill Level 0 plays too accurately.
+    This adds authentic beginner-level inaccuracies/blunders scaled strictly by bot ELO."""
+    if not isinstance(bot_cfg, dict):
+        return chosen_move
+    elo = int(bot_cfg.get("elo", 1500) or 1500)
+    if elo > 950:
+        return chosen_move
+
+    legal = list(board.legal_moves)
+    if len(legal) <= 1:
+        return chosen_move
+
+    # Probability of replacing Stockfish's 1320-floor move with a beginner-like move
+    if elo <= 450:
+        mistake_prob = 0.48
+    elif elo <= 600:
+        mistake_prob = 0.34
+    elif elo <= 750:
+        mistake_prob = 0.24
+    else:
+        mistake_prob = 0.14
+
+    if random.random() > mistake_prob:
+        return chosen_move
+
+    # Pick a realistic non-best beginner move (prefer quiet/pawn/loose moves, avoid immediate checkmate-in-1 if obvious)
+    alt = [m for m in legal if m != chosen_move]
+    if not alt:
+        return chosen_move
+    quiet = [m for m in alt if not board.is_capture(m) and not board.gives_check(m)]
+    pool = quiet if (quiet and random.random() < 0.72) else alt
+    return random.choice(pool)
+
+
+
+
+def _apply_personality_contempt(board, chosen_move, bot_cfg):
+    """Pillar 3 Contempt: Aggressive bots (<2500) avoid premature repetition draws if a strong non-repeating move exists."""
+    try:
+        style = str(bot_cfg.get("style", "natural")).lower()
+        elo = int(bot_cfg.get("elo", 1500) or 1500)
+        if style != "aggressive" or elo >= 2500 or chosen_move is None:
+            return chosen_move
+        b_test = board.copy(stack=True)
+        b_test.push(chosen_move)
+        if b_test.is_repetition(2) or b_test.can_claim_threefold_repetition():
+            # Pick a sharp attacking alternative (check or capture) that doesn't repeat
+            alts = []
+            for mv in board.legal_moves:
+                if mv == chosen_move:
+                    continue
+                bt = board.copy(stack=True)
+                bt.push(mv)
+                if bt.is_repetition(2):
+                    continue
+                score = 0
+                if board.is_capture(mv):
+                    score += 3
+                if bt.is_check():
+                    score += 4
+                alts.append((score, mv))
+            if alts:
+                alts.sort(key=lambda x: x[0], reverse=True)
+                if alts[0][0] >= 3:
+                    return alts[0][1]
+    except Exception:
+        pass
+    return chosen_move
+
+
+def _compute_position_complexity_ms(board, base_ms=0):
+    """Pillar 4 Human Feel: Sharp tactical positions (many captures/checks) get subtle natural think pacing."""
+    try:
+        caps = 0
+        checks = 0
+        for mv in board.legal_moves:
+            if board.is_capture(mv):
+                caps += 1
+            if board.gives_check(mv):
+                checks += 1
+        tactical = caps + checks * 2
+        if tactical >= 10:
+            return max(base_ms, 1400)
+        if tactical >= 5:
+            return max(base_ms, 950)
+    except Exception:
+        pass
+    return base_ms
+
+
+def _build_uci_position_cmd(fen, history_san=None):
+    # Reconstruct full move history so Stockfish natively knows every repeated position!
+    if history_san and isinstance(history_san, list):
+        try:
+            b = chess.Board()
+            uci_moves = []
+            for san in history_san:
+                mv = b.parse_san(str(san).strip())
+                uci_moves.append(mv.uci())
+                b.push(mv)
+            if b.fen().split(" ")[:2] == str(fen).strip().split(" ")[:2]:
+                return "position startpos moves " + " ".join(uci_moves)
+        except Exception:
+            pass
+    return f"position fen {fen}"
+
+
+def _query_chessis_sf_multipv(
+    eng,
+    fen,
+    multipv=1,
+    depth=12,
+    movetime_ms=800,
+    full_strength=True,
+    skill_level=20,
+    limit_strength=False,
+    uci_elo=2850,
+    history_san=None,
+):
+    """Query verbatim ChessisBotEngine Stockfish subprocess in Multi-PV mode with automatic
+    BrokenPipeError / OOM respawn (2C/32MB) and single clean retry.
+    """
+    for attempt in range(2):
+        if not _is_chessis_sf_alive(eng):
+            _ensure_chessis_engine_alive(eng, force_fallback=True, safe_threads=2, safe_hash=32)
+        try:
+            opts = getattr(eng, "uci_options_supported", set()) or set()
+            if "multipv" in opts:
+                eng._send(f"setoption name MultiPV value {max(1, int(multipv))}")
+            if full_strength:
+                if "skill level" in opts:
+                    eng._send("setoption name Skill Level value 20")
+                if "uci_limitstrength" in opts:
+                    eng._send("setoption name UCI_LimitStrength value false")
+            else:
+                if "skill level" in opts:
+                    eng._send(f"setoption name Skill Level value {int(skill_level)}")
+                if "uci_limitstrength" in opts:
+                    eng._send(f"setoption name UCI_LimitStrength value {'true' if limit_strength else 'false'}")
+                if limit_strength and "uci_elo" in opts:
+                    eng._send(f"setoption name UCI_Elo value {int(uci_elo)}")
+
+            eng._send("isready")
+            eng._wait_for("readyok")
+            eng._send(_build_uci_position_cmd(fen, history_san))
+            eng._send(f"go depth {int(depth)} movetime {int(movetime_ms)}")
+
+            pv_map = {}
+            best_fallback = None
+            while True:
+                line = eng.sf.stdout.readline()
+                if not line:
+                    raise BrokenPipeError("Stockfish stdout closed unexpectedly (OOM/BrokenPipe)")
+                s = line.strip()
+                if s.startswith("info ") and " pv " in s:
+                    parts = s.split()
+                    pv_idx = int(parts[parts.index("multipv") + 1]) if "multipv" in parts else 1
+                    mv_uci = parts[parts.index("pv") + 1]
+                    cp = 0
+                    if "score" in parts:
+                        si = parts.index("score")
+                        if si + 2 < len(parts):
+                            if parts[si + 1] == "cp":
+                                cp = int(parts[si + 2])
+                            elif parts[si + 1] == "mate":
+                                m = int(parts[si + 2])
+                                cp = (100000 - abs(m) * 100) if m > 0 else (-100000 + abs(m) * 100)
+                    pv_map[pv_idx] = (mv_uci, cp)
+                elif s.startswith("bestmove"):
+                    toks = s.split()
+                    if len(toks) >= 2 and toks[1] != "(none)":
+                        best_fallback = toks[1]
+                    break
+
+            ordered = [pv_map[k] for k in sorted(pv_map.keys())]
+            if not ordered and best_fallback:
+                ordered = [(best_fallback, 0)]
+            return ordered
+        except (BrokenPipeError, OSError, EOFError, RuntimeError):
+            if attempt == 0:
+                _ensure_chessis_engine_alive(eng, force_fallback=True, safe_threads=2, safe_hash=32)
+            else:
+                raise
+    return []
+
+
+def _sanity_check_gm_book_move(eng, board, cand_move, max_loss_cp=25):
+    """Strict Stockfish depth-12 / <=900ms sanity check for 3000+ / full_strength bots
+    (Kasimir 3300): rejects ANY book move that loses > max_loss_cp cp vs Stockfish #1
+    so Kasimir NEVER plays an opening blunder or dubious sideline (e.g. 10. Ng5??).
+    """
+    try:
+        ref = _query_chessis_sf_multipv(
+            eng, board.fen(), multipv=2, depth=12, movetime_ms=650, full_strength=True
+        )
+        if not ref:
+            return False
+        best_cp = ref[0][1]
+        cand_uci = cand_move.uci()
+        for uci, cp in ref:
+            if uci == cand_uci:
+                return (best_cp - cp) <= max_loss_cp
+        b_next = board.copy(stack=False)
+        b_next.push(cand_move)
+        after = _query_chessis_sf_multipv(
+            eng, b_next.fen(), multipv=1, depth=11, movetime_ms=350, full_strength=True
+        )
+        if not after:
+            return False
+        cand_cp = -after[0][1]
+        return (best_cp - cand_cp) <= max_loss_cp
+    except Exception:
+        return False
+
+
+def _query_gm_polyglot_move(fen, bot_cfg, max_plies, current_ply, history_san, recent_keys=None, eng=None):
+    """High-ELO GM book lookup:
+    - 2700+ / full_strength (Kasimir 3300): komodo.bin ONLY, exit early at ply 8,
+      strict <= 25 cp Stockfish Depth-12 sanity check on every book move from ply 2+.
+    - 2200–2699: Elo2400.bin allowed ONLY up to ply 4; after ply 4 strictly komodo.bin.
+    """
+    elo = int(bot_cfg.get("elo", 2500) or 2500)
+    is_super_gm = bool(bot_cfg.get("full_strength")) or elo >= 2700
+    eff_max = min(max_plies, 8) if is_super_gm else max_plies
+    if current_ply >= eff_max:
+        return None
+    try:
+        from chess import polyglot as _polyglot
+        board = chess.Board(fen)
+        books_dir = os.path.join(CHESSIS_BUNDLE_DIR, "assets", "books")
+        if not os.path.isdir(books_dir):
+            return None
+
+        if is_super_gm:
+            book_order = ["komodo.bin"]
+        elif current_ply <= 4:
+            book_order = ["komodo.bin", "Elo2400.bin"]
+        else:
+            book_order = ["komodo.bin"]
+
+        for bk in book_order:
+            bpath = os.path.join(books_dir, bk)
+            if not os.path.isfile(bpath):
+                continue
+            with _polyglot.open_reader(bpath) as reader:
+                entries = sorted(list(reader.find_all(board)), key=lambda e: e.weight, reverse=True)
+            if not entries:
+                continue
+            top_w = entries[0].weight
+            min_ratio = 0.30 if is_super_gm else 0.15
+            min_w = max(1, int(top_w * min_ratio))
+            good = [e for e in entries if e.weight >= min_w and e.move in board.legal_moves]
+            if is_super_gm:
+                good = good[:2]
+            if not good:
+                good = [e for e in entries if e.move in board.legal_moves][:2]
+            if not good:
+                continue
+            if recent_keys and current_ply <= 2 and len(good) > 1:
+                non_rep = [
+                    e for e in good
+                    if (" ".join(list(history_san) + [board.san(e.move)])) not in recent_keys
+                ]
+                if non_rep:
+                    good = non_rep
+            weights = [max(1, int(e.weight)) for e in good]
+            chosen = random.choices(good, weights=weights, k=1)[0]
+
+            if (elo >= 3000 or bool(bot_cfg.get("full_strength"))) and eng is not None and current_ply >= 2:
+                if not _sanity_check_gm_book_move(eng, board, chosen.move):
+                    return None
+            return chosen.move.uci()
+    except Exception:
+        return None
+    return None
+
+
+@app.route('/api/bot-move', methods=['POST'])
+def api_chessis_bot_move():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = request.form.to_dict() if request.form else {}
+
+    fen = payload.get("fen")
+    history_san = payload.get("history_san") or []
+    if isinstance(history_san, str):
+        try:
+            history_san = json.loads(history_san)
+        except Exception:
+            history_san = [s for s in history_san.split() if s.strip()]
+    bot_id = payload.get("bot_id") or None
+    bot_side = payload.get("bot_side", "")
+    lang = payload.get("lang", "en")
+    opening_mode = str(payload.get("opening_mode") or "variety").strip().lower()
+    dual_engine = bool(payload.get("dual_engine", False))
+    user_think_ms = payload.get("user_think_ms")
+    if user_think_ms is not None:
+        try:
+            user_think_ms = int(user_think_ms)
+        except Exception:
+            user_think_ms = None
+    req_think_ms = payload.get("think_time_ms")
+    try:
+        req_think_ms = int(float(req_think_ms)) if req_think_ms is not None else None
+    except Exception:
+        req_think_ms = None
+    req_depth = payload.get("depth")
+    try:
+        req_depth = int(float(req_depth)) if req_depth is not None else None
+    except Exception:
+        req_depth = None
+
+    if not fen:
+        return jsonify({"error": "Missing FEN"}), 400
+
+    try:
+        board = chess.Board(fen)
+    except Exception as exc:
+        return jsonify({"error": f"Invalid FEN: {exc}"}), 400
+
+    if board.is_game_over():
+        return jsonify({"move_uci": None, "move_san": None, "opening_name": None, "source": None, "delay_ms": 0, "game_over": True})
+
+    if not bot_side:
+        bot_side = "WHITE" if board.turn == chess.WHITE else "BLACK"
+    else:
+        bot_side = "WHITE" if str(bot_side).strip().upper() in ("W", "WHITE") else "BLACK"
+
+    rem_raw = payload.get("remaining_ms")
+    try:
+        remaining_ms = int(float(rem_raw)) if rem_raw is not None else None
+    except Exception:
+        remaining_ms = None
+    inc_raw = payload.get("increment_ms")
+    try:
+        increment_ms = int(float(inc_raw)) if inc_raw is not None else 0
+    except Exception:
+        increment_ms = 0
+    is_infinite = bool(payload.get("is_infinite", True))
+    time_mgmt_mode = str(payload.get("time_mgmt_mode") or "human_smart").strip().lower()
+    clock_budget_ms = _compute_clock_budget_ms(remaining_ms, increment_ms, is_infinite, req_think_ms)
+    slider_ms = clock_budget_ms if clock_budget_ms is not None else (req_think_ms or user_think_ms)
+
+    try:
+        with chessis_bot_lock:
+            eng = _get_or_init_chessis_engine(bot_id, dual_engine=dual_engine)
+            if bot_id and bot_id in CHESSIS_BOTS and eng.bot_id != bot_id:
+                try:
+                    eng.switch_bot(bot_id)
+                except (BrokenPipeError, OSError, EOFError):
+                    _ensure_chessis_engine_alive(eng, force_fallback=True, safe_threads=2, safe_hash=32)
+                    eng.switch_bot(bot_id)
+
+            maia_direct = _resolve_bot_entry(bot_id) if (bot_id and str(bot_id).startswith("maia_")) else None
+            bot_cfg = maia_direct if maia_direct else CHESSIS_BOTS[eng.bot_id]
+            bot_meta = maia_direct if maia_direct else _get_manifest_bot(eng.bot_id)
+            profile = compute_bot_engine_profile(bot_cfg) if compute_bot_engine_profile else {}
+            max_book_plies = int(profile.get("max_book_plies", 12))
+            bot_elo_num = int(bot_cfg.get("elo", 1500) or 1500)
+            if bot_elo_num <= 500:
+                max_book_plies = min(max_book_plies, 1)
+            elif bot_elo_num <= 700:
+                max_book_plies = min(max_book_plies, 2)
+            elif bot_elo_num <= 950:
+                max_book_plies = min(max_book_plies, 3)
+            elif bool(bot_cfg.get("is_maia")):
+                max_book_plies = min(max_book_plies, 2)
+            elif bool(bot_cfg.get("full_strength")) or bot_elo_num >= 2700:
+                max_book_plies = min(max_book_plies, 8)
+
+            current_ply = len(history_san)
+            prev_uci = getattr(eng, "prev_bot_uci", None)
+            skip_book = (opening_mode == "exact" and bool(bot_cfg.get("full_strength")))
+            is_gm_tier = bool(bot_cfg.get("full_strength")) or bot_elo_num >= 2400
+
+            def _make_book_response(book_move, opening_en, book_type, book_meta=None):
+                canonical_san = board.san(book_move)
+                opening_loc, reasoning = _explain_bot_move(
+                    eng, fen, book_move.uci(), bot_cfg, prev_uci, opening_en, lang
+                )
+                if isinstance(book_meta, dict) and book_meta.get("book_file"):
+                    bk_tag = f"{book_meta['book_file']} ({book_meta.get('freq_pct', 0)}% theory)"
+                    reasoning = f"{bk_tag} • {reasoning}" if reasoning else bk_tag
+                chat_rx = (
+                    custom_personality_engine.generate_bot_chat_reaction(board, book_move, bot_cfg, source="book")
+                    if custom_personality_engine is not None else None
+                )
+                eng.prev_bot_uci = book_move.uci()
+                if custom_personality_engine is not None and hasattr(custom_personality_engine, "compute_dynamic_think_delay_ms"):
+                    delay_ms = custom_personality_engine.compute_dynamic_think_delay_ms(
+                        board, book_move, "book", user_think_ms=slider_ms
+                    )
+                else:
+                    delay_ms = compute_book_delay_ms(slider_ms) if compute_book_delay_ms else 950
+                delay_ms = _compute_human_time_plan_ms(
+                    remaining_ms, increment_ms, is_infinite, req_think_ms or user_think_ms or 1500,
+                    time_mgmt_mode=time_mgmt_mode, is_book=True, is_tactical=False, ply=current_ply
+                )
+                return jsonify({
+                    "move_uci": book_move.uci(),
+                    "engine_proof": "Opening Book",
+                    "move_san": canonical_san,
+                    "opening_name": opening_en or None,
+                    "opening_name_localized": opening_loc or None,
+                    "reasoning": reasoning,
+                    "chat": chat_rx,
+                    "source": "book",
+                    "book_type": book_type,
+                    "delay_ms": delay_ms,
+                    "bot": bot_meta,
+                })
+
+            # Stage 1: REAL Polyglot (.bin) Opening Book Phase (Style-Mapped + Anti-Repeat + Zero Hardcoding)
+            if not skip_book and current_ply < max_book_plies:
+                if polyglot_book_manager is not None and bot_elo_num >= 1050:
+                    _sc_cap = 70 if opening_mode == "variety" else 25
+                    _sc_fn = (lambda b_chk, mv_chk: _sanity_check_gm_book_move(eng, b_chk, mv_chk, max_loss_cp=_sc_cap)) if (is_gm_tier or bot_elo_num >= 2600) else None
+                    real_mv, real_bk, real_meta = polyglot_book_manager.pick_real_polyglot_move(
+                        board=board,
+                        bot_cfg=bot_cfg,
+                        history_san=list(history_san),
+                        max_plies=max_book_plies,
+                        opening_mode=opening_mode,
+                        sanity_check_fn=_sc_fn,
+                    )
+                    if real_mv is not None and real_mv in board.legal_moves:
+                        canonical_san = board.san(real_mv)
+                        opening_en = eng.lookup_opening_name(list(history_san) + [canonical_san]) or ""
+                        return _make_book_response(real_mv, opening_en, f"polyglot:{real_bk}", book_meta=real_meta)
+
+                if bot_elo_num < 2500 and not bot_cfg.get("full_strength"):
+                    san, opening_name = eng.get_opening_san(history_san, bot_side)
+                    if san:
+                        try:
+                            book_move = board.parse_san(san)
+                            if book_move in board.legal_moves:
+                                canonical_san = board.san(book_move)
+                                opening_en = opening_name or eng.lookup_opening_name(list(history_san) + [canonical_san]) or ""
+                                return _make_book_response(book_move, opening_en, "repertoire")
+                        except Exception:
+                            pass
+
+            # Stage 2M (Maia-1 Neural Human-Like Bots): 1050-1950 ELO on 64-bit / Termux
+            chosen_move = None
+            eval_cp = None
+            search_engine_used = "stockfish_nnue"
+            personality_used = str(bot_cfg.get("style", "natural"))
+            if (
+                maia_engine is not None
+                and 1050 <= bot_elo_num <= 1550
+                and not bool(bot_cfg.get("full_strength"))
+            ):
+                try:
+                    m_mv, maia_elo = maia_engine.pick_maia_move(board, bot_elo_num)
+                    if m_mv is not None and m_mv in board.legal_moves:
+                        chosen_move = m_mv
+                        search_engine_used = f"maia_{maia_elo}"
+                except Exception:
+                    chosen_move = None
+
+            # Stage 2A (Pillar 1 & 2): <= 1300 ELO -> Custom Negamax + Alpha-Beta + Quiescence Engine
+
+            if (
+                chosen_move is None
+                and custom_personality_engine is not None
+                and bot_elo_num <= 1300
+                and not bool(bot_cfg.get("full_strength"))
+            ):
+                try:
+                    ab_move, ab_cp, ab_meta = custom_personality_engine.pick_move_alpha_beta_personality(
+                        board.copy(stack=True),
+                        elo=bot_elo_num,
+                        style=str(bot_cfg.get("style", "natural")),
+                        time_budget_ms=170,
+                        bot_cfg=bot_cfg,
+                    )
+                    if ab_move is not None and ab_move in board.legal_moves:
+                        chosen_move = ab_move
+                        eval_cp = ab_cp
+                        search_engine_used = "alpha_beta_quiescence"
+                        personality_used = ab_meta.get("personality", personality_used)
+                except Exception:
+                    chosen_move = None
+
+            # Stage 2B (Pillar 2 & 3): 1551-2850 ELO -> Calibrated Stockfish Multi-PV + Target-Loss Personality
+            if (
+                chosen_move is None
+                and 1301 <= bot_elo_num <= 2850
+                and not bool(bot_cfg.get("full_strength"))
+                and custom_personality_engine is not None
+                and hasattr(custom_personality_engine, "select_multipv_personality_move")
+            ):
+                if hasattr(custom_personality_engine, "get_calibrated_elo_profile"):
+                    cal_d, mpv_n = custom_personality_engine.get_calibrated_elo_profile(bot_elo_num)[:2]
+                else:
+                    cal_d, mpv_n = 10, 4
+                eff_d = min(cal_d, req_depth) if (req_depth and bot_elo_num < 2400) else cal_d
+                eff_t = max(250, min(1600, slider_ms or 700))
+                sf_cands = _query_chessis_sf_multipv(
+                    eng,
+                    fen=fen,
+                    multipv=mpv_n,
+                    depth=eff_d,
+                    movetime_ms=eff_t,
+                    full_strength=True,
+                    skill_level=20,
+                    limit_strength=False,
+                    history_san=history_san,
+                )
+                if sf_cands:
+                    p_mv, p_cp, p_name = custom_personality_engine.select_multipv_personality_move(
+                        board, sf_cands, bot_cfg, ply=current_ply
+                    )
+                    if p_mv is not None and p_mv in board.legal_moves:
+                        chosen_move = p_mv
+                        eval_cp = p_cp
+                        search_engine_used = "stockfish_multipv_personality"
+                        personality_used = p_name
+
+            # Stage 2C (Pillar 2): 2300–3300 Master/GM -> Pure Full-Strength Stockfish NNUE, Zero Noise
+            if chosen_move is None:
+                is_full = bool(bot_cfg.get("full_strength")) or bot_elo_num >= 2300
+                base_gm_ms = 2000 if bool(bot_cfg.get("full_strength")) else 1200
+                target_ms = max(100, min(clock_budget_ms, 5000)) if clock_budget_ms is not None else (max(100, min(5000, req_think_ms)) if req_think_ms else base_gm_ms)
+                if bool(bot_cfg.get("full_strength")):
+                    target_d = max(28, min(32, (req_depth or 20) + 10))
+                elif bot_elo_num >= 2300:
+                    target_d = max(16, min(26, req_depth or 18))
+                else:
+                    target_d = max(8, min(16, req_depth or 12))
+
+                sf_cands = _query_chessis_sf_multipv(
+                    eng,
+                    fen=fen,
+                    multipv=1,
+                    depth=target_d,
+                    movetime_ms=target_ms,
+                    full_strength=is_full,
+                    skill_level=int(profile.get("skill_level", 20)),
+                    limit_strength=(not is_full),
+                    uci_elo=int(profile.get("uci_elo", 2850)),
+                    history_san=history_san,
+                )
+                if sf_cands:
+                    try:
+                        cand = chess.Move.from_uci(sf_cands[0][0])
+                        if cand in board.legal_moves:
+                            chosen_move = cand
+                            eval_cp = sf_cands[0][1]
+                    except Exception:
+                        chosen_move = None
+
+            if chosen_move is None:
+                legal = list(board.legal_moves)
+                if not legal:
+                    return jsonify({"move_uci": None, "move_san": None, "opening_name": None, "source": "engine", "delay_ms": 0, "bot": bot_meta})
+                chosen_move = legal[0]
+
+            eng.prev_bot_uci = chosen_move.uci()
+            move_san = board.san(chosen_move)
+            post_opening = eng.lookup_opening_name(list(history_san) + [move_san]) or ""
+            opening_loc, reasoning = _explain_bot_move(
+                eng, fen, chosen_move.uci(), bot_cfg, prev_uci, post_opening, lang
+            )
+            chat_rx = (
+                custom_personality_engine.generate_bot_chat_reaction(
+                    board, chosen_move, bot_cfg, source="engine", eval_cp=eval_cp
+                )
+                if custom_personality_engine is not None else None
+            )
+            if custom_personality_engine is not None and hasattr(custom_personality_engine, "compute_dynamic_think_delay_ms"):
+                delay_ms = custom_personality_engine.compute_dynamic_think_delay_ms(
+                    board, chosen_move, "engine", user_think_ms=slider_ms, eval_cp=eval_cp
+                )
+            else:
+                delay_ms = _compute_position_complexity_ms(board, 0)
+
+            delay_ms = _compute_human_time_plan_ms(
+                remaining_ms, increment_ms, is_infinite, req_think_ms or user_think_ms or 1500,
+                time_mgmt_mode=time_mgmt_mode, is_book=False,
+                is_tactical=_is_position_tactical_for_clock(board), ply=current_ply
+            )
+            _proof_lbl = (
+                f"MAIA-{search_engine_used.split('_')[1]} (Lc0 Neural)"
+                if str(search_engine_used).startswith("maia_")
+                else (
+                    "Alpha-Beta+Q (Python)"
+                    if search_engine_used == "alpha_beta_quiescence"
+                    else (
+                        "Stockfish Multi-PV"
+                        if search_engine_used == "stockfish_multipv_personality"
+                        else "Stockfish NNUE"
+                    )
+                )
+            )
+            return jsonify({
+                "move_uci": chosen_move.uci(),
+                "engine_proof": _proof_lbl,
+                "maia_moves_played": (maia_engine.maia_status().get("moves_played", 0) if maia_engine is not None else 0),
+                "move_san": move_san,
+                "opening_name": post_opening or None,
+                "opening_name_localized": opening_loc or None,
+                "reasoning": reasoning,
+                "chat": chat_rx,
+                "personality": personality_used,
+                "eval_cp": eval_cp,
+                "source": "engine",
+                "search_engine": search_engine_used,
+                "delay_ms": delay_ms,
+                "bot": bot_meta,
+            })
+    except Exception as exc:
+        return jsonify({"error": str(exc), "move_uci": None}), 500
+
+
 @app.route('/sound/<path:filename>')
 def serve_sound(filename):
     direct = os.path.join(SOUND_DIR, filename)
@@ -899,9 +2383,53 @@ def ai_move():
     req_engine_preset = request.form.get('engine_preset', '')
 
     config = ELO_CONFIG.get(level, ELO_CONFIG["2500"])
-    board = chess.Board(fen)
+    raw_hist = request.form.get('history_san', '')
+    hist_list = []
+    if raw_hist:
+        try:
+            parsed_h = json.loads(raw_hist)
+            if isinstance(parsed_h, list):
+                hist_list = [str(x).strip() for x in parsed_h if str(x).strip()]
+        except Exception:
+            hist_list = [s for s in str(raw_hist).split() if s.strip()]
+    op_mode_ai = str(request.form.get('opening_mode', 'variety') or 'variety').strip().lower()
+
+    # Reconstruct full move stack so Stockfish 19 natively tracks threefold repetitions!
+    board = None
+    if hist_list:
+        try:
+            _b = chess.Board()
+            for _san in hist_list:
+                _b.push(_b.parse_san(_san))
+            if _b.fen().split(" ")[:2] == str(fen).strip().split(" ")[:2]:
+                board = _b
+        except Exception:
+            board = None
+    if board is None:
+        board = chess.Board(fen)
     if board.is_game_over():
         return jsonify({'move': None})
+
+    # When Different GM Openings toggle is ON, Stockfish 19 also reads REAL GM .bin Polyglot books (plies 0-5)!
+    if op_mode_ai == 'variety' and polyglot_book_manager is not None and len(hist_list) < 6 and int(level) >= 2400:
+        _vmv, _vbk, _vmeta = polyglot_book_manager.pick_real_polyglot_move(
+            board=board,
+            bot_cfg={"elo": 3000, "style": "natural", "full_strength": True},
+            history_san=hist_list,
+            max_plies=6,
+            opening_mode="variety",
+        )
+        if _vmv is not None and _vmv in board.legal_moves:
+            return jsonify({
+                'move': _vmv.uci(),
+                'best_uci': _vmv.uci(),
+                'best_san': board.san(_vmv),
+                'opening_name': '',
+                'book_file': _vbk or '',
+                'engine': engine_state["real_name"],
+                'nps': engine_state["last_nps"],
+                'depth': 0,
+            })
 
     chosen_move, best_eval_move, prev_cp = None, None, None
 
@@ -931,8 +2459,36 @@ def ai_move():
                     except Exception:
                         pass
 
-            eff_depth = min(config["depth"], user_depth) if int(level) < 2300 else max(user_depth, config["depth"])
-            eff_time = min(think_time, 0.25) if int(level) <= 1200 else think_time
+            # For full-strength Engine Mode (Stockfish 19), ensure NNUE ON (non-low-spec) & full depth!
+            if is_uci and int(level) >= 2500:
+                _low_pc = False
+                if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
+                    _st, _sh, _mm = custom_personality_engine.clamp_safe_engine_resources(2, 64, dual_engine=True)
+                    _low_pc = bool(_mm.get("low_spec_pc", False))
+                    try:
+                        _ucfg = {}
+                        if "Use NNUE" in opts and not _low_pc:
+                            _ucfg["Use NNUE"] = True
+                        if "Threads" in opts and not _low_pc:
+                            _ucfg["Threads"] = _st
+                        if "Hash" in opts and not _low_pc:
+                            _ucfg["Hash"] = _sh
+                        if _ucfg:
+                            engine.configure(_ucfg)
+                    except Exception:
+                        pass
+            rem_ai_raw = request.form.get('remaining_ms', '')
+            inc_ai_raw = request.form.get('increment_ms', '0')
+            is_inf_ai = str(request.form.get('is_infinite', 'true')).lower() not in ('0', 'false', 'off')
+            if not is_inf_ai and rem_ai_raw and '_compute_clock_budget_ms' in globals():
+                try:
+                    _cb_ai = _compute_clock_budget_ms(int(float(rem_ai_raw)), int(float(inc_ai_raw or 0)), False, None)
+                    if _cb_ai is not None:
+                        think_time = max(0.25, min(2.2, _cb_ai / 1000.0))
+                except Exception:
+                    pass
+            eff_depth = min(config["depth"], user_depth) if int(level) < 2300 else max(user_depth, 24)
+            eff_time = min(think_time, 0.25) if int(level) <= 1200 else (max(0.55, think_time) if (is_inf_ai and int(level) >= 2500) else think_time)
             mpv = config["multipv"]
 
             if not is_uci or int(level) >= 2000:
@@ -1704,10 +3260,18 @@ def classify_whole_game():
             raw_m = request.form.get('moves', '[]')
             moves_list = json.loads(raw_m)
         player_elo = int(float(payload.get('player_elo', request.form.get('player_elo', 1200)) or 1200))
+        raw_w_elo = payload.get('white_elo', request.form.get('white_elo'))
+        raw_b_elo = payload.get('black_elo', request.form.get('black_elo'))
+        white_elo = int(float(raw_w_elo)) if raw_w_elo not in (None, '', 'null') else None
+        black_elo = int(float(raw_b_elo)) if raw_b_elo not in (None, '', 'null') else None
+        game_result = payload.get('result', request.form.get('result'))
         out = chess_classifier.classify_full_game(
             moves_list,
             opening_fen_index=OPENING_FEN_INDEX,
             player_elo=player_elo,
+            white_elo=white_elo,
+            black_elo=black_elo,
+            result=game_result,
         )
         return jsonify({"status": "ok", "moves": out["moves"], "summary": out["summary"]})
     except Exception as e:
@@ -2126,6 +3690,7 @@ def _launch_pure_native_qt_window(port, is_owner=True):
             if is_owner:
                 _cleanup_engine()
                 _cleanup_deep_engine()
+                _cleanup_chessis_bot()
                 qt_app.quit()
                 os._exit(0)
 
@@ -2156,6 +3721,7 @@ def _launch_pure_native_qt_window(port, is_owner=True):
     if is_owner:
         _cleanup_engine()
         _cleanup_deep_engine()
+        _cleanup_chessis_bot()
     return True
 
 
@@ -2210,12 +3776,11 @@ def run_johnny_chess():
 
 
 
-# --- REGISTER_HIERARCHICAL_PUZZLE_ROUTES ---
 try:
-    from puzzle_chunk_manager import register_hierarchical_puzzle_routes
-    register_hierarchical_puzzle_routes(app)
+    from puzzle_routes import puzzle_bp
+    app.register_blueprint(puzzle_bp)
 except Exception as _pe:
-    print("Puzzle hierarchy hook warning:", _pe)
+    print('[WARN] Puzzle module skipped:', _pe)
 
 if __name__ == '__main__':
     run_johnny_chess()

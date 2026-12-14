@@ -63,15 +63,18 @@ window.populateSetupEngineSelectors = function() {
         let wSel = $('#setup-white-engine');
         let bSel = $('#setup-black-engine');
         let rSel = $('#report-engine-select');
+        let bveSel = $('#setup-bve-engine');
         if (wSel.length) wSel.empty();
         if (bSel.length) bSel.empty();
         if (rSel.length) rSel.empty();
+        if (bveSel.length) bveSel.empty();
 
         availableEnginesList.forEach((eng, idx) => {
             let valStr = `${eng.path}|||${eng.preset || ''}|||${eng.name}`;
             if (wSel.length) wSel.append(`<option value="${valStr}" ${idx === 0 ? 'selected' : ''}>${eng.name}</option>`);
             if (bSel.length) bSel.append(`<option value="${valStr}" ${idx === 1 ? 'selected' : ''}>${eng.name}</option>`);
             if (rSel.length) rSel.append(`<option value="${valStr}" ${idx === 0 ? 'selected' : ''}>${eng.name}</option>`);
+            if (bveSel.length) bveSel.append(`<option value="${valStr}" ${idx === 0 ? 'selected' : ''}>${eng.name}</option>`);
         });
     });
 };

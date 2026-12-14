@@ -323,10 +323,14 @@ window.classifyMoveFromServer = function(idx, force) {
             if (cls.opening) gameHistory[idx].opening_book = cls.opening;
         }
 
-        // Update Opening bar automatically when FEN book detects a transposition/theory move
+        // Keep top #opening-bar locked to the played game's deepest detected opening during navigation/What-If
         if (cls.opening && typeof historyIndex !== 'undefined' && historyIndex === idx) {
-            var opBar = document.getElementById('opening-bar');
-            if (opBar) opBar.innerText = cls.opening;
+            var isLiveEnd = (historyIndex === gameHistory.length - 1) && !(typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) && !window._jcMainlineBackup;
+            if (isLiveEnd || !window._jcLockedGameOpening) {
+                window._jcLockedGameOpening = cls.opening;
+                var opBar = document.getElementById('opening-bar');
+                if (opBar) opBar.innerText = cls.opening;
+            }
         }
 
         window.renderBoardMoveBadge();
@@ -348,6 +352,64 @@ window.scheduleFullGameClassify = function(delayMs) {
         _jcFullScanTimer = null;
         window.runFullGameClassifierSync();
     }, delayMs !== undefined ? delayMs : 220);
+};
+
+window._jcGetGameEloContext = function() {
+    var pgnMeta = (window._jcPgnMeta && typeof window._jcPgnMeta === 'object') ? window._jcPgnMeta : null;
+    var playerBase = 1200;
+    try {
+        var stored = Number(localStorage.getItem('chess_player_elo') || '1200');
+        if (Number.isFinite(stored) && stored >= 100 && stored <= 3300) playerBase = stored;
+    } catch (e) {}
+
+    var curW = Number((typeof window.currentWhiteElo !== 'undefined' && window.currentWhiteElo) ? window.currentWhiteElo : (typeof currentWhiteElo !== 'undefined' && currentWhiteElo ? currentWhiteElo : NaN));
+    var curB = Number((typeof window.currentBlackElo !== 'undefined' && window.currentBlackElo) ? window.currentBlackElo : (typeof currentBlackElo !== 'undefined' && currentBlackElo ? currentBlackElo : NaN));
+    var botBase = Number.isFinite(curB) && curB >= 100 ? curB : 1600;
+
+    var wBase = playerBase, bBase = botBase;
+    var gm = (typeof gameMode !== 'undefined') ? String(gameMode) : 'pvb';
+    if (gm === 'bvb' || gm === 'bve') {
+        wBase = (Number.isFinite(curW) && curW >= 100) ? curW : 1600;
+        bBase = (Number.isFinite(curB) && curB >= 100) ? curB : 1600;
+    } else if (gm === 'eve') {
+        wBase = 3000; bBase = 3000;
+    } else if ((gm === 'pvb' || gm === 'pvb_unrated') && typeof playerColor !== 'undefined' && playerColor === 'b') {
+        wBase = (Number.isFinite(curW) && curW >= 100) ? curW : botBase;
+        bBase = playerBase;
+    } else if (gm === 'pvp') {
+        wBase = playerBase; bBase = playerBase;
+    }
+
+    if (pgnMeta) {
+        if (Number.isFinite(pgnMeta.white_elo) && pgnMeta.white_elo >= 100) wBase = pgnMeta.white_elo;
+        if (Number.isFinite(pgnMeta.black_elo) && pgnMeta.black_elo >= 100) bBase = pgnMeta.black_elo;
+    }
+
+    var wRes = null, bRes = null, resStr = null;
+    if (pgnMeta && pgnMeta.result) {
+        resStr = pgnMeta.result;
+    } else {
+        try {
+            if (typeof game !== 'undefined' && game) {
+                if (typeof gameEndEffect !== 'undefined' && gameEndEffect && gameEndEffect.winner) {
+                    if (gameEndEffect.winner === 'w') resStr = '1-0';
+                    else if (gameEndEffect.winner === 'b') resStr = '0-1';
+                    else if (gameEndEffect.winner === 'draw') resStr = '1/2-1/2';
+                }
+                if (!resStr && game.in_checkmate && game.in_checkmate()) {
+                    var loser = game.turn();
+                    resStr = (loser === 'b') ? '1-0' : '0-1';
+                } else if (!resStr && game.in_draw && game.in_draw()) {
+                    resStr = '1/2-1/2';
+                }
+            }
+        } catch (e) {}
+    }
+    if (resStr === '1-0') { wRes = 1.0; bRes = 0.0; }
+    else if (resStr === '0-1') { wRes = 0.0; bRes = 1.0; }
+    else if (resStr === '1/2-1/2') { wRes = 0.5; bRes = 0.5; }
+
+    return { wBase: wBase, bBase: bBase, wRes: wRes, bRes: bRes, result: resStr };
 };
 
 window.runFullGameClassifierSync = function(onDone) {
@@ -384,10 +446,16 @@ window.runFullGameClassifierSync = function(onDone) {
         url: '/classify_game',
         method: 'POST',
         contentType: 'application/json',
-        data: JSON.stringify({
-            moves: movesPayload,
-            player_elo: _jcGetPlayerElo()
-        }),
+        data: JSON.stringify((function() {
+            var _c = window._jcGetGameEloContext();
+            return {
+                moves: movesPayload,
+                player_elo: _jcGetPlayerElo(),
+                white_elo: _c.wBase,
+                black_elo: _c.bBase,
+                result: _c.result
+            };
+        })()),
         success: function(resp) {
             if (!resp || resp.status !== 'ok' || !Array.isArray(resp.moves)) return;
 
@@ -671,6 +739,10 @@ window.updateCoachReasoningBanner = function() {
     var smartTag = (rec.smartTier === 'sharp') ? ' ⚡Sharp' : '';
     var depthTag = rec.evalDepth ? (' <span style="color:#888;font-size:10px;">(D' + rec.evalDepth + smartTag + ')</span>') : '';
     var reasonText = cls.reason || cls.label || '';
+    var moveBookVar = cls.opening || rec.opening_book || '';
+    if (moveBookVar && reasonText.indexOf(moveBookVar) === -1 && cls.key === 'book') {
+        reasonText = 'Book: ' + moveBookVar + (reasonText && reasonText !== 'Book' ? (' • ' + reasonText) : '');
+    }
 
     bubble.style.display = 'flex';
     bubble.style.borderLeftColor = meta.color || '#81b64c';
@@ -1155,6 +1227,16 @@ window.loadAndAnalyzePastedPGN = function() {
 
     var tempChess = new Chess();
     var loaded = tempChess.load_pgn(rawPgn, { sloppy: true });
+    try {
+        var _wM = rawPgn.match(/\[WhiteElo\s+"(\d+)"\]/i);
+        var _bM = rawPgn.match(/\[BlackElo\s+"(\d+)"\]/i);
+        var _rM = rawPgn.match(/\[Result\s+"([^"]+)"\]/i);
+        window._jcPgnMeta = {
+            white_elo: _wM ? parseInt(_wM[1], 10) : null,
+            black_elo: _bM ? parseInt(_bM[1], 10) : null,
+            result: (_rM && _rM[1] !== '*') ? _rM[1].trim() : null
+        };
+    } catch (e) {}
     if (!loaded) {
         alert('Invalid PGN format. Please check the moves and try again.');
         return;
@@ -1230,41 +1312,13 @@ window._jcEnsureLiveProgressBar = function() {
     if (wrap) {
         wrap.style.display = 'block';
         wrap.style.visibility = 'visible';
-        wrap.style.opacity = '1';
-    }
-    var fill = document.getElementById('kundli-progress-fill');
-    if (fill) {
-        fill.classList.add('jc-live-prog-fill');
-        var parentTrack = fill.parentNode;
-        if (parentTrack && parentTrack !== wrap) {
-            parentTrack.classList.add('jc-live-prog-track');
-        } else if (wrap && parentTrack === wrap) {
-            var track = document.getElementById('jc-live-prog-track');
-            if (!track) {
-                track = document.createElement('div');
-                track.id = 'jc-live-prog-track';
-                track.className = 'jc-live-prog-track';
-                wrap.appendChild(track);
-            }
-            track.appendChild(fill);
-        }
-    } else if (wrap) {
-        var track2 = document.getElementById('jc-live-prog-track');
-        if (!track2) {
-            track2 = document.createElement('div');
-            track2.id = 'jc-live-prog-track';
-            track2.className = 'jc-live-prog-track';
-            var newFill = document.createElement('div');
-            newFill.id = 'kundli-progress-fill';
-            newFill.className = 'jc-live-prog-fill';
-            track2.appendChild(newFill);
-            wrap.appendChild(track2);
-        }
+        var oldBg = wrap.querySelector('.progress-bar-bg, .jc-live-prog-track');
+        if (oldBg) oldBg.style.display = 'none';
     }
     return {
         wrap: wrap,
         txt: document.getElementById('kundli-progress-text'),
-        fill: document.getElementById('kundli-progress-fill')
+        fill: null
     };
 };
 
@@ -1314,12 +1368,71 @@ window._jcComputeLiveSummaryUpTo = function(maxPly) {
         if (a <= 115) return 'C';
         return 'D';
     }
-    function _elo(acc, acpl) {
-        var e1 = 400.0 + (Math.max(0, acc - 25.0) / 75.0) * 2450.0;
-        var e2 = 2850.0 - acpl * 7.2;
-        return Math.max(300, Math.min(3000, Math.round((0.55 * e1 + 0.45 * e2) / 25.0) * 25));
-    }
+    var _ctxMeta = (typeof window._jcGetGameEloContext === 'function')
+        ? window._jcGetGameEloContext()
+        : { wBase: 1200, bBase: 1600, wRes: null, bRes: null, result: null };
 
+    function _elo(acc, acpl, counts, side) {
+        var a = Math.max(0, Math.min(100, Number(acc || 0)));
+        var c = Math.max(0, Number(acpl || 0));
+        var pts = [[25,300],[45,525],[55,725],[65,975],[72,1225],[78,1500],[84,1850],[88,2150],[91,2400],[94,2650],[97,2875],[100,3100]];
+        var eAcc = pts[0][1];
+        if (a >= 100) eAcc = 3100;
+        else {
+            for (var p = 0; p < pts.length - 1; p++) {
+                if (a >= pts[p][0] && a <= pts[p + 1][0]) {
+                    var t = (a - pts[p][0]) / (pts[p + 1][0] - pts[p][0]);
+                    eAcc = pts[p][1] + t * (pts[p + 1][1] - pts[p][1]);
+                    break;
+                }
+            }
+        }
+        var eKauf = Math.max(300, Math.min(3100, (a - 62) * 100));
+        var effCpl = Math.min(c, Math.max(25, (100 - a) * 4.5));
+        var eAcpl = 300 + 2750 * Math.exp(-effCpl / 95);
+        var rawPerf = 0.68 * eAcc + 0.18 * eKauf + 0.14 * eAcpl;
+
+        var nonBook = 0;
+        if (counts) {
+            var pen = Math.min(380,
+                (counts.blunder || counts.Blunder || 0) * 50 +
+                (counts.miss || counts.Miss || 0) * 22 +
+                (counts.mistake || counts.Mistake || 0) * 14 +
+                (counts.inaccuracy || counts.Inaccuracy || 0) * 4
+            );
+            rawPerf = Math.max(250, rawPerf - pen);
+            Object.keys(counts).forEach(function(k) {
+                var kl = String(k || '').toLowerCase();
+                if (kl !== 'book' && kl !== 'forced') nonBook += (counts[k] || 0);
+            });
+        }
+
+        var baseElo = (side === 'w') ? _ctxMeta.wBase : (side === 'b' ? _ctxMeta.bBase : null);
+        var oppElo = (side === 'w') ? _ctxMeta.bBase : (side === 'b' ? _ctxMeta.wBase : null);
+        var res = (side === 'w') ? _ctxMeta.wRes : (side === 'b' ? _ctxMeta.bRes : null);
+
+        var est = (baseElo !== null) ? (0.65 * rawPerf + 0.35 * baseElo) : rawPerf;
+        if (res !== null) {
+            var oppDiff = (oppElo !== null && baseElo !== null) ? Math.max(-2000, Math.min(2000, oppElo - baseElo)) : 0;
+            if (res >= 0.99) {
+                if (oppDiff >= 0) est += 90 + 0.10 * Math.min(800, oppDiff);
+                else if (oppDiff >= -1200) est += 90 + 0.08 * oppDiff;
+                else est += Math.max(-320, 90 + 0.21 * oppDiff);
+            } else if (res <= 0.01) {
+                if (oppDiff <= 0) est -= 90 + 0.10 * Math.min(800, -oppDiff);
+                else est -= Math.max(10, 90 - 0.075 * Math.min(1100, oppDiff));
+            } else {
+                est += Math.max(-75, Math.min(75, 0.06 * oppDiff));
+            }
+        }
+        if (nonBook < 12 && baseElo !== null) {
+            var wLen = Math.min(1.0, (nonBook + 2) / 14.0);
+            est = baseElo + wLen * (est - baseElo);
+        } else if (nonBook >= 24 && a >= 85) {
+            est += Math.min(60, (nonBook - 22) * 2.5);
+        }
+        return Math.max(200, Math.min(3000, Math.round(est / 25) * 25));
+    }
     var wAcc = wAccs.length ? Math.round(_avg(wAccs) * 10) / 10 : 0;
     var bAcc = bAccs.length ? Math.round(_avg(bAccs) * 10) / 10 : 0;
     var wAcpl = Math.round(_avg(wCpls));
@@ -1327,12 +1440,12 @@ window._jcComputeLiveSummaryUpTo = function(maxPly) {
 
     return {
         white: {
-            accuracy: wAcc, acpl: wAcpl, est_elo: _elo(wAcc, wAcpl),
+            accuracy: wAcc, acpl: wAcpl, est_elo: _elo(wAcc, wAcpl, wCounts, 'w'),
             opening_grade: _grade(phases.wO), middle_grade: _grade(phases.wM), endgame_grade: _grade(phases.wE),
             counts: wCounts
         },
         black: {
-            accuracy: bAcc, acpl: bAcpl, est_elo: _elo(bAcc, bAcpl),
+            accuracy: bAcc, acpl: bAcpl, est_elo: _elo(bAcc, bAcpl, bCounts, 'b'),
             opening_grade: _grade(phases.bO), middle_grade: _grade(phases.bM), endgame_grade: _grade(phases.bE),
             counts: bCounts
         }
@@ -1368,7 +1481,10 @@ window._jcRunLivePartialClassifierSync = function(maxPly, scanToken) {
         url: '/classify_game',
         method: 'POST',
         contentType: 'application/json',
-        data: JSON.stringify({ moves: movesPayload, player_elo: _jcGetPlayerElo() }),
+        data: JSON.stringify((function() {
+            var _c = window._jcGetGameEloContext();
+            return { moves: movesPayload, player_elo: _jcGetPlayerElo(), white_elo: _c.wBase, black_elo: _c.bBase, result: _c.result };
+        })()),
         success: function(resp) {
             window._jcLiveServerSyncBusy = false;
             if (scanToken !== _jcPgnScanToken) return;

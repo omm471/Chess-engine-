@@ -1,1 +1,1 @@
-{"path": "engines/stockfish.exe", "preset": "sf15", "hash": 16, "threads": 1, "use_nnue": false}
+{"path": "/data/data/com.termux/files/home/Chess-engine-/engines/stockfish", "preset": "sf15", "hash": 16, "threads": 1, "use_nnue": true}

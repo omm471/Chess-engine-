@@ -146,7 +146,7 @@ function playSoundForHistoryRec(rec) {
     }
 }
 
-function isAutoBotMode() { return gameMode === 'bvb' || gameMode === 'eve'; }
+function isAutoBotMode() { return gameMode === 'bvb' || gameMode === 'eve' || gameMode === 'bve'; }
 function isMatchOver() { return matchEnded || game.game_over(); }
 
 function stopAllActiveMatchProcesses() {
@@ -685,13 +685,22 @@ function ensureBranchReadyForMove() {
             $('#status').text("Viewing past move — Click 'Live' button to continue match");
             return false;
         }
+        if (!window._jcMainlineBackup) {
+            window._jcMainlineBackup = {
+                history: gameHistory.slice(),
+                idx: historyIndex,
+                matchEnded: Boolean(matchEnded),
+                wasAnalysisMode: Boolean(isAnalysisBranchMode)
+            };
+        }
         gameHistory = gameHistory.slice(0, historyIndex + 1);
         game.load(gameHistory[historyIndex].fen);
         isAnalysisBranchMode = true;
         matchEnded = false;
         gameEndEffect = null;
         stopAllActiveMatchProcesses();
-        $('#status').text("Analysis Free Play Mode");
+        $('#status').text("Analysis Free Play Mode (What-If Line)");
+        if (window.syncAnalysisBranchBar) window.syncAnalysisBranchBar();
     } else if (isMatchOver() && !isAnalysisBranchMode) {
         return false;
     }
@@ -1180,6 +1189,10 @@ window.calculateEloChange = function(playerElo, opponentElo, score, kFactor = 32
 
 window.updateCareerRatingOnGameEnd = function(winnerColor) {
     if (gameMode !== 'pvb' || isAnalysisBranchMode || (playerColor !== 'w' && playerColor !== 'b')) return null;
+    if (window.isRatedMatch === false) {
+        safeText('modal-elo-change-banner', 'Unrated Casual Match (No ELO Change)');
+        return null;
+    }
     if (winnerColor !== 'w' && winnerColor !== 'b' && winnerColor !== 'draw') return null;
     let sessionId = String(window.currentMatchSessionId || 'active_match');
     if (appliedCareerRatingSessions.has(sessionId)) return null;
@@ -1283,6 +1296,11 @@ function updateStatus() {
     if (game.in_checkmate()) {
         let winnerColor = (game.turn() === 'w') ? 'b' : 'w';
         let winnerName = (winnerColor === 'w') ? getWhiteDisplayName() : getBlackDisplayName();
+        if (isAnalysisBranchMode) {
+            $('#status').text(`Analysis Line: Checkmate! (${winnerName} wins in this variation)`);
+            if (window.syncAnalysisBranchBar) window.syncAnalysisBranchBar();
+            return;
+        }
         $('#status').text(`Checkmate! ${winnerName} Wins.`);
         finishMatchWithAnimation(winnerColor, 'checkmate', "Checkmate!", `${winnerName} won by checkmate.`, true);
     } else if (game.in_draw()) {
@@ -1290,6 +1308,11 @@ function updateStatus() {
         if (game.in_stalemate()) reason = "Stalemate";
         else if (game.in_threefold_repetition()) reason = "Threefold Repetition";
         else if (game.insufficient_material()) reason = "Insufficient Material";
+        if (isAnalysisBranchMode) {
+            $('#status').text(`Analysis Line: ${reason}`);
+            if (window.syncAnalysisBranchBar) window.syncAnalysisBranchBar();
+            return;
+        }
         $('#status').text(reason);
         finishMatchWithAnimation('draw', 'draw', "Match Drawn", reason, true);
     } else {

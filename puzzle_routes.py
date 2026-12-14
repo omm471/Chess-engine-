@@ -347,13 +347,6 @@ def api_next():
 
 @puzzle_bp.route("/api/puzzles/validate", methods=["POST"])
 def api_validate():
-    _is_manual_practice = False
-    try:
-        from flask import request as _rq
-        _payload = _rq.get_json(silent=True) or {}
-        _is_manual_practice = (str(_payload.get("mode", "")).lower() in ("manual", "practice", "track") or bool(_payload.get("unrated")))
-    except Exception:
-        pass
     d = request.get_json(force=True)
     puzzle_id = d["puzzle_id"]
     step_index = int(d["step_index"])
@@ -464,5 +457,3 @@ def api_leaderboard():
     scope = request.args.get("scope", "global")
     sort_by = request.args.get("sort_by", "puzzle_elo")
     return jsonify({"entries": engine.get_leaderboard(scope, sort_by)})
-
-# JOHNNY_AUTO_MANUAL_ELO_PATCH

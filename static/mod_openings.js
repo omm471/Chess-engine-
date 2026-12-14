@@ -297,25 +297,35 @@ function mergeFullEcoBookFromServer() {
 }
 
 window.updateOpeningExplorer = function() {
-    let sanSeq = [];
-    if (typeof gameHistory !== 'undefined' && typeof historyIndex !== 'undefined') {
-        for (let i = 1; i <= historyIndex && i < gameHistory.length; i++) {
-            if (gameHistory[i] && gameHistory[i].moveObj) {
-                sanSeq.push(gameHistory[i].moveObj.san);
+    // Always detect the game's deepest opening from the FULL gameHistory (not just current historyIndex),
+    // so the top #opening-bar stays locked to the played game's opening even when stepping back to |< or What-If!
+    let fullSanSeq = [];
+    let sourceHist = (window._jcMainlineBackup && Array.isArray(window._jcMainlineBackup.history) && window._jcMainlineBackup.history.length > 1)
+        ? window._jcMainlineBackup.history
+        : (typeof gameHistory !== 'undefined' && Array.isArray(gameHistory) ? gameHistory : []);
+    if (sourceHist.length > 1) {
+        for (let i = 1; i < sourceHist.length; i++) {
+            if (sourceHist[i] && sourceHist[i].moveObj && sourceHist[i].moveObj.san) {
+                fullSanSeq.push(sourceHist[i].moveObj.san);
             }
         }
     } else if (typeof game !== 'undefined' && game.history) {
-        sanSeq = game.history();
+        fullSanSeq = game.history();
     }
 
-    if (sanSeq.length === 0) {
+    if (fullSanSeq.length === 0) {
+        window._jcLockedGameOpening = '';
         safeText('opening-bar', 'A00: Starting Position');
         return;
     }
 
-    let bestMatch = getBestOpeningMatch(sanSeq);
+    let bestMatch = getBestOpeningMatch(fullSanSeq);
     if (bestMatch) {
-        safeText('opening-bar', `${bestMatch[0]}: ${bestMatch[1]}`);
+        let label = `${bestMatch[0]}: ${bestMatch[1]}`;
+        window._jcLockedGameOpening = label;
+        safeText('opening-bar', label);
+    } else if (window._jcLockedGameOpening) {
+        safeText('opening-bar', window._jcLockedGameOpening);
     }
 
     if (openingPracticeState.active && openingPracticeState.mode === 'practice') {

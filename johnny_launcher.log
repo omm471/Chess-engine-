@@ -1,3 +1,3 @@
-[10:34:45] Start JohnnyChess | frozen=False | firefox_mode=False | app_dir=/data/data/com.termux/files/home/chessis_v51/Chess-engine--main
-[10:34:46] Engine state: Stockfish 19 (Next-Gen NNUE) | path=/data/data/com.termux/files/usr/bin/stockfish
-[10:34:46] Serving on http://127.0.0.1:5000
+[01:44:16] Start JohnnyChess | frozen=False | firefox_mode=False | app_dir=/data/data/com.termux/files/home/Chess-engine-
+[01:44:18] Engine state: Stockfish 15 (Classical) | path=/data/data/com.termux/files/home/Chess-engine-/engines/stockfish
+[01:44:18] Serving on http://127.0.0.1:5000
