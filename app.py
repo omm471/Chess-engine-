@@ -3765,5 +3765,12 @@ def run_johnny_chess():
             time.sleep(1.0)
 
 
+
+try:
+    from puzzle_routes import puzzle_bp
+    app.register_blueprint(puzzle_bp)
+except Exception as _pe:
+    print('[WARN] Puzzle module skipped:', _pe)
+
 if __name__ == '__main__':
     run_johnny_chess()

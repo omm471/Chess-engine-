@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Johnny Chess — Tactics &amp; Puzzles Hub</title>
+<style>
+  :root {
+    --bg: #161512; --card: #22201c; --card2: #2b2924; --text: #f0ede6;
+    --muted: #a6a197; --accent: #81b64c; --gold: #f0c15c; --danger: #ca3431;
+    --sq-light: #eeeed2; --sq-dark: #769656;
+  }
+  body.theme-midnight_blue { --sq-light: #dee3e6; --sq-dark: #4b7399; }
+  body.theme-walnut_wood { --sq-light: #e8cfa6; --sq-dark: #9c6638; }
+  body.theme-obsidian_gold { --sq-light: #d8d3c8; --sq-dark: #4a453d; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: var(--bg); color: var(--text); padding: 10px; max-width: 960px; margin: 0 auto; }
+  .topbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+            background: var(--card); padding: 10px 12px; border-radius: 10px; margin-bottom: 10px; }
+  .pill { background: var(--card2); padding: 5px 10px; border-radius: 20px; font-size: 13px; font-weight: 700; }
+  .btn { background: var(--card2); color: var(--text); border: 1px solid #3a3730; padding: 8px 12px;
+         border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #111; border: none; }
+  .btn.gold { background: var(--gold); color: #111; border: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+  .section { background: var(--card); padding: 12px; border-radius: 10px; margin-bottom: 10px; }
+  .section h3 { font-size: 14px; color: var(--gold); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+  .play-wrap { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; justify-content: center; }
+  .board { display: grid; grid-template-columns: repeat(8, 1fr); width: min(92vw, 420px); height: min(92vw, 420px);
+           border: 3px solid #38352e; border-radius: 6px; overflow: hidden; user-select: none; }
+  .sq { display: flex; align-items: center; justify-content: center; font-size: min(9vw, 40px);
+        cursor: pointer; position: relative; transition: background 0.15s; }
+  .sq.light { background: var(--sq-light); color: #111; }
+  .sq.dark { background: var(--sq-dark); color: #111; }
+  .sq.last { box-shadow: inset 0 0 0 4px rgba(246, 246, 105, 0.8); }
+  .sq.sel { box-shadow: inset 0 0 0 4px #1baca6; }
+  .sq.hint { box-shadow: inset 0 0 0 4px #ff9800; background-color: rgba(255, 193, 7, 0.45) !important; }
+  .piece-w { color: #ffffff; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
+  .piece-b { color: #181715; text-shadow: 0 1px 1px rgba(255,255,255,0.45); }
+
+  .side-panel { flex: 1; min-width: 260px; background: var(--card); padding: 12px; border-radius: 10px; }
+  .banner { padding: 10px; border-radius: 8px; background: var(--card2); margin-bottom: 10px; font-size: 14px; line-height: 1.4; }
+  .banner.success { border-left: 4px solid var(--accent); }
+  .banner.error { border-left: 4px solid var(--danger); }
+  .banner.info { border-left: 4px solid var(--gold); }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .tag { font-size: 11px; background: #2f2c26; color: var(--muted); padding: 3px 8px; border-radius: 12px; }
+  input[type="text"], input[type="number"] {
+    background: var(--card2); color: var(--text); border: 1px solid #444; padding: 7px 10px; border-radius: 6px; font-size: 13px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div>
+    <a href="/" class="btn">← Chess Board</a>
+    <strong style="margin-left:8px; font-size:16px;">Tactics &amp; Puzzles</strong>
+  </div>
+  <div style="display:flex; flex-wrap:wrap; gap:6px;">
+    <span class="pill">⚡ Elo: <span id="hud-elo">800</span></span>
+    <span class="pill">⭐ Lvl <span id="hud-lvl">1</span> (<span id="hud-xp">0</span> XP)</span>
+    <span class="pill">🪙 <span id="hud-coins">100</span></span>
+    <span class="pill">🔥 <span id="hud-streak">0</span></span>
+  </div>
+</div>
+
+<!-- DASHBOARD VIEW -->
+<div id="view-hub">
+  <div class="section">
+    <h3>1. Quick Modes</h3>
+    <div class="grid">
+      <button class="btn primary" onclick="startMode('rated')">⚡ Rated Adaptive</button>
+      <button class="btn gold" onclick="startMode('daily')">📅 Daily Puzzle (+25🪙)</button>
+      <button class="btn" onclick="startRush('rush_3m')">⏱ Puzzle Rush (3m)</button>
+      <button class="btn" onclick="startRush('rush_5m')">⏱ Puzzle Rush (5m)</button>
+      <button class="btn" onclick="startRush('survival')">❤️ Survival (3 Lives)</button>
+      <button class="btn" onclick="startMode('mistakes')">🔁 Mistakes (<span id="hud-mistakes">0</span>)</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h3>2. Level Tracks (Auto Stretch +400 Elo)</h3>
+    <div class="grid">
+      <button class="btn" onclick="startMode('rated','beginner')">Beginner (400–1000)</button>
+      <button class="btn" onclick="startMode('rated','intermediate')">Intermediate (1000–1600)</button>
+      <button class="btn" onclick="startMode('rated','advanced')">Advanced (1600–2200)</button>
+      <button class="btn" onclick="startMode('rated','master')">Master (2200+)</button>
+    </div>
+    <div style="margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <span style="font-size:13px; color:var(--muted);">Apna Target Elo Set Karein (e.g. 1000 → 1000–1400 load hoga):</span>
+      <input type="number" id="inp-rating" min="400" max="3000" step="50" value="1000" style="width:95px;">
+      <button class="btn" onclick="saveRating()">Set Elo</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h3>3. Theme-Wise Practice</h3>
+    <div class="grid" id="theme-grid"></div>
+  </div>
+
+  <div class="section">
+    <h3>4. 62-Lakh Bundle Folder &amp; Storage</h3>
+    <div id="bundle-status" style="font-size:13px; color:var(--muted); margin-bottom:8px;">Checking bundle...</div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <input type="text" id="inp-bundle" placeholder="D:\JohnnyChess_Puzzles" style="flex:1; min-width:220px;">
+      <button class="btn" onclick="saveBundlePath()">Attach Bundle Folder</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h3>5. Unlockable Store &amp; Leaderboard</h3>
+    <div class="grid" id="store-grid"></div>
+    <div id="lb-box" style="margin-top:12px; font-size:13px;"></div>
+  </div>
+</div>
+
+<!-- ACTIVE GAMEPLAY VIEW -->
+<div id="view-play" class="hidden">
+  <div class="play-wrap">
+    <div id="board" class="board"></div>
+    <div class="side-panel">
+      <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:13px;">
+        <span>Puzzle Rating: <strong id="p-rating">—</strong></span>
+        <span id="rush-hud" style="color:var(--gold); font-weight:700;"></span>
+      </div>
+      <div id="coach-banner" class="banner">Loading puzzle...</div>
+      <div class="controls">
+        <button class="btn" onclick="backToHub()">← Hub</button>
+        <button class="btn" onclick="askHint()">💡 Hint</button>
+        <button class="btn" onclick="retryPuzzle()">↺ Retry</button>
+        <button class="btn" onclick="skipPuzzle()">Skip ⏭</button>
+        <button class="btn primary" id="btn-next" onclick="loadNext()">Next Puzzle →</button>
+      </div>
+      <div class="tags" id="p-themes"></div>
+      <div style="margin-top:8px; font-size:11px; color:var(--muted);">
+        RAM Buffer: <span id="ram-count">0</span>/25 puzzles (auto-flushes on solve)
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const GLYPHS = {
+  P:"♟", N:"♞", B:"♝", R:"♜", Q:"♛", K:"♚",
+  p:"♟", n:"♞", b:"♝", r:"♜", q:"♛", k:"♚"
+};
+const THEMES = [
+  ["all","All Tactics Mix"],["fork","Fork"],["pin","Pin"],["skewer","Skewer"],
+  ["mateIn1","Mate in 1"],["mateIn2","Mate in 2"],["mateIn3","Mate in 3"],
+  ["backRankMate","Back-Rank Mate"],["sacrifice","Sacrifice"],["deflection","Deflection"],
+  ["discoveredAttack","Discovered Attack"],["trappedPiece","Trapped Piece"],["endgame","Endgame"]
+];
+
+let S = {
+  mode: "rated", track: null, theme: "all", puzzle: null, fen: "",
+  stepIndex: 1, selectedSq: null, lastMove: "", hintFrom: null, hintTo: null,
+  usedHint: false, hintLevel: 0, firstAttempt: true,
+  rushStep: 0, strikes: 0, secLeft: 0, timer: null
+};
+
+async function initHub() {
+  const tg = document.getElementById("theme-grid");
+  tg.innerHTML = THEMES.map(([k, lbl]) =>
+    `<button class="btn" onclick="startMode('rated', null, '${k}')">${lbl}</button>`
+  ).join("");
+
+  const r = await fetch("/api/puzzles/dashboard");
+  const d = await r.json();
+  applyProfile(d.profile);
+
+  const src = d.source;
+  document.getElementById("bundle-status").textContent =
+    src.mode === "full_bundle"
+      ? `✅ Full Chunked Bundle Connected: ${src.path} (${src.total_puzzles.toLocaleString()} puzzles)`
+      : `ℹ️ Built-in Starter Pack Active (${src.total_puzzles} puzzles). Full 62-lakh pack attach karne ke liye folder path dein:`;
+
+  const owned = new Set(d.profile.owned_items || []);
+  document.getElementById("store-grid").innerHTML = (d.store || []).map(it => {
+    const isOwned = owned.has(it.id);
+    const label = isOwned ? `Equip: ${it.name}` : `${it.name} (${it.price} 🪙)`;
+    return `<button class="btn" onclick="buyItem('${it.id}')">${label}</button>`;
+  }).join("");
+
+  document.getElementById("lb-box").innerHTML =
+    "<strong>🏆 Leaderboard:</strong> " +
+    (d.leaderboard || []).map((e, i) => `#${i+1} ${e.username} (${e.puzzle_elo})`).join("  •  ");
+}
+
+function applyProfile(p) {
+  if (!p) return;
+  document.getElementById("hud-elo").textContent = p.puzzle_elo;
+  document.getElementById("hud-lvl").textContent = p.level;
+  document.getElementById("hud-xp").textContent = p.xp;
+  document.getElementById("hud-coins").textContent = p.coins;
+  document.getElementById("hud-streak").textContent = p.current_streak;
+  document.getElementById("hud-mistakes").textContent = p.mistakes_due || 0;
+  document.getElementById("inp-rating").value = p.puzzle_elo;
+  document.body.className = "theme-" + (p.active_board_theme || "classic_green");
+}
+
+async function saveRating() {
+  const val = parseInt(document.getElementById("inp-rating").value || "1000", 10);
+  const r = await fetch("/api/puzzles/config", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ rating: val })
+  });
+  const d = await r.json();
+  if (d.ok) applyProfile(d.profile);
+}
+
+async function saveBundlePath() {
+  const p = document.getElementById("inp-bundle").value;
+  const r = await fetch("/api/puzzles/config", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ bundle_path: p })
+  });
+  const d = await r.json();
+  if (!d.ok) alert(d.error);
+  else initHub();
+}
+
+async function buyItem(itemId) {
+  const r = await fetch("/api/puzzles/store/buy", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ item_id: itemId })
+  });
+  const d = await r.json();
+  if (!d.ok) alert(d.error);
+  else initHub();
+}
+
+function startMode(mode, track=null, theme="all") {
+  clearInterval(S.timer);
+  S.mode = mode; S.track = track; S.theme = theme;
+  document.getElementById("rush-hud").textContent = "";
+  document.getElementById("view-hub").classList.add("hidden");
+  document.getElementById("view-play").classList.remove("hidden");
+  loadNext();
+}
+
+function startRush(mode) {
+  clearInterval(S.timer);
+  S.mode = mode; S.track = null; S.theme = "all";
+  S.rushStep = 0; S.strikes = 0;
+  S.secLeft = mode === "rush_3m" ? 180 : (mode === "rush_5m" ? 300 : 0);
+  document.getElementById("view-hub").classList.add("hidden");
+  document.getElementById("view-play").classList.remove("hidden");
+  updateRushHud();
+  if (S.secLeft > 0) {
+    S.timer = setInterval(() => {
+      S.secLeft -= 1;
+      updateRushHud();
+      if (S.secLeft <= 0) finishRush();
+    }, 1000);
+  }
+  loadNext();
+}
+
+function updateRushHud() {
+  if (!["rush_3m","rush_5m","survival"].includes(S.mode)) return;
+  const hearts = "❤️".repeat(Math.max(0, 3 - S.strikes));
+  const t = S.secLeft > 0 ? `${Math.floor(S.secLeft/60)}:${String(S.secLeft%60).padStart(2,"0")}` : "∞";
+  document.getElementById("rush-hud").textContent = `${hearts}  ${t}  Score: ${S.rushStep}`;
+}
+
+async function finishRush() {
+  clearInterval(S.timer);
+  setBanner(`⏱ Rush Over! Score: ${S.rushStep} puzzles solved.`, "info");
+  await fetch("/api/puzzles/rush/finish", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ mode: S.mode, score: S.rushStep })
+  });
+}
+
+function backToHub() {
+  clearInterval(S.timer);
+  document.getElementById("view-play").classList.add("hidden");
+  document.getElementById("view-hub").classList.remove("hidden");
+  initHub();
+}
+
+async function loadNext() {
+  const qs = new URLSearchParams({ mode: S.mode, theme: S.theme, rush_step: String(S.rushStep) });
+  if (S.track) qs.set("track", S.track);
+  const r = await fetch("/api/puzzles/next?" + qs.toString());
+  const d = await r.json();
+  if (!d.ok || !d.puzzle) {
+    setBanner("Is filter mein aur puzzles nahi bache. Track ya Theme badlein.", "info");
+    return;
+  }
+  S.puzzle = d.puzzle;
+  S.stepIndex = 1; S.selectedSq = null; S.hintFrom = null; S.hintTo = null;
+  S.usedHint = false; S.hintLevel = 0; S.firstAttempt = true;
+  applyProfile(d.profile);
+
+  document.getElementById("p-rating").textContent = S.puzzle.rating;
+  document.getElementById("ram-count").textContent = S.puzzle.ram_buffer_count;
+  document.getElementById("p-themes").innerHTML = (S.puzzle.themes || []).map(t => `<span class="tag">${t}</span>`).join("");
+
+  S.fen = S.puzzle.fen_initial;
+  S.lastMove = "";
+  renderBoard();
+  setBanner("Opponent ki setup chaal chal rahi hai...", "normal");
+
+  setTimeout(() => {
+    S.fen = S.puzzle.fen_after_setup;
+    S.lastMove = S.puzzle.setup_move;
+    renderBoard();
+    const turnTxt = S.puzzle.player_color === "white" ? "White to Move" : "Black to Move";
+    setBanner(`${turnTxt} — Best tactical move khojein!`, "normal");
+  }, 350);
+}
+
+function retryPuzzle() {
+  if (!S.puzzle) return;
+  S.fen = S.puzzle.fen_after_setup;
+  S.lastMove = S.puzzle.setup_move;
+  S.stepIndex = 1; S.selectedSq = null;
+  renderBoard();
+  setBanner("Dobara try karein!", "normal");
+}
+
+async function skipPuzzle() {
+  if (!S.puzzle) return;
+  await fetch("/api/puzzles/skip", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ puzzle_id: S.puzzle.puzzle_id })
+  });
+  loadNext();
+}
+
+async function askHint() {
+  if (!S.puzzle) return;
+  S.usedHint = true;
+  S.hintLevel = Math.min(2, S.hintLevel + 1);
+  const r = await fetch("/api/puzzles/hint", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ puzzle_id: S.puzzle.puzzle_id, step_index: S.stepIndex, level: S.hintLevel })
+  });
+  const d = await r.json();
+  if (!d.ok) return;
+  S.hintFrom = d.from_square; S.hintTo = d.to_square;
+  renderBoard();
+  setBanner("💡 Hint: " + d.clue, "info");
+}
+
+function fenToMap(fen) {
+  const rows = fen.split(" ")[0].split("/");
+  const map = {};
+  for (let r = 0; r < 8; r++) {
+    let f = 0;
+    for (const ch of rows[r]) {
+      if (ch >= "1" && ch <= "8") f += parseInt(ch, 10);
+      else {
+        const sq = "abcdefgh"[f] + String(8 - r);
+        map[sq] = ch;
+        f++;
+      }
+    }
+  }
+  return map;
+}
+
+function renderBoard() {
+  const boardEl = document.getElementById("board");
+  const pieces = fenToMap(S.fen);
+  const flipped = S.puzzle && S.puzzle.player_color === "black";
+  const ranks = flipped ? [1,2,3,4,5,6,7,8] : [8,7,6,5,4,3,2,1];
+  const files = flipped ? ["h","g","f","e","d","c","b","a"] : ["a","b","c","d","e","f","g","h"];
+
+  let html = "";
+  for (let ri = 0; ri < 8; ri++) {
+    for (let fi = 0; fi < 8; fi++) {
+      const sq = files[fi] + ranks[ri];
+      const isLight = ((files[fi].charCodeAt(0) + ranks[ri]) % 2 === 1);
+      let cls = "sq " + (isLight ? "light" : "dark");
+      if (S.lastMove && (S.lastMove.slice(0,2) === sq || S.lastMove.slice(2,4) === sq)) cls += " last";
+      if (S.selectedSq === sq) cls += " sel";
+      if (S.hintFrom === sq || S.hintTo === sq) cls += " hint";
+      const pc = pieces[sq];
+      const pSpan = pc ? `<span class="${pc === pc.toUpperCase() ? "piece-w" : "piece-b"}">${GLYPHS[pc]}</span>` : "";
+      html += `<div class="${cls}" onclick="onSquareClick('${sq}')">${pSpan}</div>`;
+    }
+  }
+  boardEl.innerHTML = html;
+}
+
+async function onSquareClick(sq) {
+  if (!S.puzzle) return;
+  const pieces = fenToMap(S.fen);
+  const pc = pieces[sq];
+  const myWhite = S.puzzle.player_color === "white";
+
+  if (!S.selectedSq) {
+    if (!pc) return;
+    if ((myWhite && pc !== pc.toUpperCase()) || (!myWhite && pc !== pc.toLowerCase())) return;
+    S.selectedSq = sq;
+    renderBoard();
+    return;
+  }
+
+  if (S.selectedSq === sq) {
+    S.selectedSq = null;
+    renderBoard();
+    return;
+  }
+
+  // Switch selection if clicking own piece
+  if (pc && ((myWhite && pc === pc.toUpperCase()) || (!myWhite && pc === pc.toLowerCase()))) {
+    S.selectedSq = sq;
+    renderBoard();
+    return;
+  }
+
+  const fromSq = S.selectedSq;
+  const mover = pieces[fromSq];
+  const isPromo = (mover === "P" && sq[1] === "8") || (mover === "p" && sq[1] === "1");
+  const uci = fromSq + sq + (isPromo ? "q" : "");
+  S.selectedSq = null;
+
+  const r = await fetch("/api/puzzles/validate", {
+    method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({
+      puzzle_id: S.puzzle.puzzle_id, step_index: S.stepIndex, move_uci: uci,
+      mode: S.mode, used_hint: S.usedHint, first_attempt: S.firstAttempt
+    })
+  });
+  const d = await r.json();
+  if (!d.ok) { renderBoard(); return; }
+
+  if (!d.correct) {
+    S.firstAttempt = false;
+    renderBoard();
+    setBanner(d.feedback, "error");
+    if (["rush_3m","rush_5m","survival"].includes(S.mode)) {
+      S.strikes += 1;
+      updateRushHud();
+      if (S.strikes >= 3) finishRush();
+      else { S.rushStep += 1; setTimeout(loadNext, 600); }
+    }
+    return;
+  }
+
+  S.hintFrom = null; S.hintTo = null;
+  if (d.solved) {
+    S.fen = d.fen; S.lastMove = uci;
+    renderBoard();
+    const rw = d.rewards || {};
+    const dStr = rw.elo_delta >= 0 ? `+${rw.elo_delta}` : `${rw.elo_delta}`;
+    setBanner(`✅ Solved! ${d.reasoning} | Elo: ${rw.new_elo} (${dStr}) | +${rw.xp_gain} XP | +${rw.coin_gain} 🪙`, "success");
+    if (["rush_3m","rush_5m","survival"].includes(S.mode)) {
+      S.rushStep += 1;
+      updateRushHud();
+      setTimeout(loadNext, 650);
+    }
+    return;
+  }
+
+  S.fen = d.fen;
+  S.lastMove = d.opponent_reply;
+  S.stepIndex = d.next_step_index;
+  renderBoard();
+  setBanner(`Sahi chaal! ${d.reasoning} — Ab agla move chalein.`, "success");
+}
+
+function setBanner(msg, type) {
+  const b = document.getElementById("coach-banner");
+  b.textContent = msg;
+  b.className = "banner " + (type || "normal");
+}
+
+initHub();
+</script>
+</body>
+</html>
