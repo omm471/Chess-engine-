@@ -31,7 +31,7 @@ on:
 
 jobs:
   build-bionicpup:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout Repository
@@ -52,15 +52,8 @@ jobs:
             LINUX_WRAP=""
           fi
 
-          # Pre-resolve Ubuntu archive IPs on the host so Docker never fails DNS
-          ARCH_IP=$(getent ahostsv4 archive.ubuntu.com | awk 'NR==1{print $1}')
-          SEC_IP=$(getent ahostsv4 security.ubuntu.com | awk 'NR==1{print $1}')
-          echo "Host resolved archive.ubuntu.com=$ARCH_IP security.ubuntu.com=$SEC_IP"
-
           docker run --rm \
-            --network host \
-            --add-host "archive.ubuntu.com:${ARCH_IP}" \
-            --add-host "security.ubuntu.com:${SEC_IP}" \
+            --security-opt seccomp=unconfined \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             -e DEBIAN_FRONTEND=noninteractive \
