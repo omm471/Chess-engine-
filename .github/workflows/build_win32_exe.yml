@@ -14,6 +14,8 @@ on:
       - 'app.py'
       - 'desktop_app.py'
       - 'chess_classifier.py'
+      - 'polyglot_book_manager.py'
+      - 'Chessis_Master_Bundle/**'
       - 'templates/**'
       - 'static/**'
       - '.github/workflows/build_win32_exe.yml'
@@ -63,17 +65,13 @@ jobs:
             echo "Compiler check:"
             which g++ && g++ --version | head -n 1
 
-            # Download NNUE network file required by Stockfish 15 / 15.1 (ignored on sf_11)
             if grep -q "nn-" evaluate.h 2>/dev/null || grep -q "net:" Makefile 2>/dev/null; then
               echo "Fetching embedded NNUE network file via make net..."
               make net
             fi
 
-            # Disable LTO to prevent MinGW32 GCC 16 32-bit LTO link/miscompile issues
             sed -i 's/-flto[^ ]*//g' Makefile
 
-            # Build 32-bit static binary (x86-32 = MMX+SSE for Pentium/Win7; fallback general-32 = pure universal 32-bit)
-            # Call 'all' directly after 'make net' so Stockfish 15.1 Makefile's legacy config-sanity check doesn't abort on MSYS2 MINGW32
             echo "Compiling 32-bit static Stockfish ($TAG, ARCH=x86-32)..."
             if ! make -j$(nproc) all ARCH=x86-32 COMP=mingw CXX=g++ EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"; then
               echo "x86-32 build failed, cleaning and retrying with universal general-32..."
@@ -143,13 +141,15 @@ jobs:
           Set-Content -Path "verify_sf.py" -Value $checkLines -Encoding ASCII
           & $PY verify_sf.py
 
-      - name: Verify Python 3.7 Syntax, PyQt5 WebEngine & Classifier Self-Test
+      - name: Verify Python 3.7 Syntax, Polyglot Books, PyQt5 WebEngine & Classifier Self-Test
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           $PY = "C:\Py37x86\python.exe"
           & $PY -m py_compile app.py chess_classifier.py
+          if (Test-Path "polyglot_book_manager.py") { & $PY -m py_compile polyglot_book_manager.py }
           if (Test-Path "desktop_app.py") { & $PY -m py_compile desktop_app.py }
+          & $PY -c "import chess.polyglot, polyglot_book_manager as p; print('Polyglot Books:', p.book_inventory_summary())"
           & $PY -c "from PyQt5.QtWebEngineWidgets import QWebEngineView; print('PyQt5 WebEngine OK')"
           & $PY chess_classifier.py
 
@@ -174,7 +174,7 @@ jobs:
           Set-Content -Path "make_icon.py" -Value $lines -Encoding ASCII
           & $PY make_icon.py
 
-      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish)
+      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish & GM Books)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -190,10 +190,12 @@ jobs:
             "--add-data", "templates;templates",
             "--add-data", "static;static",
             "--hidden-import", "chess_classifier",
+            "--hidden-import", "polyglot_book_manager",
             "--hidden-import", "waitress",
             "--hidden-import", "chess",
             "--hidden-import", "chess.engine",
             "--hidden-import", "chess.pgn",
+            "--hidden-import", "chess.polyglot",
             "--hidden-import", "winreg",
             "--hidden-import", "PyQt5.sip",
             "--hidden-import", "PyQt5.QtCore",
@@ -203,6 +205,9 @@ jobs:
             "--hidden-import", "PyQt5.QtWebEngineCore",
             "--hidden-import", "PyQt5.QtWebEngineWidgets"
           )
+          if (Test-Path "Chessis_Master_Bundle") {
+            $argsList += @("--add-data", "Chessis_Master_Bundle;Chessis_Master_Bundle")
+          }
           if (Test-Path "eco_openings_full.json") {
             $argsList += @("--add-data", "eco_openings_full.json;.")
           }
@@ -216,6 +221,11 @@ jobs:
           Copy-Item -Path "engines\*" -Destination "dist\JohnnyChess\engines\" -Recurse -Force
           if (-not (Test-Path "dist\JohnnyChess\engines\stockfish.exe")) {
             throw "CRITICAL: dist\JohnnyChess\engines\stockfish.exe missing after copy!"
+          }
+          if (Test-Path "Chessis_Master_Bundle") {
+            Copy-Item -Path "Chessis_Master_Bundle" -Destination "dist\JohnnyChess\" -Recurse -Force
+            Write-Host "Verified bundled GM books in dist\JohnnyChess\Chessis_Master_Bundle\assets\books:"
+            Get-ChildItem -Path "dist\JohnnyChess\Chessis_Master_Bundle\assets\books" -ErrorAction SilentlyContinue
           }
           if (Test-Path "eco_openings_full.json") {
             Copy-Item -Path "eco_openings_full.json" -Destination "dist\JohnnyChess\" -Force
