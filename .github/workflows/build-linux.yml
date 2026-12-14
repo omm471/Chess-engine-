@@ -61,8 +61,8 @@ jobs:
             -e SF_TAG="$SF_TAG" \
             "$DOCKER_IMG" \
             $LINUX_WRAP bash -e -c '
-              set -euo pipefail
-              ldd --version | head -n 1
+              set -e
+              ldd --version | head -n 1 || true
               uname -m
 
               apt-get update
