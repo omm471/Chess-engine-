@@ -2,7 +2,8 @@
 """
 chunked_puzzle_engine.py (Python 3.7+ compatible)
 25-Puzzle Sliding-Window RAM Buffer + Auto-Refill + RAM Flush +
-Auto-Discovery of extracted puzzles_bundle/ + Adaptive Elo + Gamification.
+ZERO-MANUAL-WORK Auto-Extractor for JohnnyChess_59Lakh_Puzzles_Bundle.tar +
+Adaptive Elo + Gamification.
 """
 
 import datetime
@@ -13,6 +14,8 @@ import math
 import os
 import random
 import sqlite3
+import tarfile
+import threading
 import chess
 
 try:
@@ -137,6 +140,11 @@ def default_user_db_path():
 class ChunkedPuzzleEngine(object):
     BUFFER_TARGET = 25
     BUFFER_LOW_WATER = 5
+    TAR_NAMES = (
+        "JohnnyChess_59Lakh_Puzzles_Bundle.tar",
+        "JohnnyChess_62Lakh_Puzzles_Bundle.tar",
+        "puzzles_bundle.tar",
+    )
 
     def __init__(self, app_root=".", user_db_path=None):
         self.app_root = os.path.abspath(app_root)
@@ -145,6 +153,9 @@ class ChunkedPuzzleEngine(object):
         self._ram_buffer = []
         self._buffer_key = None
         self._flushed_since_gc = 0
+        self._extracting = False
+        self._extract_started = False
+        self._maybe_start_auto_extract()
 
     def _uconn(self):
         conn = sqlite3.connect(self.user_db_path, timeout=10.0)
@@ -172,7 +183,7 @@ class ChunkedPuzzleEngine(object):
             conn.close()
 
     # ------------------------------------------------------------------
-    # 1. AUTO-DISCOVER EXTRACTED BUNDLE FOLDER ON PC / MOBILE
+    # 1. AUTO-DISCOVER + ZERO-MANUAL-WORK AUTO-EXTRACTOR (.tar)
     # ------------------------------------------------------------------
     def _is_valid_bundle(self, folder):
         if not folder or not os.path.isdir(folder):
@@ -182,7 +193,79 @@ class ChunkedPuzzleEngine(object):
             or os.path.isdir(os.path.join(folder, "intermediate"))
         )
 
-    def resolve_puzzle_source(self):
+    def _find_tar_bundle(self):
+        home = os.path.expanduser("~")
+        search_dirs = [
+            self.app_root,
+            os.path.join(os.getenv("LOCALAPPDATA") or "", "JohnnyChess"),
+            os.path.join(home, "Downloads"),
+            os.path.join(home, "Desktop"),
+            r"D:\\",
+            r"D:\JohnnyChess_Puzzles",
+            r"E:\\",
+        ]
+        for d in search_dirs:
+            if not d or not os.path.isdir(d):
+                continue
+            for name in self.TAR_NAMES:
+                p = os.path.join(d, name)
+                if os.path.isfile(p) and os.path.getsize(p) > 1024 * 1024:
+                    return p
+        return None
+
+    def _auto_extract_worker(self, tar_path, dest_parent):
+        try:
+            self._extracting = True
+            os.makedirs(dest_parent, exist_ok=True)
+            with tarfile.open(tar_path, "r:*") as tf:
+                # Safe extraction (blocks path traversal)
+                for member in tf.getmembers():
+                    mpath = os.path.normpath(member.name)
+                    if mpath.startswith("..") or os.path.isabs(mpath):
+                        continue
+                    tf.extract(member, dest_parent)
+            # Detect extracted folder (handles both puzzles_bundle/... and direct beginner/...)
+            cand = os.path.join(dest_parent, "puzzles_bundle")
+            final_dir = cand if self._is_valid_bundle(cand) else dest_parent
+            if self._is_valid_bundle(final_dir):
+                conn = self._uconn()
+                try:
+                    conn.execute(
+                        "UPDATE user_profile SET custom_bundle_path = ? WHERE user_id = 'local_player'",
+                        (os.path.abspath(final_dir),),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+                self.flush_ram_buffer()
+        except Exception as exc:
+            print("[PUZZLES] Auto-extract skipped:", exc)
+        finally:
+            self._extracting = False
+
+    def _maybe_start_auto_extract(self):
+        if self._extract_started:
+            return
+        # If an extracted bundle already exists, do nothing
+        src = self.resolve_puzzle_source(skip_extract=True)
+        if src["mode"] == "full_bundle":
+            return
+        tar_path = self._find_tar_bundle()
+        if not tar_path:
+            return
+        self._extract_started = True
+        dest_parent = (
+            os.path.join(os.getenv("LOCALAPPDATA") or os.path.expanduser("~"), "JohnnyChess")
+            if os.name == "nt"
+            else self.app_root
+        )
+        t = threading.Thread(target=self._auto_extract_worker, args=(tar_path, dest_parent), daemon=True)
+        t.start()
+
+    def resolve_puzzle_source(self, skip_extract=False):
+        if not skip_extract and not self._extract_started:
+            self._maybe_start_auto_extract()
+
         prof = self.get_profile()
         custom = (prof.get("custom_bundle_path") or "").strip()
         env_dir = (os.getenv("JOHNNY_PUZZLES_DIR") or "").strip()
@@ -194,8 +277,10 @@ class ChunkedPuzzleEngine(object):
             os.path.join(self.app_root, "puzzles_bundle"),
             local_app,
             r"D:\JohnnyChess_Puzzles",
+            r"D:\JohnnyChess_Puzzles\puzzles_bundle",
             r"D:\puzzles_bundle",
             r"E:\JohnnyChess_Puzzles",
+            r"E:\JohnnyChess_Puzzles\puzzles_bundle",
         ]
         for path in candidates:
             if self._is_valid_bundle(path):
@@ -206,7 +291,7 @@ class ChunkedPuzzleEngine(object):
                         total = int(json.load(open(mf_path, "r", encoding="utf-8")).get("total_puzzles", 0))
                     except Exception:
                         total = 0
-                return {"mode": "full_bundle", "path": os.path.abspath(path), "total_puzzles": total}
+                return {"mode": "full_bundle", "path": os.path.abspath(path), "total_puzzles": total, "extracting": False}
 
         starter = os.path.join(self.app_root, "starter_pack.db")
         if not os.path.isfile(starter):
@@ -215,12 +300,27 @@ class ChunkedPuzzleEngine(object):
             "mode": "starter_pack" if os.path.isfile(starter) else "missing",
             "path": os.path.abspath(starter) if os.path.isfile(starter) else "",
             "total_puzzles": 2000 if os.path.isfile(starter) else 0,
+            "extracting": bool(self._extracting),
         }
 
     def set_bundle_path(self, folder_path):
         folder_path = (folder_path or "").strip()
+        # Also allow pasting path directly to .tar file!
+        if os.path.isfile(folder_path) and folder_path.lower().endswith(".tar"):
+            dest_parent = (
+                os.path.join(os.getenv("LOCALAPPDATA") or os.path.expanduser("~"), "JohnnyChess")
+                if os.name == "nt"
+                else self.app_root
+            )
+            t = threading.Thread(target=self._auto_extract_worker, args=(folder_path, dest_parent), daemon=True)
+            t.start()
+            return {"ok": True, "source": self.resolve_puzzle_source(skip_extract=True)}
         if not self._is_valid_bundle(folder_path):
-            return {"ok": False, "error": "Is folder mein beginner/ ya intermediate/ puzzle chunks nahi mile."}
+            nested = os.path.join(folder_path, "puzzles_bundle")
+            if self._is_valid_bundle(nested):
+                folder_path = nested
+            else:
+                return {"ok": False, "error": "Is folder mein beginner/ ya intermediate/ puzzle chunks nahi mile."}
         conn = self._uconn()
         try:
             conn.execute(
