@@ -1960,5 +1960,190 @@
             });
         })();
     </script>
+
+<!-- JOHNNY_V2_UI_ENHANCEMENTS -->
+<style id="johnny-v2-enhancements">
+  /* Fix 1: Keep Puzzle top bar & dropdowns strictly above the chessboard */
+  .sticky-top-bar, .top-bar, #puzzle-top-bar, .modal-header {
+    position: relative !important;
+    z-index: 9990 !important;
+    overflow: visible !important;
+  }
+  .sticky-top-bar select, .sticky-top-bar button, .dropdown-menu, #j-smart-puzzle-bar {
+    z-index: 9999 !important;
+  }
+  .move-time-tag {
+    font-size: 10px;
+    color: #8b949e;
+    margin-left: 5px;
+    font-weight: normal;
+  }
+  #j-smart-puzzle-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    background: #1b1e24;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 6px 10px;
+    margin: 6px 0;
+    color: #e6edf3;
+    font-size: 12px;
+  }
+  #j-smart-puzzle-bar select, #j-smart-puzzle-bar button {
+    background: #262b33;
+    color: #fff;
+    border: 1px solid #444c56;
+    border-radius: 5px;
+    padding: 3px 7px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .j-elo-badge {
+    background: #238636;
+    color: #fff;
+    font-weight: bold;
+    padding: 2px 8px;
+    border-radius: 12px;
+  }
+</style>
+<script>
+(function() {
+  if (window.__johnnyV2Loaded) return;
+  window.__johnnyV2Loaded = true;
+
+  // Fix 2: Left-click anywhere on board immediately clears right-click arrows & square highlights
+  document.addEventListener("mousedown", function(e) {
+    if (e.button !== 0) return;
+    var inBoard = e.target && (e.target.closest("#myBoard") || e.target.closest(".board-b72b1") || e.target.closest("#board-wrapper"));
+    if (!inBoard) return;
+    try {
+      if (Array.isArray(window.customAnnotations)) window.customAnnotations.length = 0;
+      if (typeof window.clearArrows === "function") window.clearArrows();
+      var svg = document.getElementById("arrow-overlay");
+      if (svg) svg.innerHTML = "";
+      document.querySelectorAll(".highlight-yellow, .highlight-red, .highlight-blue, .highlight-green, [data-right-highlight]").forEach(function(el) {
+        el.classList.remove("highlight-yellow", "highlight-red", "highlight-blue", "highlight-green");
+        el.style.boxShadow = "";
+      });
+    } catch (err) {}
+  }, true);
+
+  // Fix 3: Track and display time spent per move (White & Black) in Move History
+  window.__lastMoveTs = Date.now();
+  var _origSyncMoves = window.syncDesktopMovesList;
+  window.syncDesktopMovesList = function() {
+    try {
+      if (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) {
+        var now = Date.now();
+        for (var i = 1; i < gameHistory.length; i++) {
+          if (gameHistory[i] && !gameHistory[i].moveTimeSec) {
+            var dt = Math.max(0.1, (now - window.__lastMoveTs) / 1000);
+            gameHistory[i].moveTimeSec = dt.toFixed(1) + "s";
+            window.__lastMoveTs = now;
+          }
+        }
+      }
+    } catch (e) {}
+    if (typeof _origSyncMoves === "function") _origSyncMoves.apply(this, arguments);
+    try {
+      if (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) {
+        var list = document.getElementById("desktop-moves-list");
+        if (list) {
+          list.querySelectorAll("[onclick*='jumpToHistoryPly']").forEach(function(el) {
+            if (el.querySelector(".move-time-tag")) return;
+            var m = (el.getAttribute("onclick") || "").match(/jumpToHistoryPly\((\d+)\)/);
+            if (m) {
+              var idx = parseInt(m[1], 10);
+              var rec = gameHistory[idx];
+              if (rec && rec.moveTimeSec) {
+                var sp = document.createElement("span");
+                sp.className = "move-time-tag";
+                sp.textContent = rec.moveTimeSec;
+                el.appendChild(sp);
+              }
+            }
+          });
+        }
+      }
+    } catch (e) {}
+  };
+
+  // Fix 4: Auto (Rated) / Manual Level Toggle + Live Calculated Elo UI
+  window.johnnyPuzzleSettings = { mode: "auto", tier: "intermediate", elo: 1200 };
+
+  function mountSmartPuzzleBar() {
+    if (document.getElementById("j-smart-puzzle-bar")) return;
+    var anchor = document.querySelector("#puzzle-modal .sticky-top-bar") || document.querySelector(".sticky-top-bar");
+    if (!anchor || !anchor.parentNode) return;
+    var bar = document.createElement("div");
+    bar.id = "j-smart-puzzle-bar";
+    bar.innerHTML =
+      '<span class="j-elo-badge" id="j-elo-display">Elo: 1200</span>' +
+      '<label style="display:flex;align-items:center;gap:4px;cursor:pointer;">' +
+        '<input type="checkbox" id="j-mode-toggle" checked> <span id="j-mode-label">Auto (Rated)</span>' +
+      '</label>' +
+      '<select id="j-tier-select" disabled>' +
+        '<option value="beginner">Beginner (400-1000)</option>' +
+        '<option value="intermediate" selected>Intermediate (1000-1500)</option>' +
+        '<option value="advanced">Advanced (1500-1900)</option>' +
+        '<option value="master">Master (1900-2300)</option>' +
+        '<option value="grandmaster">Grandmaster (2300+)</option>' +
+      '</select>' +
+      '<button type="button" id="j-fetch-smart-puzzle">Next Smart Puzzle</button>';
+    anchor.parentNode.insertBefore(bar, anchor.nextSibling);
+
+    var toggle = document.getElementById("j-mode-toggle");
+    var tierSel = document.getElementById("j-tier-select");
+    var lbl = document.getElementById("j-mode-label");
+    toggle.addEventListener("change", function() {
+      var isAuto = toggle.checked;
+      window.johnnyPuzzleSettings.mode = isAuto ? "auto" : "manual";
+      tierSel.disabled = isAuto;
+      lbl.textContent = isAuto ? "Auto (Rated)" : "Manual Level (Practice)";
+    });
+    tierSel.addEventListener("change", function() {
+      window.johnnyPuzzleSettings.tier = tierSel.value;
+    });
+    document.getElementById("j-fetch-smart-puzzle").addEventListener("click", function() {
+      var s = window.johnnyPuzzleSettings;
+      fetch("/api/puzzles/smart_next?mode=" + encodeURIComponent(s.mode) + "&tier=" + encodeURIComponent(s.tier))
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d && d.profile && typeof d.profile.elo === "number") {
+            s.elo = d.profile.elo;
+            document.getElementById("j-elo-display").textContent = "Elo: " + s.elo + " (" + d.tier + ")";
+          }
+          if (d && d.puzzle && typeof window.loadCustomPuzzleObject === "function") {
+            window.loadCustomPuzzleObject(d.puzzle);
+          }
+        }).catch(function() {});
+    });
+  }
+
+  window.reportPuzzleOutcome = function(solved, puzzleRating) {
+    var s = window.johnnyPuzzleSettings;
+    return fetch("/api/puzzles/calculate_elo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ solved: !!solved, puzzle_rating: puzzleRating || s.elo, mode: s.mode })
+    }).then(function(r) { return r.json(); }).then(function(d) {
+      if (d && d.profile) {
+        s.elo = d.profile.elo;
+        var badge = document.getElementById("j-elo-display");
+        if (badge) {
+          var sign = d.delta >= 0 ? "+" : "";
+          badge.textContent = "Elo: " + s.elo + (d.rated ? " (" + sign + d.delta + ")" : " [Practice]");
+        }
+      }
+      return d;
+    });
+  };
+
+  setInterval(mountSmartPuzzleBar, 1500);
+})();
+</script>
+
 </body>
 </html>

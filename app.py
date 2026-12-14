@@ -1,3 +1,13 @@
+# --- JOHNNY_WIN7_NO_CMD_AND_LOW_RAM_PATCH ---
+import os as _os, subprocess as _sp
+if _os.name == "nt" and hasattr(_sp, "CREATE_NO_WINDOW"):
+    _orig_popen = _sp.Popen
+    class _NoWindowPopen(_orig_popen):
+        def __init__(self, *args, **kwargs):
+            kwargs["creationflags"] = kwargs.get("creationflags", 0) | _sp.CREATE_NO_WINDOW
+            super().__init__(*args, **kwargs)
+    _sp.Popen = _NoWindowPopen
+# --- END_JOHNNY_WIN7_PATCH ---
 import os
 import sys
 import math
@@ -459,7 +469,7 @@ def apply_hardware_settings_to_engine():
             h_opt = opts["Hash"]
             max_h = min(MAX_SAFE_HASH, getattr(h_opt, 'max', MAX_SAFE_HASH) or MAX_SAFE_HASH)
             h_val = max(16, min(max_h, int(engine_state["hash"])))
-            engine.configure({"Hash": h_val})
+            engine.configure({"Hash": min(int(h_val), 16)})
             applied["Hash"] = h_val
             engine_state["hash"] = h_val
         if "Use NNUE" in opts:
@@ -2198,6 +2208,14 @@ def run_johnny_chess():
         while True:
             time.sleep(1.0)
 
+
+
+# --- REGISTER_HIERARCHICAL_PUZZLE_ROUTES ---
+try:
+    from puzzle_chunk_manager import register_hierarchical_puzzle_routes
+    register_hierarchical_puzzle_routes(app)
+except Exception as _pe:
+    print("Puzzle hierarchy hook warning:", _pe)
 
 if __name__ == '__main__':
     run_johnny_chess()
