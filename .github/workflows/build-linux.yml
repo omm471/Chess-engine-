@@ -44,11 +44,13 @@ jobs:
         run: |
           if [ "$TARGET_ARCH" = "i386" ]; then
             DOCKER_IMG="i386/ubuntu:18.04"
-            SF_ARCH="x86-32"
+            SF_ARCH="x86-32-sse2"
+            SF_FALLBACK="x86-32-old"
             LINUX_WRAP="linux32"
           else
             DOCKER_IMG="ubuntu:18.04"
             SF_ARCH="x86-64"
+            SF_FALLBACK="x86-64"
             LINUX_WRAP=""
           fi
 
@@ -59,6 +61,7 @@ jobs:
             -e DEBIAN_FRONTEND=noninteractive \
             -e TARGET_ARCH="$TARGET_ARCH" \
             -e SF_ARCH="$SF_ARCH" \
+            -e SF_FALLBACK="$SF_FALLBACK" \
             -e SF_TAG="$SF_TAG" \
             "$DOCKER_IMG" \
             $LINUX_WRAP bash -e -c '
@@ -100,8 +103,7 @@ jobs:
                 fi
                 if ! make -j$(nproc) build ARCH="$SF_ARCH" COMP=gcc CXX=g++-8; then
                   make clean || true
-                  FALLBACK_ARCH=$([ "$TARGET_ARCH" = "i386" ] && echo "general-32" || echo "general-64")
-                  make -j$(nproc) build ARCH="$FALLBACK_ARCH" COMP=gcc CXX=g++-8
+                  make -j$(nproc) build ARCH="$SF_FALLBACK" COMP=gcc CXX=g++-8
                 fi
                 strip stockfish || true
                 cp -f stockfish /workspace/engines/stockfish
