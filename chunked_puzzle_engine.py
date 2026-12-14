@@ -875,3 +875,5 @@ class ChunkedPuzzleEngine(object):
             return [dict(r) for r in rows]
         finally:
             conn.close()
+
+# FALLBACK_GM_MASTER_PATCH
