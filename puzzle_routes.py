@@ -126,6 +126,109 @@ def _save_puzzle_history(raw, solved=1):
     except Exception:
         return "", _level_from_rating(raw.get("rating", 1200))
 
+
+try:
+    import chess_classifier
+except Exception:
+    chess_classifier = None
+
+def _analyze_position_clue(board, mv, themes, lang="en"):
+    """Position-aware tactical clue without spoiling the exact square."""
+    b_after = board.copy(stack=False)
+    b_after.push(mv)
+    is_mate = b_after.is_checkmate()
+    gives_check = board.gives_check(mv)
+    is_cap = board.is_capture(mv)
+    captured = board.piece_at(mv.to_square)
+    cap_en = PIECE_NAMES.get(captured.piece_type, "piece") if captured else ("Pawn" if is_cap else "")
+    theme_hint = themes[0] if themes else "tactics"
+
+    # 1. Check real motif via chess_classifier if available
+    motif_text = ""
+    if chess_classifier is not None:
+        try:
+            motifs = chess_classifier.detect_tactical_motifs(board, mv)
+            if motifs and isinstance(motifs[0], dict) and motifs[0].get("text"):
+                motif_text = motifs[0]["text"]
+        except Exception:
+            pass
+
+    # 2. Check if our move threatens immediate checkmate on next turn
+    threatens_mate = False
+    if not is_mate:
+        try:
+            b_null = b_after.copy(stack=False)
+            b_null.turn = board.turn
+            for nxt in b_null.legal_moves:
+                b_null.push(nxt)
+                if b_null.is_checkmate():
+                    threatens_mate = True
+                    b_null.pop()
+                    break
+                b_null.pop()
+        except Exception:
+            pass
+
+    # 3. Check how many high-value opponent pieces are attacked after move (fork / double attack)
+    attacked_high = []
+    try:
+        opp = not board.turn
+        for sq in b_after.attacks(mv.to_square):
+            pc = b_after.piece_at(sq)
+            if pc and pc.color == opp and pc.piece_type in (chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT, chess.KING):
+                attacked_high.append(PIECE_NAMES.get(pc.piece_type, "Piece"))
+    except Exception:
+        pass
+
+    if lang == "hi":
+        if is_mate:
+            return "संकेत 1/3: बोर्ड पर सीधी चेकमेट है! विपक्षी राजा पर निर्णायक हमला खोजें।"
+        if threatens_mate:
+            return "संकेत 1/3: ऐसी ज़बरदस्त चाल चलें जो अगली ही चाल में सीधी चेकमेट की धमकी दे!"
+        if len(attacked_high) >= 2:
+            return f"संकेत 1/3: डबल अटैक / फ़ोर्क का मौका है ({', '.join(attacked_high[:2])} पर एक साथ हमला)।"
+        if gives_check and is_cap:
+            return f"संकेत 1/3: विपक्षी के {cap_en} को मारते हुए ज़बरदस्त चेक (Check) दें।"
+        if gives_check:
+            return "संकेत 1/3: एक सटीक चेक (Check) से विपक्षी राजा को कोने में फँसाएँ।"
+        if is_cap:
+            return f"संकेत 1/3: विपक्षी के {cap_en} पर टैक्टिकल कैप्चर देखें ({theme_hint})।"
+        return f"संकेत 1/3: मोहरों के तालमेल से निर्णायक हमला बनाएँ ({motif_text or theme_hint})।"
+
+    if lang == "hinglish":
+        if is_mate:
+            return "Hint 1/3: Board par seedha CHECKMATE hai! King par final strike dhoondhein."
+        if threatens_mate:
+            return "Hint 1/3: Aisi quiet ya forcing chaal chalen jo agli move mein seedha Checkmate threat kare!"
+        if len(attacked_high) >= 2:
+            return f"Hint 1/3: Double attack / Fork ban raha hai ({' & '.join(attacked_high[:2])} par ek saath hamla)."
+        if gives_check and is_cap:
+            return f"Hint 1/3: Opponent ke {cap_en} ko capture karte hue forcing CHECK dekhein."
+        if gives_check:
+            return "Hint 1/3: Forcing CHECK dekar opponent ke King ko restrict karein."
+        if is_cap:
+            return f"Hint 1/3: Opponent ke {cap_en} par tactical capture dekhein ({theme_hint})."
+        return f"Hint 1/3: {motif_text}" if motif_text else f"Hint 1/3: Quiet tactical move dhoondhein ({theme_hint})."
+
+    # Default: English (clean, specific, ChessBase-style)
+    if is_mate:
+        return "Hint 1/3: Immediate CHECKMATE is available! Find the finishing blow."
+    if threatens_mate:
+        return "Hint 1/3: Create an unstoppable checkmate threat on the very next move."
+    if len(attacked_high) >= 2:
+        return f"Hint 1/3: Look for a double attack / fork targeting the opponent's {' and '.join(attacked_high[:2])}."
+    if gives_check and is_cap:
+        return f"Hint 1/3: Win material with tempo — look for a forcing CHECK capturing the {cap_en}."
+    if gives_check:
+        return f"Hint 1/3: Use a forcing CHECK to drive the opponent's King into a mating net ({theme_hint})."
+    if mv.promotion:
+        return "Hint 1/3: Your passed Pawn decides the game — push for promotion!"
+    if is_cap:
+        return f"Hint 1/3: Look for a tactical capture winning the opponent's {cap_en} ({theme_hint})."
+    if motif_text:
+        return f"Hint 1/3: {motif_text}"
+    return f"Hint 1/3: Improve your piece activity with a decisive tactical threat ({theme_hint})."
+
 def _build_chessbase_hint(puzzle_id, step_index, level, lang="en"):
     raw = engine._fetch_by_id(puzzle_id)
     if not raw:
@@ -157,37 +260,7 @@ def _build_chessbase_hint(puzzle_id, step_index, level, lang="en"):
     theme_hint = themes[0] if themes else "tactics"
 
     if level <= 1:
-        if lang == "hi":
-            if is_mate:
-                msg = f"संकेत 1/3: बोर्ड पर सीधी चेकमेट है! विपक्षी राजा पर निर्णायक हमला खोजें ({theme_hint})।"
-            elif gives_check:
-                msg = f"संकेत 1/3: विपक्षी राजा को घेरने के लिए ज़बरदस्त चेक (Check) खोजें ({theme_hint})।"
-            elif is_cap:
-                msg = f"संकेत 1/3: विपक्षी के {cap_en} पर टैक्टिकल कैप्चर का मौका देखें ({theme_hint})।"
-            else:
-                msg = f"संकेत 1/3: एक शांत लेकिन जीत दिलाने वाली चाल खोजें जो अजेय ख़तरा बनाए ({theme_hint})।"
-        elif lang == "hinglish":
-            if is_mate:
-                msg = f"Hint 1/3: Board par seedha CHECKMATE hai! King par decisive strike dhoondhein ({theme_hint})."
-            elif gives_check:
-                msg = f"Hint 1/3: Opponent ke King ko restrict karne ke liye forcing CHECK dekhein ({theme_hint})."
-            elif is_cap:
-                msg = f"Hint 1/3: Opponent ke {cap_en} par tactical capture ka mauka dekhein ({theme_hint})."
-            else:
-                msg = f"Hint 1/3: Quiet winning move dhoondhein jo unstoppable threat banaye ({theme_hint})."
-        else:
-            if is_mate:
-                msg = f"Hint 1/3 (Clue): There is an immediate CHECKMATE on the board ({theme_hint})."
-            elif gives_check and is_cap:
-                msg = f"Hint 1/3 (Clue): Look for a forcing CHECK that also wins material ({theme_hint})."
-            elif gives_check:
-                msg = f"Hint 1/3 (Clue): Look for a forcing CHECK to restrict the opponent's King ({theme_hint})."
-            elif mv.promotion:
-                msg = f"Hint 1/3 (Clue): Focus on your passed Pawn — promotion decides the position ({theme_hint})."
-            elif is_cap:
-                msg = f"Hint 1/3 (Clue): Look for a tactical capture targeting the opponent's {cap_en} ({theme_hint})."
-            else:
-                msg = f"Hint 1/3 (Clue): Look for a quiet winning move creating an unstoppable threat ({theme_hint})."
+        msg = _analyze_position_clue(board, mv, themes, lang=lang)
         return {"ok": True, "level": 1, "hint": msg}
 
     if level == 2:

@@ -87,7 +87,6 @@
         } catch (e) {}
     }
 
-    // Subtle classic chime for correct tactical move (Web Audio fallback)
     function playClassicBestMoveChime() {
         try {
             var AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -95,15 +94,15 @@
             var ctx = new AudioCtx();
             var osc = ctx.createOscillator();
             var gain = ctx.createGain();
-            osc.type = "triangle";
-            osc.frequency.setValueAtTime(660, ctx.currentTime);
-            osc.frequency.exponentialRampToValueAtTime(990, ctx.currentTime + 0.11);
-            gain.gain.setValueAtTime(0.11, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.09);
+            gain.gain.setValueAtTime(0.09, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
             osc.connect(gain);
             gain.connect(ctx.destination);
             osc.start();
-            osc.stop(ctx.currentTime + 0.19);
+            osc.stop(ctx.currentTime + 0.17);
         } catch (e) {}
     }
 
@@ -121,26 +120,24 @@
         return { x: col * 40 + 20, y: row * 40 + 20, col: col, row: row };
     }
 
-    // Subtle classic ★ Best Move badge on destination square (no clutter)
+    // Chess.com-style clean green circular ★ badge on destination square (no harsh square box)
     function flashBestMoveBadge(toSq) {
         if (!toSq || toSq.length < 2) return;
         var svg = document.getElementById("arrow-overlay");
         if (!svg) return;
         var p = sqToCenter320(toSq);
-        var bx = p.col * 40 + 32;
-        var by = p.row * 40 + 8;
+        var bx = p.col * 40 + 31;
+        var by = p.row * 40 + 9;
         svg.setAttribute("viewBox", "0 0 320 320");
         svg.innerHTML =
-            '<rect x="' + (p.col * 40 + 1) + '" y="' + (p.row * 40 + 1) + '" width="38" height="38" rx="3" ' +
-            'fill="rgba(129, 182, 76, 0.22)" stroke="#81b64c" stroke-width="2.5" />' +
-            '<circle cx="' + bx + '" cy="' + by + '" r="8" fill="#81b64c" stroke="#161512" stroke-width="1.5" />' +
-            '<text x="' + bx + '" y="' + (by + 3.5) + '" text-anchor="middle" fill="#fff" font-size="10" font-weight="900">★</text>';
+            '<circle cx="' + bx + '" cy="' + by + '" r="8.5" fill="#81b64c" stroke="#161512" stroke-width="1.6" />' +
+            '<text x="' + bx + '" y="' + (by + 3.5) + '" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="900">★</text>';
         setTimeout(function() {
             if (window.activePuzzle && window.activePuzzle.isRunning) {
                 var s = document.getElementById("arrow-overlay");
                 if (s && s.innerHTML.indexOf("★") !== -1) s.innerHTML = "";
             }
-        }, 1050);
+        }, 950);
     }
 
     function highlightOriginSquare(sq) {
@@ -198,16 +195,25 @@
         } catch (e) {}
     }
 
-    function tagTopBotBar() {
+    function tagClutterElements() {
+        // Hide opponent bot bar, opening name bar, live coach accuracy banners during Tactics Mode
         var bars = document.querySelectorAll(".timer-bar");
         for (var i = 0; i < bars.length; i++) {
             if (!bars[i].classList.contains("bottom-player-bar")) {
-                bars[i].classList.add("jc-tactics-hide-bot");
+                bars[i].classList.add("jc-tac-hide");
             }
         }
-        var opBars = document.querySelectorAll("#opening-banner, .opening-bar, .opening-banner");
-        for (var j = 0; j < opBars.length; j++) {
-            opBars[j].classList.add("jc-tactics-hide-bot");
+        // Find opening banner (contains ECO like "A00:" or "B06:" or onclick openOpeningTrainerModal)
+        var allEls = document.querySelectorAll("div, button");
+        for (var j = 0; j < allEls.length; j++) {
+            var el = allEls[j];
+            var oc = el.getAttribute("onclick") || "";
+            if (oc.indexOf("openOpeningTrainerModal") !== -1 && !el.classList.contains("sidebar-nav-item")) {
+                el.classList.add("jc-tac-hide");
+            }
+            if (el.id && /opening-bar|opening-banner|live-opening|coach-banner|live-acc|accuracy-bar/i.test(el.id)) {
+                el.classList.add("jc-tac-hide");
+            }
         }
     }
 
@@ -225,106 +231,133 @@
         var st = document.createElement("style");
         st.id = "jc-native-tactics-css";
         st.textContent = [
+            /* Hide match clutter in Tactics Mode */
             "body.jc-tactics-active #front-match-bar { display:none !important; }",
             "body.jc-tactics-active #status { display:none !important; }",
             "body.jc-tactics-active .timer-box { display:none !important; }",
             "body.jc-tactics-active #multipv-bar { display:none !important; }",
-            "body.jc-tactics-active .jc-tactics-hide-bot { display:none !important; }",
+            "body.jc-tactics-active #chessis-branch-bar { display:none !important; }",
+            "body.jc-tactics-active .jc-tac-hide { display:none !important; }",
             "body.jc-tactics-active:not(.jc-tactics-show-eval) #eval-wrapper { display:none !important; }",
-            "#jc-native-tactics-bar { display:none; background:#1c1b18; border:1px solid #383530; border-radius:8px; padding:9px 10px; margin-top:4px; width:100%; box-sizing:border-box; }",
+            "body.jc-tactics-active .bottom-player-bar { display:none !important; }",
+
+            /* TOP HEADER BAR (Chess.com / Lichess clean top strip right above the board) */
+            "#jc-tac-top-header { display:none; width:100%; max-width:520px; margin:0 auto 6px auto; background:#1c1b18; border:1px solid #32302b; border-radius:8px; padding:7px 10px; box-sizing:border-box; }",
+            "body.jc-tactics-active #jc-tac-top-header { display:block !important; }",
+            ".jc-top-row { display:flex; justify-content:space-between; align-items:center; gap:6px; }",
+            ".jc-top-left { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }",
+            ".jc-top-title { color:#fff; font-size:12.5px; font-weight:800; letter-spacing:0.2px; }",
+            ".jc-pill { background:#262421; border:1px solid #3c3934; color:#e6e6e6; padding:2px 7px; border-radius:10px; font-size:10.5px; font-weight:700; }",
+            ".jc-pill.gold { background:#2b2415; border-color:#f0c15c; color:#f0c15c; }",
+            ".jc-pill.green { background:#1e2b18; border-color:#81b64c; color:#a4e066; }",
+            ".jc-top-actions { display:flex; align-items:center; gap:5px; }",
+            ".jc-icon-btn { background:#282622; border:1px solid #403d38; color:#e0e0e0; height:28px; padding:0 8px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }",
+            ".jc-icon-btn.exit { background:#361e1e; border-color:#ca3431; color:#ff9494; }",
+            "#jc-tac-filter-drawer { display:none; grid-template-columns:1fr 1fr; gap:6px; margin-top:7px; padding-top:7px; border-top:1px solid #2d2b27; }",
+            "#jc-tac-filter-drawer.open { display:grid; }",
+            "#jc-tac-filter-drawer select { width:100%; background:#141311; border:1px solid #3c3934; color:#fff; padding:6px 7px; border-radius:5px; font-size:11px; }",
+
+            /* COMPACT BOTTOM BAR (Only 1 status line + 1 clean 4-button action row) */
+            "#jc-native-tactics-bar { display:none; background:#1c1b18; border:1px solid #32302b; border-radius:8px; padding:8px 9px; margin-top:5px; width:100%; box-sizing:border-box; }",
             "body.jc-tactics-active #jc-native-tactics-bar { display:block !important; }",
-            ".jc-tac-top { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:7px; }",
-            ".jc-tac-badges { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }",
-            ".jc-tac-pill { background:#262421; border:1px solid #3c3934; color:#e6e6e6; padding:3px 7px; border-radius:10px; font-size:10.5px; font-weight:700; }",
-            ".jc-tac-pill.green { background:#1e2b18; border-color:#81b64c; color:#a4e066; }",
-            ".jc-tac-pill.gold { background:#2b2415; border-color:#f0c15c; color:#f0c15c; }",
-            ".jc-tac-msg { background:#161512; border-left:3px solid #81b64c; color:#f0f0f0; padding:7px 9px; border-radius:5px; font-size:12px; font-weight:600; line-height:1.38; margin-bottom:7px; text-align:left; }",
+            ".jc-tac-msg { background:#141311; border-left:3px solid #81b64c; color:#f0f0f0; padding:7px 9px; border-radius:5px; font-size:12px; font-weight:600; line-height:1.35; margin-bottom:7px; text-align:left; }",
             ".jc-tac-msg.err { border-left-color:#e63946; color:#ffb3b8; }",
             ".jc-tac-msg.win { border-left-color:#f0c15c; background:#232016; color:#ffe69c; }",
-            ".jc-tac-controls { display:grid; grid-template-columns:repeat(4, 1fr); gap:5px; }",
-            ".jc-tac-btn { background:#2b2926; border:1px solid #45423d; color:#fff; padding:8px 4px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer; text-align:center; }",
-            ".jc-tac-btn:active { transform:scale(0.98); }",
-            ".jc-tac-btn.primary { background:#81b64c; border-color:#81b64c; color:#111; padding:9px; font-size:12px; }",
+            ".jc-tac-msg.ana { border-left-color:#5c9ded; background:#17202b; color:#cfe5ff; }",
+            ".jc-tac-controls { display:grid; grid-template-columns:1.15fr 0.9fr 0.9fr 1.25fr; gap:6px; }",
+            ".jc-tac-btn { background:#2b2926; border:1px solid #45423d; color:#fff; padding:9px 4px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer; text-align:center; }",
+            ".jc-tac-btn:active { transform:scale(0.97); }",
+            ".jc-tac-btn.primary { background:#81b64c; border-color:#81b64c; color:#111; }",
             ".jc-tac-btn.hint { background:#253342; border-color:#5c9ded; color:#9ecbff; }",
-            ".jc-tac-btn.exit { background:#361e1e; border-color:#ca3431; color:#ff9494; padding:3px 8px; font-size:10.5px; }",
-            ".jc-tac-row2 { display:grid; grid-template-columns:1fr 1fr 1.6fr; gap:5px; margin-top:5px; }",
-            ".jc-tac-filters { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:7px; }",
-            ".jc-tac-filters select { width:100%; background:#161512; border:1px solid #3c3934; color:#fff; padding:6px 7px; border-radius:5px; font-size:11px; }",
-            "#jc-tactics-analysis-banner { display:none; background:#1c2530; border:1px solid #5c9ded; border-radius:6px; padding:7px 9px; margin-bottom:7px; justify-content:space-between; align-items:center; gap:8px; font-size:11.5px; color:#cfe5ff; }",
+
+            /* MODALS (Solved Popup, Daily Popup, Compact History) */
             "#jc-daily-puzzle-popup, #jc-solved-popup, #jc-history-modal { position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:99999; display:none; align-items:center; justify-content:center; padding:14px; }",
-            ".jc-modal-card { background:#1e1d1a; border:1px solid #81b64c; border-radius:12px; max-width:380px; width:100%; padding:16px; box-shadow:0 12px 32px rgba(0,0,0,0.75); text-align:left; color:#fff; max-height:85vh; overflow-y:auto; }",
+            ".jc-modal-card { background:#1e1d1a; border:1px solid #81b64c; border-radius:12px; max-width:390px; width:100%; padding:15px; box-shadow:0 12px 32px rgba(0,0,0,0.75); text-align:left; color:#fff; max-height:84vh; overflow-y:auto; }",
             ".jc-modal-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }",
             ".jc-modal-close { background:#2c2a26; border:1px solid #444; color:#ccc; width:28px; height:28px; border-radius:50%; font-size:14px; cursor:pointer; }",
-            ".jc-hist-item { background:#161512; border:1px solid #312f2c; border-radius:7px; padding:9px 10px; margin-bottom:8px; }",
-            ".jc-hist-meta { display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-bottom:4px; }",
-            ".jc-hist-actions { display:flex; gap:5px; margin-top:6px; }"
+
+            /* ULTRA-COMPACT HISTORY LIST ROWS */
+            ".jc-hist-row { display:flex; align-items:center; justify-content:space-between; gap:8px; background:#161512; border:1px solid #2d2b28; border-radius:6px; padding:7px 9px; margin-bottom:5px; cursor:pointer; }",
+            ".jc-hist-row:hover { border-color:#81b64c; background:#1d2119; }",
+            ".jc-hist-info { flex:1; min-width:0; }",
+            ".jc-hist-l1 { font-size:11.5px; font-weight:700; color:#f0c15c; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+            ".jc-hist-l2 { font-size:10px; color:#9a9a9a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }",
+            ".jc-hist-btns { display:flex; gap:4px; flex-shrink:0; }",
+            ".jc-mini-btn { background:#282622; border:1px solid #403d38; color:#ddd; padding:4px 6px; border-radius:4px; font-size:10px; font-weight:700; cursor:pointer; }"
         ].join("\n");
         document.head.appendChild(st);
     }
 
     function buildTacticsUI() {
         injectStyles();
-        tagTopBotBar();
+        tagClutterElements();
 
+        // 1. TOP TACTICS HEADER right above the board container
+        if (!document.getElementById("jc-tac-top-header")) {
+            var boardWrap = document.querySelector(".board-wrapper");
+            var targetParent = boardWrap && boardWrap.parentNode ? boardWrap.parentNode : null;
+            if (targetParent && targetParent.parentNode) {
+                var topBar = document.createElement("div");
+                topBar.id = "jc-tac-top-header";
+                topBar.innerHTML = [
+                    '<div class="jc-top-row">',
+                    '  <div class="jc-top-left">',
+                    '    <span class="jc-top-title">🧩 Puzzles</span>',
+                    '    <span class="jc-pill gold" id="jc-tac-rating-pill">★ --</span>',
+                    '    <span class="jc-pill green" id="jc-tac-elo-pill">🏆 ' + tacticsState.userElo + '</span>',
+                    '    <span class="jc-pill" id="jc-tac-streak-pill">🔥 0</span>',
+                    '  </div>',
+                    '  <div class="jc-top-actions">',
+                    '    <button type="button" class="jc-icon-btn" onclick="openPuzzleHistoryModal()" title="Solved History">📜</button>',
+                    '    <button type="button" class="jc-icon-btn" onclick="toggleTacticsFilterDrawer()" title="Mode & Rating">⚙</button>',
+                    '    <button type="button" class="jc-icon-btn exit" onclick="exitNativeTacticsMode()" title="Exit Tactics">✕</button>',
+                    '  </div>',
+                    '</div>',
+                    '<div id="jc-tac-filter-drawer">',
+                    '  <select id="jc-tac-mode-select" onchange="onNativeTacticsFilterChange()">',
+                    '    <option value="rated">🎯 Rated Tactics</option>',
+                    '    <option value="daily">📅 Daily Puzzle</option>',
+                    '    <option value="rush_3m">⚡ Puzzle Rush (3m)</option>',
+                    '    <option value="theme:mateIn1">👑 Mate in 1</option>',
+                    '    <option value="theme:mateIn2">⚔️ Mate in 2</option>',
+                    '    <option value="theme:fork">🍴 Fork Tactics</option>',
+                    '    <option value="theme:pin">📌 Pin &amp; Skewer</option>',
+                    '    <option value="theme:sacrifice">🔥 Sacrifice</option>',
+                    '    <option value="theme:endgame">🏁 Endgame</option>',
+                    '  </select>',
+                    '  <select id="jc-tac-rating-select" onchange="onNativeTacticsRatingChange()">',
+                    '    <option value="auto">⚡ Auto (' + tacticsState.userElo + ' Elo)</option>',
+                    '    <option value="400">400 Elo (Beginner)</option>',
+                    '    <option value="800">800 Elo (Casual)</option>',
+                    '    <option value="1200">1200 Elo (Club)</option>',
+                    '    <option value="1600">1600 Elo (Tournament)</option>',
+                    '    <option value="2000">2000 Elo (Expert)</option>',
+                    '    <option value="2400">2400+ Elo (Master/GM)</option>',
+                    '  </select>',
+                    '</div>'
+                ].join("");
+                targetParent.parentNode.insertBefore(topBar, targetParent);
+            }
+        }
+
+        // 2. COMPACT BOTTOM ACTION BAR (only 1 status strip + 4 clean buttons)
         var anchor = document.getElementById("front-match-bar");
         if (anchor && !document.getElementById("jc-native-tactics-bar")) {
             var bar = document.createElement("div");
             bar.id = "jc-native-tactics-bar";
             bar.innerHTML = [
-                '<div class="jc-tac-top">',
-                '  <div class="jc-tac-badges">',
-                '    <span class="jc-tac-pill gold" id="jc-tac-rating-pill">★ Puzzle: --</span>',
-                '    <span class="jc-tac-pill green" id="jc-tac-elo-pill">🏆 Elo: ' + tacticsState.userElo + '</span>',
-                '    <span class="jc-tac-pill" id="jc-tac-streak-pill">🔥 0</span>',
-                '    <span class="jc-tac-pill green" id="jc-tac-db-pill">59.3L DB</span>',
-                '  </div>',
-                '  <div style="display:flex;gap:5px;">',
-                '    <button type="button" class="jc-tac-btn" style="padding:3px 7px;font-size:10.5px;" onclick="openPuzzleHistoryModal()">📜 History</button>',
-                '    <button type="button" class="jc-tac-btn exit" onclick="exitNativeTacticsMode()">✕ Exit</button>',
-                '  </div>',
-                '</div>',
-                '<div id="jc-tactics-analysis-banner">',
-                '  <span>🔍 Free Analysis (White &amp; Black Unlocked)</span>',
-                '  <button type="button" class="jc-tac-btn primary" style="padding:4px 8px;font-size:11px;" onclick="exitTacticsFreeAnalysis()">↩ Back to Puzzle</button>',
-                '</div>',
                 '<div class="jc-tac-msg" id="jc-tac-coach-msg">Loading puzzle...</div>',
                 '<div class="jc-tac-controls">',
                 '  <button type="button" class="jc-tac-btn hint" id="jc-tac-hint-btn" onclick="requestHint()">💡 Hint 1/3</button>',
                 '  <button type="button" class="jc-tac-btn" onclick="retryCurrentPuzzle()">↺ Retry</button>',
-                '  <button type="button" class="jc-tac-btn" onclick="flipBoardUI()">⇄ Flip</button>',
-                '  <button type="button" class="jc-tac-btn" onclick="skipNativePuzzle()">⏭ Skip</button>',
-                '</div>',
-                '<div class="jc-tac-row2">',
-                '  <button type="button" class="jc-tac-btn" onclick="loadPreviousSessionPuzzle()">◀ Prev</button>',
-                '  <button type="button" class="jc-tac-btn" onclick="enterTacticsFreeAnalysis()">🔍 Analyze</button>',
-                '  <button type="button" class="jc-tac-btn primary" id="jc-tac-next-btn" onclick="fetchNextNativePuzzle(true)">Next Puzzle →</button>',
-                '</div>',
-                '<div class="jc-tac-filters">',
-                '  <select id="jc-tac-mode-select" onchange="onNativeTacticsFilterChange()">',
-                '    <option value="rated">🎯 Rated Tactics</option>',
-                '    <option value="daily">📅 Daily Puzzle</option>',
-                '    <option value="rush_3m">⚡ Puzzle Rush (3m)</option>',
-                '    <option value="theme:mateIn1">👑 Mate in 1</option>',
-                '    <option value="theme:mateIn2">⚔️ Mate in 2</option>',
-                '    <option value="theme:fork">🍴 Fork Tactics</option>',
-                '    <option value="theme:pin">📌 Pin &amp; Skewer</option>',
-                '    <option value="theme:sacrifice">🔥 Sacrifice</option>',
-                '    <option value="theme:endgame">🏁 Endgame</option>',
-                '  </select>',
-                '  <select id="jc-tac-rating-select" onchange="onNativeTacticsRatingChange()">',
-                '    <option value="auto">⚡ Auto (' + tacticsState.userElo + ' Elo)</option>',
-                '    <option value="400">400 Elo (Beginner)</option>',
-                '    <option value="800">800 Elo (Casual)</option>',
-                '    <option value="1200">1200 Elo (Club)</option>',
-                '    <option value="1600">1600 Elo (Tournament)</option>',
-                '    <option value="2000">2000 Elo (Expert)</option>',
-                '    <option value="2400">2400+ Elo (Master/GM)</option>',
-                '  </select>',
+                '  <button type="button" class="jc-tac-btn" id="jc-tac-mid-btn" onclick="skipNativePuzzle()">⏭ Skip</button>',
+                '  <button type="button" class="jc-tac-btn primary" id="jc-tac-next-btn" onclick="fetchNextNativePuzzle(true)">Next →</button>',
                 '</div>'
             ].join("");
             anchor.parentNode.insertBefore(bar, anchor.nextSibling);
         }
 
+        // 3. CLEAN SOLVED POPUP (Closing with X unlocks Free Analysis!)
         if (!document.getElementById("jc-solved-popup")) {
             var sp = document.createElement("div");
             sp.id = "jc-solved-popup";
@@ -332,43 +365,46 @@
                 '<div class="jc-modal-card">',
                 '  <div class="jc-modal-head">',
                 '    <div>',
-                '      <div style="color:#f0c15c;font-size:11px;font-weight:800;text-transform:uppercase;">★ Tactics Solved</div>',
+                '      <div style="color:#f0c15c;font-size:10.5px;font-weight:800;text-transform:uppercase;">★ Tactics Solved</div>',
                 '      <div style="font-size:17px;font-weight:800;margin-top:2px;" id="jc-solved-title">Brilliant Solution!</div>',
                 '    </div>',
-                '    <button type="button" class="jc-modal-close" onclick="closeSolvedPopup()">✕</button>',
+                '    <button type="button" class="jc-modal-close" onclick="closeSolvedPopup(true)" title="Close & Free Explore">✕</button>',
                 '  </div>',
-                '  <div style="font-size:12px;color:#cfcfcf;margin-bottom:10px;" id="jc-solved-meta">Rating: -- • Level: --</div>',
-                '  <div style="background:#161512;border-left:3px solid #81b64c;padding:8px 10px;border-radius:5px;font-size:12px;color:#eaeaea;margin-bottom:12px;" id="jc-solved-note"></div>',
+                '  <div style="font-size:11.5px;color:#cfcfcf;margin-bottom:8px;" id="jc-solved-meta">Rating: -- • Level: --</div>',
+                '  <div style="background:#141311;border-left:3px solid #81b64c;padding:7px 9px;border-radius:5px;font-size:12px;color:#eaeaea;margin-bottom:12px;" id="jc-solved-note"></div>',
                 '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">',
-                '    <button type="button" class="jc-tac-btn primary" style="grid-column:span 2;padding:10px;" onclick="closeSolvedPopup(); fetchNextNativePuzzle(false);">Next Puzzle →</button>',
-                '    <button type="button" class="jc-tac-btn hint" style="padding:9px;" onclick="closeSolvedPopup(); enterTacticsFreeAnalysis();">🔍 Analyze Position</button>',
-                '    <button type="button" class="jc-tac-btn" style="padding:9px;" onclick="closeSolvedPopup(); loadPreviousSessionPuzzle();">◀ Previous</button>',
-                '    <button type="button" class="jc-tac-btn" style="padding:8px;" onclick="closeSolvedPopup(); retryCurrentPuzzle();">↺ Retry</button>',
-                '    <button type="button" class="jc-tac-btn" style="padding:8px;" onclick="closeSolvedPopup(); openPuzzleHistoryModal();">📜 History</button>',
+                '    <button type="button" class="jc-tac-btn primary" style="grid-column:span 2;padding:10px;" onclick="closeSolvedPopup(false); fetchNextNativePuzzle(false);">Next Puzzle →</button>',
+                '    <button type="button" class="jc-tac-btn hint" style="padding:9px;" onclick="closeSolvedPopup(true);">🔍 Analyze Position</button>',
+                '    <button type="button" class="jc-tac-btn" style="padding:9px;" onclick="closeSolvedPopup(false); loadPreviousSessionPuzzle();">◀ Previous</button>',
+                '    <button type="button" class="jc-tac-btn" style="padding:8px;" onclick="closeSolvedPopup(false); retryCurrentPuzzle();">↺ Retry</button>',
+                '    <button type="button" class="jc-tac-btn" style="padding:8px;" onclick="closeSolvedPopup(false); openPuzzleHistoryModal();">📜 History</button>',
                 '  </div>',
                 '</div>'
             ].join("");
             document.body.appendChild(sp);
         }
 
+        // 4. ULTRA-COMPACT HISTORY MODAL
         if (!document.getElementById("jc-history-modal")) {
             var hm = document.createElement("div");
             hm.id = "jc-history-modal";
             hm.innerHTML = [
-                '<div class="jc-modal-card" style="max-width:420px;">',
+                '<div class="jc-modal-card" style="max-width:410px;">',
                 '  <div class="jc-modal-head">',
                 '    <div>',
-                '      <div style="color:#81b64c;font-size:11px;font-weight:800;text-transform:uppercase;">📜 Permanent Tracker (SQLite)</div>',
-                '      <div style="font-size:16px;font-weight:800;margin-top:2px;">Solved Puzzles History</div>',
+                '      <div style="color:#81b64c;font-size:10px;font-weight:800;text-transform:uppercase;">📜 Permanent Tracker</div>',
+                '      <div style="font-size:15.5px;font-weight:800;margin-top:1px;" id="jc-history-title">Solved Puzzles</div>',
                 '    </div>',
                 '    <button type="button" class="jc-modal-close" onclick="closePuzzleHistoryModal()">✕</button>',
                 '  </div>',
-                '  <div id="jc-history-list" style="font-size:12px;color:#ccc;">Loading history...</div>',
+                '  <div style="font-size:10.5px;color:#888;margin-bottom:8px;">Tap any row to open on board for Free Analysis</div>',
+                '  <div id="jc-history-list" style="font-size:12px;color:#ccc;">Loading...</div>',
                 '</div>'
             ].join("");
             document.body.appendChild(hm);
         }
 
+        // 5. DAILY PUZZLE POPUP
         if (!document.getElementById("jc-daily-puzzle-popup")) {
             var pop = document.createElement("div");
             pop.id = "jc-daily-puzzle-popup";
@@ -382,10 +418,10 @@
                 '    <button type="button" class="jc-modal-close" onclick="dismissDailyPuzzlePopup()" title="Close">✕</button>',
                 '  </div>',
                 '  <div style="font-size:12px;color:#cfcfcf;line-height:1.45;margin-bottom:12px;">',
-                '    Today\'s Daily Puzzle is ready on your main Johnny Chess board with sound, move trails, and 3-step hints.',
+                '    Today\'s Daily Puzzle is ready on your main Johnny Chess board with sound, move trails, and 3-step smart hints.',
                 '  </div>',
                 '  <div style="display:flex;gap:8px;">',
-                '    <button type="button" class="jc-tac-btn primary" style="flex:2;padding:9px;" onclick="acceptDailyPuzzlePopup()">▶ Solve on Main Board</button>',
+                '    <button type="button" class="jc-tac-btn primary" style="flex:2;padding:9px;" onclick="acceptDailyPuzzlePopup()">▶ Solve Now</button>',
                 '    <button type="button" class="jc-tac-btn" style="flex:1;padding:9px;" onclick="dismissDailyPuzzlePopup()">Close</button>',
                 '  </div>',
                 '</div>'
@@ -393,6 +429,11 @@
             document.body.appendChild(pop);
         }
     }
+
+    window.toggleTacticsFilterDrawer = function() {
+        var d = document.getElementById("jc-tac-filter-drawer");
+        if (d) d.classList.toggle("open");
+    };
 
     function setCoachMsg(text, kind) {
         var el = document.getElementById("jc-tac-coach-msg");
@@ -405,9 +446,25 @@
     function updateHintButtonLabel() {
         var btn = document.getElementById("jc-tac-hint-btn");
         if (!btn) return;
+        if (tacticsState.freeAnalysis) {
+            btn.textContent = "💡 Engine";
+            return;
+        }
         var lvl = (window.activePuzzle && window.activePuzzle.hintLevel) ? window.activePuzzle.hintLevel : 0;
         var nextLvl = Math.min(3, lvl + 1);
         btn.textContent = (nextLvl === 1) ? "💡 Hint 1/3" : ((nextLvl === 2) ? "💡 Piece 2/3" : "💡 Arrow 3/3");
+    }
+
+    function updateMidButton() {
+        var mid = document.getElementById("jc-tac-mid-btn");
+        if (!mid) return;
+        if (tacticsState.freeAnalysis) {
+            mid.textContent = "⇄ Flip";
+            mid.onclick = function() { if (typeof flipBoardUI === "function") flipBoardUI(); };
+        } else {
+            mid.textContent = "⏭ Skip";
+            mid.onclick = function() { window.skipNativePuzzle(); };
+        }
     }
 
     function syncBadges() {
@@ -419,18 +476,14 @@
         var rEl = document.getElementById("jc-tac-rating-pill");
         var eEl = document.getElementById("jc-tac-elo-pill");
         var sEl = document.getElementById("jc-tac-streak-pill");
-        var dEl = document.getElementById("jc-tac-db-pill");
         if (rEl && tacticsState.currentPuzzle) {
-            rEl.textContent = "★ Puzzle: " + (tacticsState.currentPuzzle.rating || tacticsState.targetRating);
+            rEl.textContent = "★ " + (tacticsState.currentPuzzle.rating || tacticsState.targetRating);
         }
-        if (eEl) eEl.textContent = "🏆 Elo: " + tacticsState.userElo;
+        if (eEl) eEl.textContent = "🏆 " + tacticsState.userElo;
         if (sEl) {
             sEl.textContent = tacticsState.rushActive
-                ? ("⚡ Rush: " + tacticsState.rushScore + " (" + tacticsState.rushSecondsLeft + "s)")
+                ? ("⚡ " + tacticsState.rushScore + " (" + tacticsState.rushSecondsLeft + "s)")
                 : ("🔥 " + tacticsState.streak);
-        }
-        if (dEl) {
-            dEl.textContent = (tacticsState.bundleMode === "full_bundle") ? "59.3L Bundle ✓" : "Starter 2K";
         }
         var rSel = document.getElementById("jc-tac-rating-select");
         if (rSel) {
@@ -450,6 +503,7 @@
         if (evalChk) evalChk.checked = isTacticsEvalEnabled();
 
         updateHintButtonLabel();
+        updateMidButton();
     }
 
     function pushRatingToBackend(cb) {
@@ -497,9 +551,6 @@
             tacticsState.setupTimerId = null;
         }
         tacticsState.freeAnalysis = false;
-        var ab = document.getElementById("jc-tactics-analysis-banner");
-        if (ab) ab.style.display = "none";
-
         tacticsState.currentPuzzle = pzData;
         if (pushToStack !== false) {
             tacticsState.sessionStack = tacticsState.sessionStack.slice(0, tacticsState.sessionIdx + 1);
@@ -548,9 +599,8 @@
             updateOptionalEvalBar();
 
             var turnLabel = (sideToMove === "w") ? "White to move" : "Black to move";
-            var themeShort = themeList[0] || "Tactics";
-            var setupNote = pzData.setup_move_san ? (" (Opp played " + pzData.setup_move_san + ")") : "";
-            setCoachMsg("🧩 " + turnLabel + setupNote + " • " + themeShort + " • " + window.activePuzzle.rating + " Elo", "");
+            var setupNote = pzData.setup_move_san ? (" • Opp: " + pzData.setup_move_san) : "";
+            setCoachMsg("🧩 " + turnLabel + setupNote + " • " + (themeList[0] || "Tactics"), "");
         }
 
         game.reset();
@@ -565,11 +615,10 @@
                 cp: 0
             }];
             window.historyIndex = 0;
-            // Lock board briefly while opponent plays setup move after 1.2s delay
             window.activePuzzle = { id: pzData.puzzle_id || "PZ", isRunning: true, busy: true, hintLevel: 0 };
             if (typeof renderBoard === "function") renderBoard();
             syncBadges();
-            setCoachMsg("👀 Watch opponent's move (" + (pzData.rating || tacticsState.targetRating) + " Elo)...", "");
+            setCoachMsg("👀 Watch opponent's move...", "");
 
             tacticsState.setupTimerId = setTimeout(function() {
                 tacticsState.setupTimerId = null;
@@ -619,38 +668,29 @@
         var noteEl = document.getElementById("jc-solved-note");
         var lvl = (res && res.level) || (pz.rating >= 2200 ? "Grandmaster" : (pz.rating >= 1800 ? "Expert" : "Club"));
         if (titleEl) titleEl.textContent = "Puzzle Solved! ★";
-        if (metaEl) metaEl.textContent = "Rating: " + pz.rating + " Elo • Level: " + lvl + " • #" + pz.id;
-        if (noteEl) noteEl.textContent = (res && res.feedback) || ("Solved (" + pz.theme + ")");
+        if (metaEl) metaEl.textContent = "Rating: " + pz.rating + " Elo • " + lvl + " • #" + pz.id;
+        if (noteEl) noteEl.textContent = (res && res.feedback) || ("Solved cleanly (" + pz.theme + ")");
         pop.style.display = "flex";
     }
 
-    window.closeSolvedPopup = function() {
+    // Closing popup with X (unlockFree=true) immediately gives user full freedom to move White & Black!
+    window.closeSolvedPopup = function(unlockFree) {
         var pop = document.getElementById("jc-solved-popup");
         if (pop) pop.style.display = "none";
+        if (unlockFree) {
+            window.enterTacticsFreeAnalysis();
+        }
     };
 
-    // Free Analysis Mode: Unlock BOTH White & Black moves freely!
     window.enterTacticsFreeAnalysis = function() {
         tacticsState.freeAnalysis = true;
         if (window.activePuzzle) window.activePuzzle.isRunning = false;
         window.isAnalysisBranchMode = true;
-        window.gameMode = "pvp"; // unlocks both White & Black pieces!
+        window.gameMode = "pvp"; // unlocks BOTH White & Black pieces!
         clearTacticsVisuals();
-        var ab = document.getElementById("jc-tactics-analysis-banner");
-        if (ab) ab.style.display = "flex";
-        setCoachMsg("🔍 Free Analysis active — move White or Black pieces freely.", "");
+        syncBadges();
+        setCoachMsg("🔍 Free Analysis — move White & Black freely (tap ↺ Retry or Next → anytime).", "ana");
         updateOptionalEvalBar();
-    };
-
-    window.exitTacticsFreeAnalysis = function() {
-        tacticsState.freeAnalysis = false;
-        window.isAnalysisBranchMode = false;
-        window.gameMode = "pvb";
-        var ab = document.getElementById("jc-tactics-analysis-banner");
-        if (ab) ab.style.display = "none";
-        if (tacticsState.currentPuzzle) {
-            window.retryCurrentPuzzle();
-        }
     };
 
     window.loadPreviousSessionPuzzle = function() {
@@ -658,7 +698,7 @@
             tacticsState.sessionIdx--;
             loadPuzzleOnNativeBoard(tacticsState.sessionStack[tacticsState.sessionIdx], false);
         } else {
-            setCoachMsg("No previous puzzle in this session — check 📜 History for past puzzles.", "");
+            window.openPuzzleHistoryModal();
         }
     };
 
@@ -666,7 +706,7 @@
     window.checkPuzzlePlayerMove = function(userMoveUci) {
         if (tacticsState.freeAnalysis) {
             updateOptionalEvalBar();
-            return false; // allow completely free White & Black moves!
+            return false; // full freedom for both sides!
         }
         if (!window.activePuzzle || !window.activePuzzle.isRunning) return false;
         pauseMatchClock();
@@ -731,11 +771,11 @@
                         syncBadges();
                         setCoachMsg("⚡ Rush +1! Loading next...", "win");
                         playNativeEffect("game-end");
-                        setTimeout(function() { window.fetchNextNativePuzzle(false); }, 550);
+                        setTimeout(function() { window.fetchNextNativePuzzle(false); }, 500);
                     } else {
                         setCoachMsg("🏆 " + coachNote, "win");
                         playNativeEffect("game-end");
-                        setTimeout(function() { openSolvedPopup(pz, res); }, 450);
+                        setTimeout(function() { openSolvedPopup(pz, res); }, 420);
                     }
                     return;
                 }
@@ -765,9 +805,9 @@
                             if (typeof renderBoard === "function") renderBoard();
                             playNativeMoveSnd(mObj);
                             updateOptionalEvalBar();
-                            setCoachMsg("✓ Opponent played " + mObj.san + " — find the next winning move!", "");
+                            setCoachMsg("✓ Opponent played " + mObj.san + " — your turn!", "");
                         }
-                    }, 520);
+                    }, 480);
                 }
             } else {
                 pz.firstAttempt = false;
@@ -804,8 +844,6 @@
         tacticsState.freeAnalysis = false;
         window.isAnalysisBranchMode = false;
         window.gameMode = "pvb";
-        var ab = document.getElementById("jc-tactics-analysis-banner");
-        if (ab) ab.style.display = "none";
 
         clearTacticsVisuals();
         game.reset();
@@ -818,13 +856,13 @@
         pz.hintLevel = 0;
         pz.isRunning = true;
         pz.busy = false;
-        updateHintButtonLabel();
+        syncBadges();
         if (typeof renderBoard === "function") renderBoard();
         updateOptionalEvalBar();
         setCoachMsg("↺ Puzzle restarted! Find the best move.", "");
     };
 
-    // ChessBase 3-Step Progressive Hint
+    // 3-Step Progressive Smart Hint (or Stockfish engine hint in Free Analysis)
     var _origHint = window.requestHint;
     window.requestHint = function() {
         if (window.activePuzzle && window.activePuzzle.isRunning && !tacticsState.freeAnalysis) {
@@ -865,38 +903,39 @@
         if (typeof _origHint === "function") _origHint();
     };
 
-    // Permanent Puzzle History Modal
+    // Ultra-Compact Permanent Puzzle History Modal (tap row to load on board!)
     window.openPuzzleHistoryModal = function() {
         buildTacticsUI();
         var hm = document.getElementById("jc-history-modal");
         var list = document.getElementById("jc-history-list");
+        var title = document.getElementById("jc-history-title");
         if (!hm || !list) return;
         hm.style.display = "flex";
-        list.innerHTML = "Loading saved puzzle history...";
+        list.innerHTML = "Loading...";
 
         fetch("/api/puzzles/history")
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 var items = (data && data.history) || [];
+                if (title) title.textContent = "Solved Puzzles (" + items.length + ")";
                 if (!items.length) {
-                    list.innerHTML = '<div style="padding:14px;text-align:center;color:#999;">No solved puzzles yet. Solve a puzzle to start your permanent history!</div>';
+                    list.innerHTML = '<div style="padding:14px;text-align:center;color:#999;">No solved puzzles yet. Solve one to start tracking!</div>';
                     return;
                 }
                 window._jcHistCache = items;
                 var html = "";
                 for (var i = 0; i < items.length; i++) {
                     var it = items[i];
+                    var firstTheme = String(it.themes || "tactics").split(/\s+/)[0];
                     html +=
-                        '<div class="jc-hist-item">' +
-                        '  <div class="jc-hist-meta">' +
-                        '    <span style="color:#f0c15c;font-weight:800;">★ ' + it.rating + ' Elo • ' + it.level + '</span>' +
-                        '    <span style="color:#888;">' + (it.solved_at || "") + '</span>' +
+                        '<div class="jc-hist-row" onclick="loadHistoryItemOnBoard(' + i + ')">' +
+                        '  <div class="jc-hist-info">' +
+                        '    <div class="jc-hist-l1">★ ' + it.rating + ' • ' + it.level + ' <span style="color:#81b64c;font-weight:600;">(' + firstTheme + ')</span></div>' +
+                        '    <div class="jc-hist-l2">#' + it.puzzle_id + ' • ' + (it.solved_at || "") + '</div>' +
                         '  </div>' +
-                        '  <div style="font-size:11px;color:#a4e066;margin-bottom:4px;">#' + it.puzzle_id + ' • ' + (it.themes || "tactics") + '</div>' +
-                        '  <div class="jc-hist-actions">' +
-                        '    <button type="button" class="jc-tac-btn primary" style="flex:1.5;padding:5px;font-size:11px;" onclick="loadHistoryItemOnBoard(' + i + ')">▶ Analyze on Board</button>' +
-                        '    <button type="button" class="jc-tac-btn" style="flex:1;padding:5px;font-size:11px;" onclick="copyHistoryField(' + i + ', \'pgn\')">📋 PGN</button>' +
-                        '    <button type="button" class="jc-tac-btn" style="flex:1;padding:5px;font-size:11px;" onclick="copyHistoryField(' + i + ', \'fen_after_setup\')">📋 FEN</button>' +
+                        '  <div class="jc-hist-btns" onclick="event.stopPropagation()">' +
+                        '    <button type="button" class="jc-mini-btn" onclick="copyHistoryField(' + i + ', \'pgn\')">PGN</button>' +
+                        '    <button type="button" class="jc-mini-btn" onclick="copyHistoryField(' + i + ', \'fen_after_setup\')">FEN</button>' +
                         '  </div>' +
                         '</div>';
                 }
@@ -919,6 +958,7 @@
         if (!tacticsState.active) {
             tacticsState.active = true;
             document.body.classList.add("jc-tactics-active");
+            applyEvalBarVisibility();
         }
         pauseMatchClock();
         game.reset();
@@ -927,9 +967,10 @@
         window.historyIndex = 0;
         window.playerColor = game.turn();
         window.currentBoardOrientation = game.turn();
+        tacticsState.currentPuzzle = { puzzle_id: it.puzzle_id, rating: it.rating, themes: it.themes };
         if (typeof renderBoard === "function") renderBoard();
         window.enterTacticsFreeAnalysis();
-        setCoachMsg("📜 Loaded History #" + it.puzzle_id + " (" + it.rating + " Elo • " + it.level + ") — Free Analysis!", "");
+        setCoachMsg("📜 #" + it.puzzle_id + " (" + it.rating + " Elo • " + it.level + ") — Free Analysis unlocked!", "ana");
     };
 
     window.copyHistoryField = function(idx, field) {
@@ -938,7 +979,7 @@
         var val = it[field] || "";
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(val).then(function() {
-                alert((field === "pgn" ? "PGN" : "FEN") + " copied to clipboard!");
+                setCoachMsg("📋 Copied " + (field === "pgn" ? "PGN" : "FEN") + " for #" + it.puzzle_id, "");
             });
         } else {
             prompt("Copy " + (field === "pgn" ? "PGN" : "FEN") + ":", val);
@@ -1025,6 +1066,8 @@
             tacticsState.mode = val;
             tacticsState.theme = "";
         }
+        var drawer = document.getElementById("jc-tac-filter-drawer");
+        if (drawer) drawer.classList.remove("open");
         window.fetchNextNativePuzzle(false);
     };
 
@@ -1037,6 +1080,8 @@
         tacticsState.ratingPref = String(pref);
         localStorage.setItem("jc_tactics_rating_pref", tacticsState.ratingPref);
         syncBadges();
+        var drawer = document.getElementById("jc-tac-filter-drawer");
+        if (drawer) drawer.classList.remove("open");
         pushRatingToBackend(function() {
             if (tacticsState.active) window.fetchNextNativePuzzle(false);
         });
