@@ -15,6 +15,9 @@ on:
       - 'desktop_app.py'
       - 'chess_classifier.py'
       - 'polyglot_book_manager.py'
+      - 'chunked_puzzle_engine.py'
+      - 'puzzle_routes.py'
+      - 'starter_pack.db'
       - 'Chessis_Master_Bundle/**'
       - 'templates/**'
       - 'static/**'
@@ -144,7 +147,7 @@ jobs:
           Set-Content -Path "verify_sf.py" -Value $checkLines -Encoding ASCII
           & $PY verify_sf.py
 
-      - name: Verify Python 3.7 Syntax, Polyglot Books, PyQt5 WebEngine & Classifier Self-Test
+      - name: Verify Python 3.7 Syntax, Polyglot Books, Puzzle Engine, PyQt5 WebEngine & Classifier Self-Test
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -152,6 +155,8 @@ jobs:
           & $PY -m py_compile app.py chess_classifier.py
           if (Test-Path "polyglot_book_manager.py") { & $PY -m py_compile polyglot_book_manager.py }
           if (Test-Path "desktop_app.py") { & $PY -m py_compile desktop_app.py }
+          if (Test-Path "chunked_puzzle_engine.py") { & $PY -m py_compile chunked_puzzle_engine.py }
+          if (Test-Path "puzzle_routes.py") { & $PY -m py_compile puzzle_routes.py }
           & $PY -c "import chess.polyglot, polyglot_book_manager as p; print('Polyglot Books:', p.book_inventory_summary())"
           & $PY -c "from PyQt5.QtWebEngineWidgets import QWebEngineView; print('PyQt5 WebEngine OK')"
           $ErrorActionPreference = "Continue"
@@ -182,7 +187,7 @@ jobs:
           Set-Content -Path "make_icon.py" -Value $lines -Encoding ASCII
           & $PY make_icon.py
 
-      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish & GM Books)
+      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Stockfish + GM Books + Puzzles)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -199,6 +204,9 @@ jobs:
             "--add-data", "static;static",
             "--hidden-import", "chess_classifier",
             "--hidden-import", "polyglot_book_manager",
+            "--hidden-import", "chunked_puzzle_engine",
+            "--hidden-import", "puzzle_routes",
+            "--hidden-import", "tarfile",
             "--hidden-import", "waitress",
             "--hidden-import", "chess",
             "--hidden-import", "chess.engine",
@@ -222,6 +230,9 @@ jobs:
           if (Test-Path "chessthemes.zip") {
             $argsList += @("--add-data", "chessthemes.zip;.")
           }
+          if (Test-Path "starter_pack.db") {
+            $argsList += @("--add-data", "starter_pack.db;.")
+          }
           $argsList += "app.py"
           & $PY @argsList
 
@@ -232,8 +243,6 @@ jobs:
           }
           if (Test-Path "Chessis_Master_Bundle") {
             Copy-Item -Path "Chessis_Master_Bundle" -Destination "dist\JohnnyChess\" -Recurse -Force
-            Write-Host "Verified bundled GM books in dist\JohnnyChess\Chessis_Master_Bundle\assets\books:"
-            Get-ChildItem -Path "dist\JohnnyChess\Chessis_Master_Bundle\assets\books" -ErrorAction SilentlyContinue
           }
           if (Test-Path "eco_openings_full.json") {
             Copy-Item -Path "eco_openings_full.json" -Destination "dist\JohnnyChess\" -Force
@@ -241,9 +250,13 @@ jobs:
           if (Test-Path "chessthemes.zip") {
             Copy-Item -Path "chessthemes.zip" -Destination "dist\JohnnyChess\" -Force
           }
+          if (Test-Path "starter_pack.db") {
+            Copy-Item -Path "starter_pack.db" -Destination "dist\JohnnyChess\" -Force
+          }
           Copy-Item -Path "johnny_chess.ico" -Destination "dist\JohnnyChess\" -Force
-          Write-Host "Verified bundled engines in dist\JohnnyChess\engines:"
+          Write-Host "Verified bundled engines & starter_pack.db in dist\JohnnyChess:"
           Get-ChildItem -Path "dist\JohnnyChess\engines"
+          Get-Item "dist\JohnnyChess\starter_pack.db" -ErrorAction SilentlyContinue
 
       - name: Build NSIS Dual-Shortcut Windows Installer (JohnnyChess_Dual_Setup.exe)
         shell: powershell
@@ -283,9 +296,12 @@ jobs:
             '',
             '!insertmacro MUI_LANGUAGE "English"',
             '',
-            'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit)" SEC_CORE',
+            'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit + Puzzles)" SEC_CORE',
             '  SetOutPath "$INSTDIR"',
             '  File /r "dist\JohnnyChess\*.*"',
+            '  ; Auto-copy 59-lakh puzzle bundle if placed next to the installer',
+            '  IfFileExists "$EXEDIR\JohnnyChess_59Lakh_Puzzles_Bundle.tar" 0 +2',
+            '    CopyFiles /SILENT "$EXEDIR\JohnnyChess_59Lakh_Puzzles_Bundle.tar" "$INSTDIR\JohnnyChess_59Lakh_Puzzles_Bundle.tar"',
             '  WriteRegStr HKCU "Software\JohnnyChess" "Install_Dir" "$INSTDIR"',
             '  WriteUninstaller "$INSTDIR\Uninstall.exe"',
             '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Offline PC Chess)"',
