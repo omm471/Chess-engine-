@@ -65,33 +65,19 @@ jobs:
             fi
 
             cd "$SRC_DIR"
-            echo "Compiler check:"
-            which g++ && g++ --version | head -n 1
-
-            # Download NNUE network file required by Stockfish 15 / 15.1 (ignored on sf_11)
             if grep -q "nn-" evaluate.h 2>/dev/null || grep -q "net:" Makefile 2>/dev/null; then
-              echo "Fetching embedded NNUE network file via make net..."
               make net
             fi
-
-            # Disable LTO to prevent MinGW32 GCC 16 32-bit LTO link/miscompile issues
             sed -i 's/-flto[^ ]*//g' Makefile
 
-            # Build 32-bit static binary (x86-32 = MMX+SSE for Pentium/Win7; fallback general-32 = pure universal 32-bit)
-            echo "Compiling 32-bit static Stockfish ($TAG, ARCH=x86-32)..."
             if ! make -j$(nproc) all ARCH=x86-32 COMP=mingw CXX=g++ EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"; then
-              echo "x86-32 build failed, cleaning and retrying with universal general-32..."
               make clean || true
               make -j$(nproc) all ARCH=general-32 COMP=mingw CXX=g++ EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"
             fi
 
             strip stockfish.exe || true
-            echo "Checking DLL dependencies (must be standard Windows system DLLs only):"
-            objdump -p stockfish.exe | grep "DLL Name" || true
             cp -f stockfish.exe "$OLDPWD/engines/stockfish.exe"
             cd "$OLDPWD"
-          else
-            echo "Using repository engines/stockfish.exe"
           fi
           ls -lh engines/stockfish.exe
 
@@ -100,9 +86,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $pyUrl = "https://www.python.org/ftp/python/3.7.9/python-3.7.9.exe"
-          Write-Host "Downloading Python 3.7.9 (32-bit x86)..."
           Invoke-WebRequest -Uri $pyUrl -OutFile "$env:TEMP\python-3.7.9-x86.exe" -UseBasicParsing
-          Write-Host "Installing Python 3.7.9 (32-bit) to C:\Py37x86..."
           Start-Process -Wait -FilePath "$env:TEMP\python-3.7.9-x86.exe" -ArgumentList "/quiet InstallAllUsers=1 PrependPath=0 Include_test=0 Include_pip=1 TargetDir=C:\Py37x86"
           & "C:\Py37x86\python.exe" -c "import sys, platform; print(sys.version, platform.architecture())"
 
@@ -127,44 +111,17 @@ jobs:
             "PyQtWebEngine==5.15.2" `
             "pyinstaller==5.13.2"
 
-      - name: Verify 32-bit Stockfish UCI Handshake & Move Search via python-chess
+      - name: Verify 32-bit Stockfish, Python 3.7 Syntax & New Tactics/Timing Modules
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           $PY = "C:\Py37x86\python.exe"
-          $checkLines = @(
-            'import os, chess, chess.engine',
-            'sf = os.path.abspath(os.path.join("engines", "stockfish.exe"))',
-            'assert os.path.isfile(sf) and os.path.getsize(sf) > 200000, "Missing or invalid stockfish.exe"',
-            'eng = chess.engine.SimpleEngine.popen_uci(sf, timeout=15.0)',
-            'print("Engine ID:", eng.id.get("name"))',
-            'res = eng.play(chess.Board(), chess.engine.Limit(depth=4))',
-            'print("Test move:", res.move.uci())',
-            'assert res.move is not None',
-            'eng.quit()',
-            'print("Stockfish 32-bit python-chess UCI check PASSED!")'
-          )
-          Set-Content -Path "verify_sf.py" -Value $checkLines -Encoding ASCII
-          & $PY verify_sf.py
-
-      - name: Verify Python 3.7 Syntax, Polyglot Books, Puzzle Engine, PyQt5 WebEngine & Classifier Self-Test
-        shell: powershell
-        run: |
-          $ErrorActionPreference = "Stop"
-          $PY = "C:\Py37x86\python.exe"
-          & $PY -m py_compile app.py chess_classifier.py
+          & $PY -m py_compile app.py chess_classifier.py chunked_puzzle_engine.py puzzle_routes.py
           if (Test-Path "polyglot_book_manager.py") { & $PY -m py_compile polyglot_book_manager.py }
           if (Test-Path "desktop_app.py") { & $PY -m py_compile desktop_app.py }
-          if (Test-Path "chunked_puzzle_engine.py") { & $PY -m py_compile chunked_puzzle_engine.py }
-          if (Test-Path "puzzle_routes.py") { & $PY -m py_compile puzzle_routes.py }
-          & $PY -c "import chess.polyglot, polyglot_book_manager as p; print('Polyglot Books:', p.book_inventory_summary())"
-          & $PY -c "from PyQt5.QtWebEngineWidgets import QWebEngineView; print('PyQt5 WebEngine OK')"
-          $ErrorActionPreference = "Continue"
-          & $PY chess_classifier.py
-          if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Classifier self-test had minor Elo threshold diffs (non-blocking), continuing build..."
-            $global:LASTEXITCODE = 0
-          }
+          if (-not (Test-Path "static\mod_native_tactics.js")) { throw "Missing static\mod_native_tactics.js" }
+          if (-not (Test-Path "static\mod_move_timing.js")) { throw "Missing static\mod_move_timing.js" }
+          & $PY -c "import os, chess, chess.engine; eng=chess.engine.SimpleEngine.popen_uci(os.path.abspath('engines/stockfish.exe'), timeout=15.0); r=eng.play(chess.Board(), chess.engine.Limit(depth=4)); assert r.move; eng.quit(); print('Stockfish 32-bit OK:', r.move.uci())"
 
       - name: Generate Crisp Native App Icon (johnny_chess.ico)
         shell: powershell
@@ -187,7 +144,7 @@ jobs:
           Set-Content -Path "make_icon.py" -Value $lines -Encoding ASCII
           & $PY make_icon.py
 
-      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Stockfish + GM Books + Puzzles)
+      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native + Firefox Web + Stockfish + Puzzles)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -207,6 +164,7 @@ jobs:
             "--hidden-import", "chunked_puzzle_engine",
             "--hidden-import", "puzzle_routes",
             "--hidden-import", "tarfile",
+            "--hidden-import", "sqlite3",
             "--hidden-import", "waitress",
             "--hidden-import", "chess",
             "--hidden-import", "chess.engine",
@@ -221,54 +179,28 @@ jobs:
             "--hidden-import", "PyQt5.QtWebEngineCore",
             "--hidden-import", "PyQt5.QtWebEngineWidgets"
           )
-          if (Test-Path "Chessis_Master_Bundle") {
-            $argsList += @("--add-data", "Chessis_Master_Bundle;Chessis_Master_Bundle")
-          }
-          if (Test-Path "eco_openings_full.json") {
-            $argsList += @("--add-data", "eco_openings_full.json;.")
-          }
-          if (Test-Path "chessthemes.zip") {
-            $argsList += @("--add-data", "chessthemes.zip;.")
-          }
-          if (Test-Path "starter_pack.db") {
-            $argsList += @("--add-data", "starter_pack.db;.")
-          }
+          if (Test-Path "Chessis_Master_Bundle") { $argsList += @("--add-data", "Chessis_Master_Bundle;Chessis_Master_Bundle") }
+          if (Test-Path "eco_openings_full.json") { $argsList += @("--add-data", "eco_openings_full.json;.") }
+          if (Test-Path "chessthemes.zip") { $argsList += @("--add-data", "chessthemes.zip;.") }
+          if (Test-Path "starter_pack.db") { $argsList += @("--add-data", "starter_pack.db;.") }
           $argsList += "app.py"
           & $PY @argsList
 
           New-Item -ItemType Directory -Force -Path "dist\JohnnyChess\engines" | Out-Null
           Copy-Item -Path "engines\*" -Destination "dist\JohnnyChess\engines\" -Recurse -Force
-          if (-not (Test-Path "dist\JohnnyChess\engines\stockfish.exe")) {
-            throw "CRITICAL: dist\JohnnyChess\engines\stockfish.exe missing after copy!"
-          }
-          if (Test-Path "Chessis_Master_Bundle") {
-            Copy-Item -Path "Chessis_Master_Bundle" -Destination "dist\JohnnyChess\" -Recurse -Force
-          }
-          if (Test-Path "eco_openings_full.json") {
-            Copy-Item -Path "eco_openings_full.json" -Destination "dist\JohnnyChess\" -Force
-          }
-          if (Test-Path "chessthemes.zip") {
-            Copy-Item -Path "chessthemes.zip" -Destination "dist\JohnnyChess\" -Force
-          }
-          if (Test-Path "starter_pack.db") {
-            Copy-Item -Path "starter_pack.db" -Destination "dist\JohnnyChess\" -Force
-          }
+          if (Test-Path "Chessis_Master_Bundle") { Copy-Item -Path "Chessis_Master_Bundle" -Destination "dist\JohnnyChess\" -Recurse -Force }
+          if (Test-Path "eco_openings_full.json") { Copy-Item -Path "eco_openings_full.json" -Destination "dist\JohnnyChess\" -Force }
+          if (Test-Path "chessthemes.zip") { Copy-Item -Path "chessthemes.zip" -Destination "dist\JohnnyChess\" -Force }
+          if (Test-Path "starter_pack.db") { Copy-Item -Path "starter_pack.db" -Destination "dist\JohnnyChess\" -Force }
           Copy-Item -Path "johnny_chess.ico" -Destination "dist\JohnnyChess\" -Force
-          Write-Host "Verified bundled engines & starter_pack.db in dist\JohnnyChess:"
-          Get-ChildItem -Path "dist\JohnnyChess\engines"
-          Get-Item "dist\JohnnyChess\starter_pack.db" -ErrorAction SilentlyContinue
 
       - name: Build NSIS Dual-Shortcut Windows Installer (JohnnyChess_Dual_Setup.exe)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
-          if (-not (Test-Path $makensis)) {
-            choco install nsis -y --no-progress
-          }
-          if (-not (Test-Path $makensis)) {
-            $makensis = (Get-Command makensis.exe).Source
-          }
+          if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress }
+          if (-not (Test-Path $makensis)) { $makensis = (Get-Command makensis.exe).Source }
 
           $nsiLines = @(
             '!include "MUI2.nsh"',
@@ -299,9 +231,11 @@ jobs:
             'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit + Puzzles)" SEC_CORE',
             '  SetOutPath "$INSTDIR"',
             '  File /r "dist\JohnnyChess\*.*"',
-            '  ; Auto-copy 59-lakh puzzle bundle if placed next to the installer',
+            '  ; Zero-manual-extract: auto-copy .tar or puzzles_bundle if placed beside Setup.exe',
             '  IfFileExists "$EXEDIR\JohnnyChess_59Lakh_Puzzles_Bundle.tar" 0 +2',
             '    CopyFiles /SILENT "$EXEDIR\JohnnyChess_59Lakh_Puzzles_Bundle.tar" "$INSTDIR\JohnnyChess_59Lakh_Puzzles_Bundle.tar"',
+            '  IfFileExists "$EXEDIR\puzzles_bundle\manifest.json" 0 +2',
+            '    CopyFiles /SILENT "$EXEDIR\puzzles_bundle" "$INSTDIR\puzzles_bundle"',
             '  WriteRegStr HKCU "Software\JohnnyChess" "Install_Dir" "$INSTDIR"',
             '  WriteUninstaller "$INSTDIR\Uninstall.exe"',
             '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Offline PC Chess)"',

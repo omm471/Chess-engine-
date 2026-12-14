@@ -194,19 +194,46 @@ class ChunkedPuzzleEngine(object):
         )
 
     def _find_tar_bundle(self):
-        home = os.path.expanduser("~")
+        # AUTO_SCAN_DRIVES_V2: Auto-detect .tar bundle on Windows drives, Pendrives & Puppy Linux mounts
         search_dirs = [
             self.app_root,
-            os.path.join(os.getenv("LOCALAPPDATA") or "", "JohnnyChess"),
-            os.path.join(home, "Downloads"),
-            os.path.join(home, "Desktop"),
-            r"D:\\",
-            r"D:\JohnnyChess_Puzzles",
-            r"E:\\",
+            os.path.dirname(self.app_root),
+            os.path.join(os.path.expanduser("~"), "Downloads"),
+            os.path.join(os.path.expanduser("~"), "Desktop"),
+            os.path.join(os.path.expanduser("~"), "Documents"),
+            "/storage/emulated/0/Download",
+            "/mnt/home/JohnnyChess_Puzzles",
+            "/mnt/home",
+            "/root/Downloads",
+            "/root/Desktop",
         ]
+        if os.name == "nt":
+            local_app = os.getenv("LOCALAPPDATA") or ""
+            if local_app:
+                search_dirs.append(os.path.join(local_app, "JohnnyChess"))
+            for drv in ("C", "D", "E", "F", "G", "H"):
+                root_d = drv + ":\\"
+                if os.path.isdir(root_d):
+                    search_dirs.append(root_d)
+                    search_dirs.append(os.path.join(root_d, "JohnnyChess_Puzzles"))
+                    search_dirs.append(os.path.join(root_d, "JohnnyChess"))
+        else:
+            # Scan mounted Puppy Linux USB pendrives & partitions (/mnt/sdb1, /mnt/sda1, etc.)
+            if os.path.isdir("/mnt"):
+                try:
+                    for entry in os.listdir("/mnt"):
+                        mp = os.path.join("/mnt", entry)
+                        if os.path.isdir(mp) and entry not in ("cdrom", "floppy"):
+                            search_dirs.append(mp)
+                            search_dirs.append(os.path.join(mp, "JohnnyChess_Puzzles"))
+                except Exception:
+                    pass
+
+        seen = set()
         for d in search_dirs:
-            if not d or not os.path.isdir(d):
+            if not d or d in seen or not os.path.isdir(d):
                 continue
+            seen.add(d)
             for name in self.TAR_NAMES:
                 p = os.path.join(d, name)
                 if os.path.isfile(p) and os.path.getsize(p) > 1024 * 1024:
@@ -254,11 +281,12 @@ class ChunkedPuzzleEngine(object):
         if not tar_path:
             return
         self._extract_started = True
-        dest_parent = (
-            os.path.join(os.getenv("LOCALAPPDATA") or os.path.expanduser("~"), "JohnnyChess")
-            if os.name == "nt"
-            else self.app_root
-        )
+        if os.name == "nt":
+            dest_parent = os.path.join(os.getenv("LOCALAPPDATA") or os.path.expanduser("~"), "JohnnyChess")
+        elif os.path.isdir("/mnt/home") and os.access("/mnt/home", os.W_OK):
+            dest_parent = "/mnt/home/JohnnyChess_Puzzles"
+        else:
+            dest_parent = self.app_root
         t = threading.Thread(target=self._auto_extract_worker, args=(tar_path, dest_parent), daemon=True)
         t.start()
 

@@ -90,6 +90,11 @@ jobs:
                 "pillow==9.5.0" \
                 "pyinstaller==5.13.2"
 
+              # Verify Python 3.7 syntax & new frontend modules
+              python3.7 -m py_compile app.py chess_classifier.py chunked_puzzle_engine.py puzzle_routes.py
+              [ -f "polyglot_book_manager.py" ] && python3.7 -m py_compile polyglot_book_manager.py
+              ls -la static/mod_native_tactics.js static/mod_move_timing.js
+
               mkdir -p engines
               rm -f engines/stockfish.exe
               if [ ! -f "engines/stockfish" ]; then
@@ -132,6 +137,7 @@ jobs:
                 --hidden-import chunked_puzzle_engine
                 --hidden-import puzzle_routes
                 --hidden-import tarfile
+                --hidden-import sqlite3
                 --hidden-import waitress
                 --hidden-import chess
                 --hidden-import chess.engine
@@ -161,25 +167,39 @@ jobs:
               [ -f "chessthemes.zip" ] && cp -f chessthemes.zip dist/johnny-chess/
               [ -f "starter_pack.db" ] && cp -f starter_pack.db dist/johnny-chess/
 
-              printf "%s\n" \
-                "#!/bin/sh" \
-                "APP_DIR=\"/opt/johnny-chess\"" \
-                "[ -d \"\$(dirname \"\$0\")/engines\" ] && APP_DIR=\"\$(cd \"\$(dirname \"\$0\")\" && pwd)\"" \
-                "cd \"\$APP_DIR\"" \
-                "export JOHNNY_APP_ROOT=\"\$APP_DIR\"" \
-                "\"\$APP_DIR/johnny-chess\" --firefox >/tmp/johnny-chess.log 2>&1 &" \
-                "SERVER_PID=\$!" \
-                "sleep 2" \
-                "URL=\"http://127.0.0.1:5000\"" \
-                "if command -v defaultbrowser >/dev/null 2>&1; then defaultbrowser \"\$URL\" &" \
-                "elif command -v palemoon >/dev/null 2>&1; then palemoon \"\$URL\" &" \
-                "elif command -v firefox >/dev/null 2>&1; then firefox \"\$URL\" &" \
-                "elif command -v xdg-open >/dev/null 2>&1; then xdg-open \"\$URL\" & fi" \
-                "wait \"\$SERVER_PID\"" \
-                > dist/johnny-chess/launch-johnny-chess.sh
+              # Smart launcher: waits until port 5000 is ready (prevents blank page on 1GB RAM PC!)
+              cat << "LAUNCHEOF" > dist/johnny-chess/launch-johnny-chess.sh
+#!/bin/sh
+APP_DIR="/opt/johnny-chess"
+[ -d "$(dirname "$0")/engines" ] && APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$APP_DIR"
+export JOHNNY_APP_ROOT="$APP_DIR"
+URL="http://127.0.0.1:5000"
+
+# Start server only if port 5000 is not already running
+if ! wget -q -O /dev/null --timeout=1 "$URL" 2>/dev/null; then
+  "$APP_DIR/johnny-chess" --firefox >/tmp/johnny-chess.log 2>&1 &
+  SERVER_PID=$!
+  i=0
+  while [ $i -lt 30 ]; do
+    if wget -q -O /dev/null --timeout=1 "$URL" 2>/dev/null; then
+      break
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+fi
+
+if command -v firefox >/dev/null 2>&1; then firefox "$URL" &
+elif command -v palemoon >/dev/null 2>&1; then palemoon "$URL" &
+elif command -v defaultbrowser >/dev/null 2>&1; then defaultbrowser "$URL" &
+elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" & fi
+
+[ -n "$SERVER_PID" ] && wait "$SERVER_PID"
+LAUNCHEOF
               chmod +x dist/johnny-chess/launch-johnny-chess.sh
 
-              PKG_DIR="pkg_deb/johnny-chess_1.0_${DEB_ARCH}"
+              PKG_DIR="pkg_deb/johnny-chess_1.1_${DEB_ARCH}"
               rm -rf pkg_deb
               mkdir -p \
                 "$PKG_DIR/DEBIAN" \
@@ -194,10 +214,10 @@ jobs:
 
               printf "%s\n" \
                 "[Desktop Entry]" \
-                "Version=1.0" \
+                "Version=1.1" \
                 "Type=Application" \
                 "Name=Johnny Chess" \
-                "Comment=Offline Chess Engine, Analyzer & Tactics Trainer" \
+                "Comment=Offline Chess Engine, 59.3L Native Tactics & Move Timing" \
                 "Exec=/usr/local/bin/johnny-chess" \
                 "Icon=/usr/share/pixmaps/johnny-chess.png" \
                 "Terminal=false" \
@@ -208,42 +228,47 @@ jobs:
               INSTALLED_KB=$(du -sk "$PKG_DIR/opt/johnny-chess" | cut -f1)
               printf "%s\n" \
                 "Package: johnny-chess" \
-                "Version: 1.0.0" \
+                "Version: 1.1.0" \
                 "Section: games" \
                 "Priority: optional" \
                 "Architecture: ${DEB_ARCH}" \
                 "Installed-Size: ${INSTALLED_KB}" \
                 "Maintainer: Johnny Chess <dev@johnnychess.local>" \
-                "Description: Johnny Chess Offline Engine & Tactics Trainer (BionicPup Optimized)" \
-                " Low-RAM standalone offline chess studio with Stockfish, Polyglot GM books and puzzles." \
+                "Description: Johnny Chess Offline Engine & 59.3L Tactics (BionicPup32 Optimized)" \
+                " Standalone offline chess studio with Stockfish, Polyglot GM books, 59.3L puzzles & move timing." \
                 > "$PKG_DIR/DEBIAN/control"
 
-              printf "%s\n" \
-                "#!/bin/sh" \
-                "set -e" \
-                "APP_NAME=\"johnny-chess\"" \
-                "APP_DIR=\"/opt/\${APP_NAME}\"" \
-                "DESKTOP_FILE=\"/usr/share/applications/\${APP_NAME}.desktop\"" \
-                "PINBOARD=\"/root/Choices/ROX-Filer/PuppyPin\"" \
-                "chmod -R 755 \"\$APP_DIR\"" \
-                "[ -f \"\$APP_DIR/engines/stockfish\" ] && chmod +x \"\$APP_DIR/engines/stockfish\"" \
-                "[ -d \"\$APP_DIR/bin_cpp\" ] && chmod +x \"\$APP_DIR/bin_cpp/\"* 2>/dev/null || true" \
-                "if [ -d \"/root/Desktop\" ]; then cp -f \"\$DESKTOP_FILE\" \"/root/Desktop/\${APP_NAME}.desktop\"; chmod +x \"/root/Desktop/\${APP_NAME}.desktop\"; fi" \
-                "if [ -f \"\$PINBOARD\" ]; then" \
-                "  cp -f \"\$PINBOARD\" \"\${PINBOARD}.bak\"" \
-                "  if ! grep -q \"\${APP_NAME}.desktop\" \"\$PINBOARD\"; then" \
-                "    sed -i \"s|</pinboard>|  <icon x=\\\"128\\\" y=\\\"256\\\" label=\\\"Johnny Chess\\\">\${DESKTOP_FILE}</icon>\\n</pinboard>|\" \"\$PINBOARD\"" \
-                "  fi" \
-                "  command -v rox >/dev/null 2>&1 && DISPLAY=:0 rox -p \"\$PINBOARD\" >/dev/null 2>&1 || true" \
-                "fi" \
-                "command -v fixmenus >/dev/null 2>&1 && fixmenus >/dev/null 2>&1 || true" \
-                "command -v jwm >/dev/null 2>&1 && DISPLAY=:0 jwm -restart >/dev/null 2>&1 || true" \
-                "exit 0" \
-                > "$PKG_DIR/DEBIAN/postinst"
+              cat << "POSTEOF" > "$PKG_DIR/DEBIAN/postinst"
+#!/bin/sh
+set -e
+APP_NAME="johnny-chess"
+APP_DIR="/opt/${APP_NAME}"
+DESKTOP_FILE="/usr/share/applications/${APP_NAME}.desktop"
+PINBOARD="/root/Choices/ROX-Filer/PuppyPin"
+
+chmod -R 755 "$APP_DIR"
+[ -f "$APP_DIR/engines/stockfish" ] && chmod +x "$APP_DIR/engines/stockfish"
+[ -d "$APP_DIR/bin_cpp" ] && chmod +x "$APP_DIR/bin_cpp/"* 2>/dev/null || true
+
+if [ -d "/root/Desktop" ]; then
+  cp -f "$DESKTOP_FILE" "/root/Desktop/${APP_NAME}.desktop"
+  chmod +x "/root/Desktop/${APP_NAME}.desktop"
+fi
+if [ -f "$PINBOARD" ]; then
+  cp -f "$PINBOARD" "${PINBOARD}.bak"
+  if ! grep -q "${APP_NAME}.desktop" "$PINBOARD"; then
+    sed -i "s|</pinboard>|  <icon x=\"128\" y=\"256\" label=\"Johnny Chess\">${DESKTOP_FILE}</icon>\n</pinboard>|" "$PINBOARD"
+  fi
+  command -v rox >/dev/null 2>&1 && DISPLAY=:0 rox -p "$PINBOARD" >/dev/null 2>&1 || true
+fi
+command -v fixmenus >/dev/null 2>&1 && fixmenus >/dev/null 2>&1 || true
+command -v jwm >/dev/null 2>&1 && DISPLAY=:0 jwm -restart >/dev/null 2>&1 || true
+exit 0
+POSTEOF
               chmod 755 "$PKG_DIR/DEBIAN/postinst"
 
               mkdir -p release_out
-              dpkg-deb --build "$PKG_DIR" "release_out/johnny-chess_1.0.0_${DEB_ARCH}.deb"
+              dpkg-deb --build "$PKG_DIR" "release_out/johnny-chess_1.1.0_${DEB_ARCH}.deb"
               ls -lh release_out/
             '
 
