@@ -210,3 +210,70 @@
     if (window.__jcPgnHeaders) applyPgnElosToBoard();
   }, 350);
 })();
+
+
+// --- D. Eval Bar ON/OFF Toggle + Dynamic Board Auto-Resize Sync ---
+(function () {
+  if (window.__jcEvalToggleV2) return;
+  window.__jcEvalToggleV2 = true;
+
+  function resizeBoardNow() {
+    try {
+      if (typeof board !== "undefined" && board && typeof board.resize === "function") {
+        board.resize();
+      }
+    } catch (e) {}
+  }
+
+  function applyEvalVisibility(show) {
+    document.body.classList.toggle("jc-eval-hidden", !show);
+    localStorage.setItem("jc_global_eval_bar", show ? "on" : "off");
+    var btn = document.getElementById("jc-eval-toggle-btn");
+    if (btn) {
+      btn.textContent = show ? "Eval: ON" : "Eval: OFF";
+      btn.classList.toggle("is-on", show);
+    }
+    setTimeout(resizeBoardNow, 60);
+    setTimeout(resizeBoardNow, 220);
+  }
+
+  function mountEvalToggleBtn() {
+    if (document.getElementById("jc-eval-toggle-btn")) return;
+    var header = document.querySelector("header, .top-bar, .navbar");
+    if (!header) return;
+    var btn = document.createElement("button");
+    btn.id = "jc-eval-toggle-btn";
+    btn.type = "button";
+    var saved = localStorage.getItem("jc_global_eval_bar") !== "off";
+    btn.textContent = saved ? "Eval: ON" : "Eval: OFF";
+    btn.classList.toggle("is-on", saved);
+    btn.onclick = function () {
+      var currentlyHidden = document.body.classList.contains("jc-eval-hidden");
+      applyEvalVisibility(currentlyHidden);
+    };
+    header.appendChild(btn);
+    applyEvalVisibility(saved);
+  }
+
+  // Sync with Puzzles "Eval Bar" checkbox if user clicks it
+  document.addEventListener("change", function (e) {
+    var inp = e.target;
+    if (!inp || inp.type !== "checkbox") return;
+    var parentTxt = (inp.parentElement && inp.parentElement.textContent) || "";
+    if (/Eval Bar/i.test(parentTxt)) {
+      applyEvalVisibility(!!inp.checked);
+    }
+  }, true);
+
+  // Also detect if Puzzles panel itself hides #eval-bar
+  setInterval(function () {
+    mountEvalToggleBtn();
+    var bar = document.getElementById("eval-bar-container") || document.getElementById("eval-bar");
+    if (bar && !document.body.classList.contains("jc-eval-hidden")) {
+      if (bar.style.display === "none") {
+        document.body.classList.add("jc-eval-hidden");
+        setTimeout(resizeBoardNow, 60);
+      }
+    }
+  }, 600);
+})();
