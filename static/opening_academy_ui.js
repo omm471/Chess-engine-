@@ -867,28 +867,43 @@
         if (ex) { ex.remove(); return; }
         var box = document.createElement("div");
         box.className = "jc-oa-var-box";
-        box.innerHTML = '<div style="font-size:11px;color:#a9d18e;">Loading variations...</div>';
+        box.innerHTML = '<div style="font-size:11px;color:#a9d18e;">Loading all variations...</div>';
         card.appendChild(box);
-        fetch("/api/openings/variations?name=" + encodeURIComponent(fam))
+        fetch("/api/openings/variations?name=" + encodeURIComponent(fam) + "&limit=250")
           .then(function (r) { return r.json(); })
           .then(function (d) {
             var list = (d && d.variations) ? d.variations : [];
             if (!list.length) { box.innerHTML = '<div style="font-size:11px;color:#9e9a92;">No extra variations found.</div>'; return; }
-            box.innerHTML = list.map(function (v) {
-              return '<div class="jc-oa-var-item">' +
-                '<div style="min-width:0;flex:1;">' +
-                  '<div class="jc-oa-var-title">' + escapeHtml(v.eco + " · " + v.variation + (v.sub_variation ? (" — " + v.sub_variation) : "")) + '</div>' +
-                  '<div class="jc-oa-var-sub">' + escapeHtml(v.san_moves) + ' · W ' + Math.round(v.w_pct || 46) + '% / D ' + Math.round(v.d_pct || 21) + '% / B ' + Math.round(v.b_pct || 33) + '%</div>' +
-                '</div>' +
-                '<div style="display:flex;gap:4px;flex:0 0 auto;">' +
-                  '<button type="button" class="jc-oa-btn primary" data-v-eco="' + v.id + '" data-v-mode="learn" style="padding:4px 8px;font-size:11px;">Learn</button>' +
-                  '<button type="button" class="jc-oa-btn subtle" data-v-eco="' + v.id + '" data-v-mode="drill" style="padding:4px 8px;font-size:11px;">Drill</button>' +
-                '</div>' +
-              '</div>';
-            }).join("");
-            box.querySelectorAll("[data-v-eco]").forEach(function (vb) {
-              vb.onclick = function () { openLine(vb.getAttribute("data-v-eco"), vb.getAttribute("data-v-mode"), true); };
-            });
+            var headHtml =
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">' +
+                '<span style="font-size:11px;font-weight:800;color:#a9d18e;">All ' + list.length + ' Variations</span>' +
+                '<input type="text" class="jc-oa-var-flt" placeholder="Filter variation..." style="background:#141311;color:#fff;border:1px solid #3c3934;border-radius:5px;padding:3px 7px;font-size:11px;width:145px;"/>' +
+              '</div><div class="jc-oa-var-list" style="display:flex;flex-direction:column;gap:6px;"></div>';
+            box.innerHTML = headHtml;
+            var listEl = box.querySelector(".jc-oa-var-list");
+            function drawVars(qStr) {
+              var ql = (qStr || "").toLowerCase().trim();
+              var filtered = ql ? list.filter(function (v) {
+                return (v.eco + " " + v.variation + " " + (v.sub_variation || "") + " " + v.san_moves).toLowerCase().indexOf(ql) !== -1;
+              }) : list;
+              listEl.innerHTML = filtered.map(function (v) {
+                return '<div class="jc-oa-var-item">' +
+                  '<div style="min-width:0;flex:1;">' +
+                    '<div class="jc-oa-var-title">' + escapeHtml(v.eco + " · " + v.variation + (v.sub_variation ? (" — " + v.sub_variation) : "")) + '</div>' +
+                    '<div class="jc-oa-var-sub">' + escapeHtml(v.san_moves) + ' · W ' + Math.round(v.w_pct || 46) + '% / D ' + Math.round(v.d_pct || 21) + '% / B ' + Math.round(v.b_pct || 33) + '%</div>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:4px;flex:0 0 auto;">' +
+                    '<button type="button" class="jc-oa-btn primary" data-v-eco="' + v.id + '" data-v-mode="learn" style="padding:4px 8px;font-size:11px;">Learn</button>' +
+                    '<button type="button" class="jc-oa-btn subtle" data-v-eco="' + v.id + '" data-v-mode="drill" style="padding:4px 8px;font-size:11px;">Drill</button>' +
+                  '</div>' +
+                '</div>';
+              }).join("");
+              listEl.querySelectorAll("[data-v-eco]").forEach(function (vb) {
+                vb.onclick = function () { openLine(vb.getAttribute("data-v-eco"), vb.getAttribute("data-v-mode"), true); };
+              });
+            }
+            drawVars("");
+            box.querySelector(".jc-oa-var-flt").oninput = function (e) { drawVars(e.target.value); };
           }).catch(function () { box.innerHTML = '<div style="font-size:11px;color:#ff8a84;">Failed to load variations.</div>'; });
       };
     });

@@ -1323,7 +1323,7 @@ def _attach_spar_bot_hook(app):
 @opening_bp.route("/api/openings/variations", methods=["GET"])
 def api_opening_variations():
     name = (request.args.get("name") or "").strip().lower()
-    limit = min(60, max(5, int(request.args.get("limit", 35) or 35)))
+    limit = min(300, max(5, int(request.args.get("limit", 250) or 250)))
     if not name:
         return jsonify({"ok": True, "variations": []})
     base = name.split(":")[0].strip()
