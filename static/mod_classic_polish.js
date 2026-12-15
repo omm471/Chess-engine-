@@ -934,15 +934,29 @@
     }
   }
 
-  // --- PART 3 (V15): RATING-THRESHOLD AUTO-MATCH ENGINE ---
-  // Rule: Always match with the lowest-rated bot whose Elo >= currentPlayerElo
-  // (e.g., 400 -> 400; 401..550 -> 550; 551..650 -> 650; 432 after beating 1650 -> 550!)
+  // --- PART 3 (V16): VERIFIED TIER-SWITCH AUTO-MATCH ENGINE ---
+  var TIER_SPECS = [
+    { name: "Rookies",  lo: 400,  hi: 1000 },
+    { name: "Club",     lo: 1050, hi: 1600 },
+    { name: "Advanced", lo: 1650, hi: 1900 },
+    { name: "Experts",  lo: 1950, hi: 2200 },
+    { name: "Masters",  lo: 2300, hi: 3200 }
+  ];
+
+  function getTargetTierSpec(playerElo) {
+    if (playerElo <= 1000) return TIER_SPECS[0];
+    if (playerElo <= 1600) return TIER_SPECS[1];
+    if (playerElo <= 1900) return TIER_SPECS[2];
+    if (playerElo <= 2200) return TIER_SPECS[3];
+    return TIER_SPECS[4];
+  }
+
   function findBotCardsInSetup(setupModal) {
     var byKey = {};
     var nodes = setupModal.querySelectorAll("div, button");
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
-      if (el.querySelectorAll("div, button").length > 8) continue;
+      if (!el.offsetParent || el.querySelectorAll("div, button").length > 8) continue;
       var spaced = getSpacedText(el);
       if (spaced.length < 7 || spaced.length > 65) continue;
       if (spaced.indexOf("Tier:") !== -1 || spaced.indexOf("Bots)") !== -1 || spaced.indexOf("Bot ") !== -1) continue;
@@ -954,7 +968,6 @@
         var elo = parseInt(m[3], 10);
         if (elo < 300 || elo > 3500) continue;
         var key = name.toLowerCase() + "_" + elo;
-        // Prefer the tightest card container for reliable clicking
         if (!byKey[key] || el.innerHTML.length < byKey[key].el.innerHTML.length) {
           byKey[key] = { el: el, name: name, elo: elo };
         }
@@ -966,19 +979,24 @@
   }
 
   function clickTierTabInSetup(setupModal, tabName) {
-    var nodes = setupModal.querySelectorAll("button, div");
-    var best = null;
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      if (el.querySelectorAll("div, button").length > 4) continue;
-      var spaced = getSpacedText(el);
-      if (spaced.indexOf(tabName) === 0 && /\d{3,4}\s*-\s*\d{3,4}/.test(spaced) && spaced.length < 30) {
-        if (!best || el.innerHTML.length < best.innerHTML.length) best = el;
+    // Strictly prefer real <button> elements first so onclick handler always fires
+    var btns = setupModal.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      var spaced = getSpacedText(btns[i]);
+      if (spaced.toLowerCase().indexOf(tabName.toLowerCase()) === 0 && /\d{3,4}\s*-\s*\d{3,4}/.test(spaced)) {
+        btns[i].click();
+        return true;
       }
     }
-    if (best) {
-      best.click();
-      return true;
+    // Fallback to clickable div / closest button
+    var divs = setupModal.querySelectorAll("div");
+    for (var j = 0; j < divs.length; j++) {
+      var ds = getSpacedText(divs[j]);
+      if (ds.toLowerCase().indexOf(tabName.toLowerCase()) === 0 && /\d{3,4}\s*-\s*\d{3,4}/.test(ds) && ds.length < 30) {
+        var target = divs[j].closest("button") || divs[j];
+        target.click();
+        return true;
+      }
     }
     return false;
   }
@@ -996,21 +1014,23 @@
     return false;
   }
 
-  function runV15RatingAutoMatch(playerElo) {
-    var attempts = 0;
+  function runV16RatingAutoMatch(playerElo) {
+    var tier = getTargetTierSpec(playerElo);
+    var modalWait = 0;
+
     var poller = setInterval(function () {
-      attempts++;
+      modalWait++;
       var setupModal = getSetupModal();
       if (!setupModal) {
-        if (attempts > 30) clearInterval(poller);
+        if (modalWait > 30) clearInterval(poller);
         return;
       }
       clearInterval(poller);
 
       setupModal.style.opacity = "0";
-      setTimeout(function () { if (setupModal) setupModal.style.opacity = ""; }, 900);
+      setTimeout(function () { if (setupModal) setupModal.style.opacity = ""; }, 1200);
 
-      // 1. Ensure Rated Match mode is selected
+      // 1. Ensure Rated Match mode
       var sels = setupModal.querySelectorAll("select");
       for (var s = 0; s < sels.length; s++) {
         for (var o = 0; o < sels[s].options.length; o++) {
@@ -1024,23 +1044,34 @@
         }
       }
 
-      // 2. Click the exact Tier Tab for player's current Elo
-      var tabName = pickTierTabForPlayerElo(playerElo);
-      clickTierTabInSetup(setupModal, tabName);
-
-      // 3. Pick the lowest bot with bot.elo >= playerElo (the exact progression threshold!)
-      setTimeout(function () {
+      // 2. Click target Tier Tab & VERIFY cards actually belong to that tier before picking!
+      clickTierTabInSetup(setupModal, tier.name);
+      var tabRetries = 0;
+      var tabWait = setInterval(function () {
+        tabRetries++;
         var cards = findBotCardsInSetup(setupModal);
+        var inTargetTier = cards.filter(function (c) {
+          return c.elo >= tier.lo && c.elo <= tier.hi;
+        });
+
+        if (inTargetTier.length === 0 && tabRetries < 8) {
+          clickTierTabInSetup(setupModal, tier.name);
+          return;
+        }
+        clearInterval(tabWait);
+
+        var pool = inTargetTier.length > 0 ? inTargetTier : cards;
         var chosen = null;
-        if (cards.length > 0) {
-          for (var c = 0; c < cards.length; c++) {
-            if (cards[c].elo >= playerElo) {
-              chosen = cards[c];
+        if (pool.length > 0) {
+          for (var c = 0; c < pool.length; c++) {
+            if (pool[c].elo >= playerElo) {
+              chosen = pool[c];
               break;
             }
           }
-          if (!chosen) chosen = cards[cards.length - 1];
-          chosen.el.click();
+          if (!chosen) chosen = pool[pool.length - 1];
+          var clickTarget = chosen.el.closest("button") || chosen.el;
+          clickTarget.click();
         }
 
         setTimeout(function () {
@@ -1049,8 +1080,8 @@
             : ("⚡ Auto-Match Started (" + playerElo + " ELO)");
           clickPlayButtonInModal(setupModal, toast);
           setupModal.style.opacity = "";
-        }, 120);
-      }, 140);
+        }, 110);
+      }, 80);
     }, 55);
   }
 
@@ -1067,11 +1098,10 @@
       var isAuto = cb ? !!cb.checked : false;
       if (sel) delete sel.dataset.jcSyncedElo;
 
-      // Auto Mode OFF -> let manual New Game Setup stay open for manual bot pick
       if (!isAuto) return;
 
       var info = readLiveMatchInfo(modal);
-      runV15RatingAutoMatch(info.playerElo);
+      runV16RatingAutoMatch(info.playerElo);
     }
   }, true);
 
