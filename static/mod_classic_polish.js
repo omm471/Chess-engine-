@@ -619,3 +619,126 @@
     localStorage.setItem("jc_last_piece_style", "chesscom_neo");
   }
 })();
+
+
+// --- H. True Auto-Matchmaking on New Match when Auto Mode is Checked (v11) ---
+(function () {
+  if (window.__jcAutoMatchmakingV11) return;
+  window.__jcAutoMatchmakingV11 = true;
+
+  function showAutoToast(msg) {
+    var old = document.getElementById("jc-automatch-toast");
+    if (old) old.remove();
+    var t = document.createElement("div");
+    t.id = "jc-automatch-toast";
+    t.textContent = msg;
+    t.style.cssText =
+      "position:fixed;top:54px;left:50%;transform:translateX(-50%);z-index:99999;" +
+      "background:#262421;color:#a9d18e;border:1px solid #769656;border-radius:8px;" +
+      "padding:7px 14px;font-size:12px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,0.55);" +
+      "white-space:nowrap;pointer-events:none;";
+    document.body.appendChild(t);
+    setTimeout(function () { if (t.parentNode) t.remove(); }, 2800);
+  }
+
+  function readCurrentMainElo() {
+    var nodes = document.querySelectorAll("div, span, strong");
+    for (var i = 0; i < nodes.length; i++) {
+      if (!nodes[i].offsetParent || nodes[i].children.length > 1) continue;
+      var tx = (nodes[i].textContent || "").trim();
+      var m = tx.match(/^Rating:\s*(\d{3,4})\s*ELO/i);
+      if (m) return parseInt(m[1], 10);
+    }
+    for (var j = 0; j < nodes.length; j++) {
+      if (!nodes[j].offsetParent || nodes[j].children.length > 0) continue;
+      var tx2 = (nodes[j].textContent || "").trim();
+      var m2 = tx2.match(/^(\d{3,4})\s*ELO$/i);
+      if (m2) return parseInt(m2[1], 10);
+    }
+    return 1200;
+  }
+
+  function isGameOverAutoModeChecked() {
+    var cbs = document.querySelectorAll('input[type="checkbox"]');
+    for (var i = 0; i < cbs.length; i++) {
+      if (!cbs[i].offsetParent) continue;
+      var wrap = cbs[i].closest("label, div");
+      var par = wrap && wrap.parentElement;
+      var txt = ((wrap && wrap.textContent) || "") + " " + ((par && par.textContent) || "");
+      if (/Auto Mode\s*\(Calculated Elo\)/i.test(txt)) {
+        return !!cbs[i].checked;
+      }
+    }
+    return false;
+  }
+
+  function runAutoMatchFromSetupModal() {
+    var targetElo = readCurrentMainElo();
+    var allEls = document.querySelectorAll("div, button");
+    var candidates = [];
+
+    // Collect all 34 bot cards from the New Game Setup modal (even across hidden tier tabs)
+    for (var i = 0; i < allEls.length; i++) {
+      var el = allEls[i];
+      if (el.children.length < 2 || el.children.length > 6) continue;
+      var tx = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (tx.length > 60 || tx.indexOf("Tier:") !== -1 || tx.indexOf("Bots)") !== -1) continue;
+      var m = tx.match(/^([A-Za-zÀ-ÿ]+)\s+(?:Aggressive|Defensive|Natural|Tactical|Positional|Balanced|Solid|Wild|Sharp)\s+(\d{3,4})$/i);
+      if (m) {
+        candidates.push({ el: el, name: m[1], elo: parseInt(m[2], 10) });
+      }
+    }
+
+    if (candidates.length === 0) return false;
+
+    // Sort by closest Elo to player's current Main Game Elo, pick randomly among top 3 closest
+    candidates.sort(function (a, b) {
+      return Math.abs(a.elo - targetElo) - Math.abs(b.elo - targetElo);
+    });
+    var pool = candidates.slice(0, Math.min(3, candidates.length));
+    var chosen = pool[Math.floor(Math.random() * pool.length)];
+
+    // Click the chosen bot card (works even if its tier tab isn't active)
+    chosen.el.click();
+
+    // Ensure "Player vs Bot (Rated Match)" is selected
+    var sels = document.querySelectorAll("select");
+    for (var s = 0; s < sels.length; s++) {
+      for (var o = 0; o < sels[s].options.length; o++) {
+        if (/Player vs Bot.*Rated/i.test(sels[s].options[o].textContent || "")) {
+          if (sels[s].selectedIndex !== o) {
+            sels[s].selectedIndex = o;
+            sels[s].dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          break;
+        }
+      }
+    }
+
+    // Click Start Match / Play button inside the New Game Setup modal
+    setTimeout(function () {
+      var btns = document.querySelectorAll("button");
+      for (var b = 0; b < btns.length; b++) {
+        var bt = (btns[b].textContent || "").trim();
+        if (/^(Start Match|Start Game|Play Match|Play Now)$/i.test(bt)) {
+          btns[b].click();
+          showAutoToast("⚡ Auto-Matched: " + chosen.name + " (" + chosen.elo + " ELO)");
+          return;
+        }
+      }
+    }, 90);
+
+    return true;
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest("button");
+    if (!btn) return;
+    var label = (btn.textContent || "").trim();
+    if (/^New Match$/i.test(label) && isGameOverAutoModeChecked()) {
+      // Let native button open New Game Setup, then immediately auto-pick closest bot & start!
+      setTimeout(runAutoMatchFromSetupModal, 60);
+      setTimeout(runAutoMatchFromSetupModal, 180);
+    }
+  }, true);
+})();
