@@ -100,9 +100,9 @@
       var isCap = s.indexOf("x") !== -1;
 
       // 1. Always use Main App's active Sound Theme Pack (e.g. Chess.com Original) first!
-      if (window.__jcNativeBridgeV6 && typeof window.__jcNativeBridgeV6.playSound === "function") {
+      if (window.__jcNativeBridgeV7 && typeof window.__jcNativeBridgeV7.playSound === "function") {
         var nativeKey = isMate ? "game-end" : (isCheck ? "check" : (isCastle ? "castle" : (isCap ? "capture" : "move")));
-        if (window.__jcNativeBridgeV6.playSound(nativeKey)) return;
+        if (window.__jcNativeBridgeV7.playSound(nativeKey)) return;
       }
       if (typeof window.playSound === "function") {
         if (isMate) window.playSound("game-end");
@@ -277,79 +277,101 @@
       }).catch(function () {});
   }
 
-  // --- STEP 3 (V5 Fixed): Play Bot from EXACT Current Move with Full Board Sync ---
+  // --- STEP 3 (V7): Real New Game Setup + Book-Guided Bot Sparring (ZERO Glitch!) ---
+  function renderSparBanner(lineObj) {
+    var old = document.getElementById("jc-oa-spar-banner");
+    if (old) old.remove();
+    if (!lineObj) return;
+
+    var bar = document.createElement("div");
+    bar.id = "jc-oa-spar-banner";
+    bar.style.cssText =
+      "position:fixed;bottom:10px;left:50%;transform:translateX(-50%);z-index:99980;" +
+      "background:#1f2a1b;color:#d6f5bc;border:1px solid #769656;border-radius:10px;" +
+      "padding:7px 12px;font-size:12px;font-weight:700;display:flex;align-items:center;gap:10px;" +
+      "box-shadow:0 6px 22px rgba(0,0,0,0.65);max-width:94vw;";
+    var firstMoves = (lineObj.steps || []).slice(0, 6).map(function (s) { return s.san; }).join(" ");
+    bar.innerHTML =
+      '<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
+        '📖 <strong>' + escapeHtml(lineObj.name) + '</strong> (' + escapeHtml(lineObj.side.toUpperCase()) + ') · ' + escapeHtml(firstMoves) +
+      '</span>' +
+      '<button type="button" id="jc-oa-spar-stop" style="background:#3a3733;color:#fff;border:none;border-radius:5px;padding:3px 7px;font-size:11px;font-weight:800;cursor:pointer;flex:0 0 auto;">✕ Exit</button>';
+    document.body.appendChild(bar);
+
+    document.getElementById("jc-oa-spar-stop").onclick = function () {
+      fetch("/api/openings/spar/clear", { method: "POST" }).catch(function () {});
+      window.__jcActiveAcademyOpening = null;
+      bar.remove();
+      showOaToast("Opening Sparring ended — Free Play active.");
+    };
+  }
+
+  function openRealNewGameSetupForSide(wantSide) {
+    var clicked = false;
+    var btns = document.querySelectorAll("button, a");
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (!b.offsetParent) continue;
+      var t = (b.textContent || "").replace(/\s+/g, " ").trim();
+      if (/^New Game(\s*Setup)?$/i.test(t) || /^➕\s*New Game Setup/i.test(t)) {
+        b.click();
+        clicked = true;
+        break;
+      }
+    }
+    if (!clicked) {
+      for (var j = 0; j < btns.length; j++) {
+        var t2 = (btns[j].textContent || "").replace(/\s+/g, " ").trim();
+        if (/New Game Setup/i.test(t2)) {
+          btns[j].click();
+          clicked = true;
+          break;
+        }
+      }
+    }
+
+    setTimeout(function () {
+      var modalNodes = document.querySelectorAll("div, button");
+      for (var k = 0; k < modalNodes.length; k++) {
+        var el = modalNodes[k];
+        if (!el.offsetParent || el.children.length > 3) continue;
+        var tx = (el.textContent || "").trim().toLowerCase();
+        if (tx === wantSide && el.offsetWidth > 45 && el.offsetWidth < 160) {
+          el.click();
+          break;
+        }
+      }
+    }, 150);
+  }
+
   function startLiveSparWithLine(lineObj) {
-    if (!lineObj || !lineObj.steps) return;
+    if (!lineObj || !lineObj.steps || !lineObj.steps.length) return;
     stopAutoPlay();
     var ov = document.getElementById("jc-oa-overlay");
     if (ov) ov.classList.remove("is-open");
 
-    // Only load moves up to the EXACT step the user is currently viewing!
-    // (If user is at step 0, start fresh from Move 1; if at step k, start cleanly at step k)
-    var upto = Math.max(0, Math.min(state.stepIdx || 0, lineObj.steps.length));
-    var sans = lineObj.steps.slice(0, upto).map(function (s) { return s.san; });
     var userSide = (lineObj.side === "black") ? "black" : "white";
-    var synced = false;
 
-    try {
-      // 1. Prefer in-scope Native Bridge V6 (resets premoves, syncs visual board + bot turn cleanly)
-      if (window.__jcNativeBridgeV6 && typeof window.__jcNativeBridgeV6.loadOpening === "function") {
-        var res = window.__jcNativeBridgeV6.loadOpening(sans, userSide);
-        synced = !!(res && res.ok);
-      }
-      // 2. Direct global fallback (game + board + UI refresh)
-      if (!synced && typeof game !== "undefined" && game && typeof game.reset === "function") {
-        game.reset();
-        for (var i = 0; i < sans.length; i++) {
-          game.move(sans[i]);
-        }
-        var targetFen = game.fen();
-        var bObj = (typeof board !== "undefined" && board) ? board : (window.board || window.chessBoard || null);
-        if (bObj) {
-          if (typeof bObj.orientation === "function") bObj.orientation(userSide);
-          if (typeof bObj.position === "function") bObj.position(targetFen, false);
-        }
-        if (typeof window.playerColor !== "undefined") window.playerColor = (userSide === "black" ? "b" : "w");
-        if (typeof window.renderBoard === "function") window.renderBoard();
-        if (typeof window.updateStatus === "function") window.updateStatus();
-        if (typeof window.updateMoveHistory === "function") window.updateMoveHistory();
-        if (typeof window.renderMoveHistory === "function") window.renderMoveHistory();
-        if (typeof window.updateOpeningName === "function") window.updateOpeningName();
-        if (typeof window.updateEvaluation === "function") window.updateEvaluation();
-        synced = !!bObj;
-      }
-    } catch (e) {}
+    fetch("/api/openings/spar/set", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: lineObj.name,
+        eco: lineObj.eco,
+        side: userSide,
+        steps: lineObj.steps
+      })
+    }).catch(function () {});
 
     window.__jcActiveAcademyOpening = {
       eco: lineObj.eco,
       name: lineObj.name + (lineObj.variation ? (": " + lineObj.variation) : ""),
-      plies: upto
+      plies: lineObj.steps.length
     };
 
-    if (synced) {
-      var msg = upto === 0
-        ? ("⚔️ Fresh Game (" + userSide.toUpperCase() + ") — Play " + lineObj.name + " from Move 1!")
-        : ("⚔️ Playing Bot from Move " + Math.ceil(upto / 2) + " (" + lineObj.eco + " " + lineObj.name + ")");
-      showOaToast(msg);
-
-      // Bot move is already triggered inside __jcNativeBridgeV6.loadOpening; skip duplicate call
-      if (false) //
-      setTimeout(function () {
-        try {
-          if (typeof game !== "undefined" && game && !game.game_over()) {
-            var turnSide = game.turn() === "w" ? "white" : "black";
-            if (turnSide !== userSide) {
-              if (typeof makeBestMove === "function") makeBestMove();
-              else if (typeof makeBotMove === "function") makeBotMove();
-              else if (typeof requestBotMove === "function") requestBotMove();
-              else if (typeof getBotMove === "function") getBotMove();
-            }
-          }
-        } catch (e) {}
-      }, 350);
-    } else {
-      showOaToast("⚔️ Opening ready — Tap New Game to start playing vs Bot.");
-    }
+    openRealNewGameSetupForSide(userSide);
+    renderSparBanner(lineObj);
+    showOaToast("⚔️ Pick any Bot & tap Play! Bot will follow " + lineObj.name + " book moves.");
   }
 
   // --- Live Move-by-Move Dynamic ECO & Variation Header Lookup ---
@@ -1131,18 +1153,61 @@
   window.addEventListener("load", mountSidebarOnly);
 })();
 
-
-// --- V6: Live Sync Main Board Theme, Piece Style & Animation Speed (Slowmo) into Academy ---
+// --- V7: Universal Main-Board Theme, Piece Style & Animation Speed Sync ---
 (function () {
-  if (window.__jcOaThemeSyncV6) return;
-  window.__jcOaThemeSyncV6 = true;
+  if (window.__jcOaThemeSyncV7) return;
+  window.__jcOaThemeSyncV7 = true;
+
+  function sampleMainBoardColors() {
+    var lightSels = [
+      '[data-square="a8"]', '[data-sq="a8"]', '.square-a8',
+      '#myBoard .white-1e1d7', '.board-b72b1 .white-1e1d7',
+      '.sq-light', '.square-light', '.light-square', '.white-square'
+    ];
+    var darkSels = [
+      '[data-square="b8"]', '[data-sq="b8"]', '.square-b8',
+      '#myBoard .black-3c85d', '.board-b72b1 .black-3c85d',
+      '.sq-dark', '.square-dark', '.dark-square', '.black-square'
+    ];
+
+    function pickOutsideAcademy(sels) {
+      for (var i = 0; i < sels.length; i++) {
+        var list = document.querySelectorAll(sels[i]);
+        for (var j = 0; j < list.length; j++) {
+          if (list[j].closest && list[j].closest("#jc-oa-overlay")) continue;
+          var bg = window.getComputedStyle(list[j]).backgroundColor;
+          if (bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent") return bg;
+        }
+      }
+      return null;
+    }
+
+    var wc = pickOutsideAcademy(lightSels);
+    var bc = pickOutsideAcademy(darkSels);
+    if (wc && bc && wc !== bc) return { light: wc, dark: bc };
+
+    var allDivs = document.querySelectorAll("div");
+    for (var d = 0; d < allDivs.length; d++) {
+      var box = allDivs[d];
+      if (box.closest && box.closest("#jc-oa-overlay")) continue;
+      if (box.children.length === 64) {
+        var c0 = window.getComputedStyle(box.children[0]).backgroundColor;
+        var c1 = window.getComputedStyle(box.children[1]).backgroundColor;
+        if (c0 && c1 && c0 !== c1 && c0 !== "rgba(0, 0, 0, 0)") {
+          return { light: c0, dark: c1 };
+        }
+      }
+    }
+    return null;
+  }
 
   function getAnimationDurationMs() {
-    var dur = 260; // Smooth unhurried default
+    var dur = 260;
     try {
       var sels = document.querySelectorAll("select");
       for (var i = 0; i < sels.length; i++) {
-        var val = (sels[i].options[sels[i].selectedIndex] && sels[i].options[sels[i].selectedIndex].textContent) || "";
+        var opt = sels[i].options[sels[i].selectedIndex];
+        var val = (opt && opt.textContent) || "";
         if (/Slowmo/i.test(val)) dur = Math.max(dur, 320);
         if (/Slow\s*\(0\.5x\)/i.test(val)) dur = 420;
         else if (/Fast\s*\(2/i.test(val)) dur = 140;
@@ -1165,7 +1230,6 @@
       ".jc-oa-fly-piece { transition: transform " + durMs + "ms cubic-bezier(0.22, 1, 0.36, 1) !important; }\n" +
       ".jc-oa-trail-line { animation-duration: " + Math.round(durMs * 1.75) + "ms !important; }\n";
 
-    // Check if user selected an official Chess.com PNG Board Texture
     var bPref = localStorage.getItem("jc_last_board_style") || "";
     if (bPref.indexOf("chesscom_") === 0) {
       var texUrl = "/static/boards/" + bPref + ".png";
@@ -1173,17 +1237,12 @@
         '#jc-oa-grid { background-image: url("' + texUrl + '") !important; background-size: 100% 100% !important; }\n' +
         '#jc-oa-grid .jc-oa-sq.light, #jc-oa-grid .jc-oa-sq.dark { background-color: transparent !important; }\n';
     } else {
-      // Otherwise sample the EXACT computed light/dark square colors from the Main Board!
-      var wSq = document.querySelector("#myBoard .white-1e1d7, .board-b72b1 .white-1e1d7, .sq-light, .square-light");
-      var bSq = document.querySelector("#myBoard .black-3c85d, .board-b72b1 .black-3c85d, .sq-dark, .square-dark");
-      if (wSq && bSq) {
-        var wc = window.getComputedStyle(wSq).backgroundColor;
-        var bc = window.getComputedStyle(bSq).backgroundColor;
-        if (wc && bc && wc !== "rgba(0, 0, 0, 0)" && bc !== "rgba(0, 0, 0, 0)") {
-          cssRules +=
-            "#jc-oa-grid .jc-oa-sq.light { background-color: " + wc + " !important; color: " + bc + " !important; }\n" +
-            "#jc-oa-grid .jc-oa-sq.dark  { background-color: " + bc + " !important; color: " + wc + " !important; }\n";
-        }
+      var cols = sampleMainBoardColors();
+      if (cols) {
+        cssRules +=
+          "#jc-oa-grid { background-image: none !important; }\n" +
+          "#jc-oa-grid .jc-oa-sq.light { background-color: " + cols.light + " !important; color: " + cols.dark + " !important; }\n" +
+          "#jc-oa-grid .jc-oa-sq.dark  { background-color: " + cols.dark + " !important; color: " + cols.light + " !important; }\n";
       }
     }
 
@@ -1192,5 +1251,5 @@
     }
   }
 
-  setInterval(syncAcademyThemeFromMainBoard, 700);
+  setInterval(syncAcademyThemeFromMainBoard, 500);
 })();

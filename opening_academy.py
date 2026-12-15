@@ -1084,6 +1084,119 @@ def api_identify_opening():
     return jsonify({"ok": True, **best})
 
 
+
+# --- V7 BOOK-GUIDED OPENING SPARRING STATE & BOT HOOK ---
+_ACTIVE_SPAR = {
+    "active": False,
+    "name": "",
+    "eco": "",
+    "side": "white",
+    "steps": [],       # list of {fen_before, uci, san, ply, turn}
+    "fen_map": {},     # normalized 4-field FEN -> step dict
+}
+
+def _norm_fen4(fen):
+    parts = (fen or "").strip().split()
+    return " ".join(parts[:4]) if len(parts) >= 4 else (fen or "").strip()
+
+@opening_bp.route("/api/openings/spar/set", methods=["POST"])
+def api_spar_set():
+    data = request.get_json(silent=True) or {}
+    steps = data.get("steps") or []
+    if not steps:
+        _ACTIVE_SPAR["active"] = False
+        _ACTIVE_SPAR["steps"] = []
+        _ACTIVE_SPAR["fen_map"] = {}
+        return jsonify({"ok": True, "active": False})
+
+    fmap = {}
+    for st in steps:
+        fb = _norm_fen4(st.get("fen_before") or "")
+        if fb and st.get("uci"):
+            fmap[fb] = st
+    _ACTIVE_SPAR["active"] = True
+    _ACTIVE_SPAR["name"] = str(data.get("name") or "Opening")
+    _ACTIVE_SPAR["eco"] = str(data.get("eco") or "")
+    _ACTIVE_SPAR["side"] = str(data.get("side") or "white")
+    _ACTIVE_SPAR["steps"] = steps
+    _ACTIVE_SPAR["fen_map"] = fmap
+    return jsonify({"ok": True, "active": True, "plies": len(steps)})
+
+@opening_bp.route("/api/openings/spar/clear", methods=["POST"])
+def api_spar_clear():
+    _ACTIVE_SPAR["active"] = False
+    _ACTIVE_SPAR["steps"] = []
+    _ACTIVE_SPAR["fen_map"] = {}
+    return jsonify({"ok": True, "active": False})
+
+def _attach_spar_bot_hook(app):
+    @app.after_request
+    def _override_bot_move_for_opening_spar(response):
+        try:
+            if not _ACTIVE_SPAR.get("active"):
+                return response
+            path = (request.path or "").lower()
+            if request.method != "POST" or response.status_code != 200 or not response.is_json:
+                return response
+            if not any(k in path for k in ("move", "bot", "engine", "play")):
+                return response
+            if any(k in path for k in ("puzzle", "analyze", "report", "openings")):
+                return response
+
+            req_data = request.get_json(silent=True) or {}
+            fen = req_data.get("fen")
+            if not fen or not isinstance(fen, str):
+                return response
+
+            key = _norm_fen4(fen)
+            step = _ACTIVE_SPAR["fen_map"].get(key)
+            if not step:
+                # Out of book or line finished -> let bot play freely
+                return response
+
+            res_data = response.get_json(silent=True)
+            if not isinstance(res_data, dict):
+                return response
+
+            move_key = None
+            for k in ("move", "bot_move", "best_move", "uci"):
+                if isinstance(res_data.get(k), str) and len(res_data[k]) in (4, 5):
+                    move_key = k
+                    break
+            if not move_key:
+                return response
+
+            board = chess.Board(fen)
+            book_mv = chess.Move.from_uci(step["uci"])
+            if book_mv not in board.legal_moves:
+                return response
+
+            uci_new = book_mv.uci()
+            san_new = board.san(book_mv)
+            board.push(book_mv)
+
+            res_data[move_key] = uci_new
+            if "uci" in res_data:
+                res_data["uci"] = uci_new
+            if "san" in res_data:
+                res_data["san"] = san_new
+            if "from" in res_data:
+                res_data["from"] = uci_new[:2]
+            if "to" in res_data:
+                res_data["to"] = uci_new[2:4]
+            if "fen" in res_data:
+                res_data["fen"] = board.fen()
+
+            # Auto-clear spar lock once the final move of the opening line is played
+            if step.get("ply", 0) >= len(_ACTIVE_SPAR["steps"]):
+                _ACTIVE_SPAR["active"] = False
+
+            response.set_data(json.dumps(res_data))
+        except Exception:
+            pass
+        return response
+
+
 def register_opening_academy(app):
     init_opening_academy_db(force_reseed=False)
     app.register_blueprint(opening_bp)
