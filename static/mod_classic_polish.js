@@ -608,3 +608,14 @@
     applySelectedAssets();
   }, 450);
 })();
+
+
+// --- G. Make Genuine Chess.com Neo the Default Piece Style ---
+(function () {
+  if (window.__jcDefaultNeoV10) return;
+  window.__jcDefaultNeoV10 = true;
+  var cur = localStorage.getItem("jc_last_piece_style");
+  if (!cur || cur === "classic_neo" || cur === "Classic (Offline)" || cur === "classic_offline") {
+    localStorage.setItem("jc_last_piece_style", "chesscom_neo");
+  }
+})();

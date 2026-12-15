@@ -1,6 +1,10 @@
 {
   "pieces": [
     {
+      "id": "chesscom_neo",
+      "label": "Chess.com Neo (Default)"
+    },
+    {
       "id": "chesscom_neo_wood",
       "label": "Chess.com Neo Wood"
     },
