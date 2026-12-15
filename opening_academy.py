@@ -924,7 +924,7 @@ def api_eco_search():
     conn = _get_conn()
     sql = "SELECT id, eco, full_name, main_name, variation, sub_variation, opening_group, tier, plies, san_moves, final_fen FROM eco_openings WHERE 1=1"
     params = []
-    if tier:
+    if tier and not q:
         sql += " AND tier = ?"
         params.append(tier)
     if group:
@@ -1014,6 +1014,49 @@ def api_eco_detail(eco_id):
         "progress": dict(prog) if prog else {"mastery_pct": 0.0, "reps": 0, "correct_count": 0, "wrong_count": 0},
     }
     return jsonify({"ok": True, "line": line_obj})
+
+
+
+@opening_bp.route("/api/openings/sync_game", methods=["POST"])
+def api_sync_game():
+    data = request.get_json(silent=True) or {}
+    eco = (data.get("eco") or "").strip().upper()[:10]
+    name = (data.get("opening_name") or "").strip()[:140]
+    result = (data.get("result") or "").strip().lower()  # win | loss | draw
+    accuracy = float(data.get("accuracy") or 0.0)
+    dev_ply = int(data.get("deviation_ply") or 0)
+    fen = (data.get("fen") or "").strip()[:120]
+    if not eco and not name:
+        return jsonify({"ok": False, "error": "eco or opening_name required"}), 400
+    if not eco:
+        eco = "GEN"
+
+    now = int(time.time())
+    conn = _get_conn()
+    row = conn.execute("SELECT * FROM opening_match_stats WHERE eco = ?", (eco,)).fetchone()
+    gp = (int(row["games_played"]) + 1) if row else 1
+    w = (int(row["wins"]) + (1 if result == "win" else 0)) if row else (1 if result == "win" else 0)
+    d = (int(row["draws"]) + (1 if result == "draw" else 0)) if row else (1 if result == "draw" else 0)
+    l = (int(row["losses"]) + (1 if result == "loss" else 0)) if row else (1 if result == "loss" else 0)
+    prev_acc = float(row["avg_accuracy"]) if row else 0.0
+    new_acc = round(((prev_acc * (gp - 1)) + accuracy) / float(gp), 1) if accuracy > 0 else prev_acc
+
+    conn.execute("""
+        INSERT OR REPLACE INTO opening_match_stats
+        (eco, opening_name, games_played, wins, draws, losses, avg_accuracy, last_deviation_ply, last_fen, updated_ts)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (eco, name or (row["opening_name"] if row else eco), gp, w, d, l, new_acc, dev_ply, fen, now))
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "eco": eco, "games_played": gp, "wins": w, "draws": d, "losses": l, "avg_accuracy": new_acc})
+
+
+@opening_bp.route("/api/openings/match_stats", methods=["GET"])
+def api_match_stats():
+    conn = _get_conn()
+    rows = [dict(r) for r in conn.execute("SELECT * FROM opening_match_stats ORDER BY updated_ts DESC LIMIT 25").fetchall()]
+    conn.close()
+    return jsonify({"ok": True, "stats": rows})
 
 
 def register_opening_academy(app):

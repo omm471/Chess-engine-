@@ -568,6 +568,7 @@
     var imgs = document.querySelectorAll("img");
     for (var i = 0; i < imgs.length; i++) {
       var img = imgs[i];
+      if (img.closest && img.closest('#jc-oa-overlay')) continue;
       var code = getPieceCodeFromImg(img);
       if (!code) continue;
       var src = img.getAttribute("src") || "";
