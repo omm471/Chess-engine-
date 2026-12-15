@@ -86,7 +86,7 @@
     osc.stop(now + (dur || 0.075) + 0.01);
   }
 
-  function playOaChessSound(san, isWrong, fenAfter) {
+  function playOaChessSound(san, isWrong, fenAfter, fenBefore) {
     try {
       if (isWrong) {
         playWoodClick(0, 130, 0.25, 0.09);
@@ -451,7 +451,7 @@
     var prevIdx = state.stepIdx;
     state.stepIdx = newIdx;
     if (animateStep) {
-      playOaChessSound(animateStep.san, false, animateStep.fen_after);
+      playOaChessSound(animateStep.san, false, animateStep.fen_after, animateStep.fen_before);
     }
     syncTrainerBoardInPlace(animateStep);
     updateTrainerPanelOnly();
@@ -796,7 +796,7 @@
         stopAutoPlay();
         if (state.stepIdx > 0) {
           var prevMv = steps[state.stepIdx - 1];
-          playOaChessSound(prevMv ? prevMv.san : "e4", false, prevMv ? prevMv.fen_after : "");
+          playOaChessSound(prevMv ? prevMv.san : "e4", false, prevMv ? prevMv.fen_after : "", prevMv ? prevMv.fen_before : "");
           advanceStepAnimated(state.stepIdx - 1, null);
         }
       };

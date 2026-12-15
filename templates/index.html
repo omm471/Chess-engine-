@@ -578,7 +578,7 @@
         .eval-graph-canvas { display: block; width: 100%; cursor: pointer; background: #181715; border-radius: 4px; }
     </style>
   <link rel="stylesheet" href="/static/mod_classic_polish.css?v=17">
-  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=10">
+  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=13">
 </head>
 <body class="theme-green">
 
@@ -2117,43 +2117,56 @@
 
 
 
-// --- JOHNNY_NATIVE_BRIDGE_V10 ---
-window.__jcNativeBridgeV7 = window.__jcNativeBridgeV10 = (function () {
-  function playNativeSound(kind, san, fenAfter) {
+
+// --- JOHNNY_NATIVE_BRIDGE_V13 ---
+window.__jcNativeBridgeV7 = window.__jcNativeBridgeV13 = (function () {
+  function playNativeSound(kind, san, fenAfter, fenBefore) {
     try {
       var s = String(san || ""), k = String(kind || "move").toLowerCase();
       var isM = s.indexOf("#") !== -1 || k === "game-end" || k === "mate";
       var isCh = !isM && (s.indexOf("+") !== -1 || k === "check");
       var isCa = /^O-O/.test(s) || k === "castle";
       var isCp = s.indexOf("x") !== -1 || k === "capture";
-      var sType = isM ? "checkmate" : (isCh ? "check" : (isCa ? "castle" : (isCp ? "capture" : "move")));
 
-      // Direct Chessis sound pack player if exposed
-      if (typeof playChessisSound === "function") { playChessisSound(sType); return true; }
-      if (typeof playPackSound === "function") { playPackSound(sType); return true; }
-      if (typeof playSoundEffect === "function") { playSoundEffect(sType); return true; }
+      // Build a genuine chess.js move object so playSoundForHistoryRec gets authentic flags/captured/in_check
+      var realMv = null, postFen = fenAfter || "";
+      if (typeof Chess === "function" && fenBefore && s) {
+        try {
+          var c = new Chess(fenBefore);
+          realMv = c.move(s);
+          if (realMv) {
+            postFen = c.fen();
+            isM = c.in_checkmate();
+            isCh = !isM && c.in_check();
+            isCa = (realMv.flags && (realMv.flags.indexOf("k") !== -1 || realMv.flags.indexOf("q") !== -1));
+            isCp = !!realMv.captured;
+          }
+        } catch (e) {}
+      }
 
       if (typeof playSoundForHistoryRec === "function") {
         var fs = s || (isCa ? "O-O" : (isCp ? "exd4" : (isCh ? "Qh5+" : (isM ? "Nd5#" : "e4"))));
-        var flg = isCa ? (fs.indexOf("O-O-O") === 0 ? "q" : "k") : (isCp ? "c" : "n");
-        var mvObj = {
+        var flg = realMv ? realMv.flags : (isCa ? (fs.indexOf("O-O-O") === 0 ? "q" : "k") : (isCp ? "c" : "n"));
+        var mvObj = realMv || {
           san: fs, flags: flg, captured: isCp ? "p" : undefined,
           from: isCa ? "e1" : "e2", to: isCa ? (flg === "q" ? "c1" : "g1") : "e4",
           color: "w", piece: isCa ? "k" : "p"
         };
         playSoundForHistoryRec({
-          san: fs, fen: fenAfter || "", uci: mvObj.from + mvObj.to,
+          san: fs, fen: postFen, uci: mvObj.from + mvObj.to,
           from: mvObj.from, to: mvObj.to, flags: flg, move: mvObj,
-          captured: isCp ? "p" : undefined, isCapture: isCp, capture: isCp,
+          captured: mvObj.captured, isCapture: isCp, capture: isCp,
           isCastle: isCa, castle: isCa, isCheck: isCh, check: isCh,
-          isMate: isM, mate: isM, sound: sType, sfx: sType, type: sType, event: sType
+          isMate: isM, mate: isM
         });
         return true;
       }
     } catch (e) {}
     return false;
   }
+
   function nf3(f) { var x = String(f || "").trim().split(/\s+/); return x.length >= 3 ? x.slice(0, 3).join(" ") : x.join(" "); }
+
   function doUndo() {
     try { if (typeof isBotThinking !== "undefined") isBotThinking = false; } catch (e) {}
     try { if (typeof botThinking !== "undefined") botThinking = false; } catch (e) {}
@@ -2163,6 +2176,7 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV10 = (function () {
       if (/^(?:↩\s*)?Undo$/i.test(t) || /Takeback/i.test(t)) { btns[i].click(); return; }
     }
   }
+
   function getFen(b) {
     if (!b) return "";
     if (typeof b === "string") {
@@ -2171,6 +2185,7 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV10 = (function () {
     } else if (typeof b.get === "function") return b.get("fen") || "";
     return "";
   }
+
   function blockOffBook(url, body, fetchRef) {
     var sp = window.__jcStrictSpar;
     if (!sp || !sp.active || !sp.steps || !/\/(api\/bot-move|ai_move)\b/i.test(String(url || ""))) return false;
@@ -2197,8 +2212,9 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV10 = (function () {
     }
     return false;
   }
-  if (!window.__jcNetGuard12) {
-    window.__jcNetGuard12 = true;
+
+  if (!window.__jcNetGuard13) {
+    window.__jcNetGuard13 = true;
     if (window.fetch) {
       var _f = window.fetch.bind(window);
       window.fetch = function (inp, init) {
@@ -2215,7 +2231,7 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV10 = (function () {
   }
   return { playSound: playNativeSound };
 })();
-// --- END_JOHNNY_NATIVE_BRIDGE_V10 ---
+// --- END_JOHNNY_NATIVE_BRIDGE_V13 ---
 </script>
     
     <div id="opening-preview-modal" class="modal-overlay" style="display: none; z-index: 12000;">
@@ -3230,7 +3246,7 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV10 = (function () {
 </script>
 
   <script src="/static/mod_classic_polish.js?v=17"></script>
-  <script src="/static/opening_academy_ui.js?v=12"></script>
+  <script src="/static/opening_academy_ui.js?v=13"></script>
 
 
 
