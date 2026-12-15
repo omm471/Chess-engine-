@@ -863,48 +863,127 @@
         var fam = btn.getAttribute("data-var-family");
         var card = btn.closest(".jc-oa-card");
         if (!card) return;
-        var ex = card.querySelector(".jc-oa-var-box");
-        if (ex) { ex.remove(); return; }
+
+        // Toggle off if already open & free memory immediately
+        var existingHere = card.querySelector(".jc-oa-var-box");
+        if (existingHere) {
+          if (existingHere._jcCleanup) existingHere._jcCleanup();
+          existingHere.remove();
+          return;
+        }
+
+        // Close any other open variation drawer so only 1 stays in RAM on Win7 32-bit
+        document.querySelectorAll("#jc-oa-overlay .jc-oa-var-box").forEach(function (other) {
+          if (other._jcCleanup) other._jcCleanup();
+          other.remove();
+        });
+
         var box = document.createElement("div");
         box.className = "jc-oa-var-box";
-        box.innerHTML = '<div style="font-size:11px;color:#a9d18e;">Loading all variations...</div>';
+        box.innerHTML = '<div style="font-size:11px;color:#a9d18e;">Loading variations...</div>';
         card.appendChild(box);
+
         fetch("/api/openings/variations?name=" + encodeURIComponent(fam) + "&limit=250")
           .then(function (r) { return r.json(); })
           .then(function (d) {
-            var list = (d && d.variations) ? d.variations : [];
-            if (!list.length) { box.innerHTML = '<div style="font-size:11px;color:#9e9a92;">No extra variations found.</div>'; return; }
-            var headHtml =
-              '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">' +
-                '<span style="font-size:11px;font-weight:800;color:#a9d18e;">All ' + list.length + ' Variations</span>' +
-                '<input type="text" class="jc-oa-var-flt" placeholder="Filter variation..." style="background:#141311;color:#fff;border:1px solid #3c3934;border-radius:5px;padding:3px 7px;font-size:11px;width:145px;"/>' +
-              '</div><div class="jc-oa-var-list" style="display:flex;flex-direction:column;gap:6px;"></div>';
-            box.innerHTML = headHtml;
-            var listEl = box.querySelector(".jc-oa-var-list");
-            function drawVars(qStr) {
-              var ql = (qStr || "").toLowerCase().trim();
-              var filtered = ql ? list.filter(function (v) {
-                return (v.eco + " " + v.variation + " " + (v.sub_variation || "") + " " + v.san_moves).toLowerCase().indexOf(ql) !== -1;
-              }) : list;
-              listEl.innerHTML = filtered.map(function (v) {
-                return '<div class="jc-oa-var-item">' +
-                  '<div style="min-width:0;flex:1;">' +
-                    '<div class="jc-oa-var-title">' + escapeHtml(v.eco + " · " + v.variation + (v.sub_variation ? (" — " + v.sub_variation) : "")) + '</div>' +
-                    '<div class="jc-oa-var-sub">' + escapeHtml(v.san_moves) + ' · W ' + Math.round(v.w_pct || 46) + '% / D ' + Math.round(v.d_pct || 21) + '% / B ' + Math.round(v.b_pct || 33) + '%</div>' +
-                  '</div>' +
-                  '<div style="display:flex;gap:4px;flex:0 0 auto;">' +
-                    '<button type="button" class="jc-oa-btn primary" data-v-eco="' + v.id + '" data-v-mode="learn" style="padding:4px 8px;font-size:11px;">Learn</button>' +
-                    '<button type="button" class="jc-oa-btn subtle" data-v-eco="' + v.id + '" data-v-mode="drill" style="padding:4px 8px;font-size:11px;">Drill</button>' +
-                  '</div>' +
-                '</div>';
-              }).join("");
-              listEl.querySelectorAll("[data-v-eco]").forEach(function (vb) {
-                vb.onclick = function () { openLine(vb.getAttribute("data-v-eco"), vb.getAttribute("data-v-mode"), true); };
-              });
+            if (!box.parentNode) return;
+            var allList = (d && d.variations) ? d.variations : [];
+            if (!allList.length) {
+              box.innerHTML = '<div style="font-size:11px;color:#9e9a92;">No extra variations found.</div>';
+              return;
             }
-            drawVars("");
-            box.querySelector(".jc-oa-var-flt").oninput = function (e) { drawVars(e.target.value); };
-          }).catch(function () { box.innerHTML = '<div style="font-size:11px;color:#ff8a84;">Failed to load variations.</div>'; });
+
+            var filtered = allList;
+            var ROW_H = 62; // 56px card + 6px gap (fixed height for zero-jump virtualization)
+            var lastRange = "";
+            var rafPending = false;
+
+            box.innerHTML =
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+                '<span class="jc-oa-var-cnt" style="font-size:11px;font-weight:800;color:#a9d18e;">All ' + allList.length + ' Variations</span>' +
+                '<input type="text" class="jc-oa-var-flt" placeholder="Filter variation..." style="background:#141311;color:#fff;border:1px solid #3c3934;border-radius:5px;padding:3px 7px;font-size:11px;width:145px;"/>' +
+              '</div>' +
+              '<div class="jc-oa-var-scroll">' +
+                '<div class="jc-v-top" style="height:0px;"></div>' +
+                '<div class="jc-v-win"></div>' +
+                '<div class="jc-v-bot" style="height:0px;"></div>' +
+              '</div>';
+
+            var scroller = box.querySelector(".jc-oa-var-scroll");
+            var topSp = box.querySelector(".jc-v-top");
+            var winEl = box.querySelector(".jc-v-win");
+            var botSp = box.querySelector(".jc-v-bot");
+            var cntEl = box.querySelector(".jc-oa-var-cnt");
+            var fltInp = box.querySelector(".jc-oa-var-flt");
+
+            function renderVisibleWindow(force) {
+              if (!scroller || !winEl) return;
+              var st = scroller.scrollTop || 0;
+              var vh = scroller.clientHeight || 280;
+              var startIdx = Math.max(0, Math.floor(st / ROW_H) - 2);
+              var visCount = Math.ceil(vh / ROW_H) + 4;
+              var endIdx = Math.min(filtered.length, startIdx + visCount);
+              var rangeKey = startIdx + ":" + endIdx + ":" + filtered.length;
+              if (!force && rangeKey === lastRange) return;
+              lastRange = rangeKey;
+
+              topSp.style.height = (startIdx * ROW_H) + "px";
+              botSp.style.height = (Math.max(0, filtered.length - endIdx) * ROW_H) + "px";
+
+              var html = "";
+              for (var i = startIdx; i < endIdx; i++) {
+                var v = filtered[i];
+                html +=
+                  '<div class="jc-oa-var-item">' +
+                    '<div style="min-width:0;flex:1;">' +
+                      '<div class="jc-oa-var-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(v.eco + " · " + v.variation + (v.sub_variation ? (" — " + v.sub_variation) : "")) + '</div>' +
+                      '<div class="jc-oa-var-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(v.san_moves) + ' · W ' + Math.round(v.w_pct || 46) + '% / D ' + Math.round(v.d_pct || 21) + '% / B ' + Math.round(v.b_pct || 33) + '%</div>' +
+                    '</div>' +
+                    '<div style="display:flex;gap:4px;flex:0 0 auto;">' +
+                      '<button type="button" class="jc-oa-btn primary" data-v-eco="' + v.id + '" data-v-mode="learn" style="padding:4px 8px;font-size:11px;">Learn</button>' +
+                      '<button type="button" class="jc-oa-btn subtle" data-v-eco="' + v.id + '" data-v-mode="drill" style="padding:4px 8px;font-size:11px;">Drill</button>' +
+                    '</div>' +
+                  '</div>';
+              }
+              winEl.innerHTML = html;
+            }
+
+            // Event delegation: single click listener instead of hundreds of per-button closures!
+            winEl.onclick = function (ev) {
+              var b = ev.target && ev.target.closest("[data-v-eco]");
+              if (!b) return;
+              openLine(b.getAttribute("data-v-eco"), b.getAttribute("data-v-mode"), true);
+            };
+
+            scroller.onscroll = function () {
+              if (rafPending) return;
+              rafPending = true;
+              requestAnimationFrame(function () {
+                rafPending = false;
+                renderVisibleWindow(false);
+              });
+            };
+
+            fltInp.oninput = function (e) {
+              var ql = (e.target.value || "").toLowerCase().trim();
+              filtered = ql ? allList.filter(function (v) {
+                return (v.eco + " " + v.variation + " " + (v.sub_variation || "") + " " + v.san_moves).toLowerCase().indexOf(ql) !== -1;
+              }) : allList;
+              cntEl.textContent = ql ? (filtered.length + " / " + allList.length + " Vars") : ("All " + allList.length + " Variations");
+              scroller.scrollTop = 0;
+              renderVisibleWindow(true);
+            };
+
+            box._jcCleanup = function () {
+              allList = null;
+              filtered = null;
+              if (winEl) winEl.innerHTML = "";
+            };
+
+            renderVisibleWindow(true);
+          }).catch(function () {
+            if (box.parentNode) box.innerHTML = '<div style="font-size:11px;color:#ff8a84;">Failed to load variations.</div>';
+          });
       };
     });
   }
