@@ -1,15 +1,42 @@
-/* JOHNNY_CLASSIC_CHESSCOM_POLISH_JS v5 */
+/* JOHNNY_CLASSIC_CHESSCOM_POLISH_JS v6 */
 (function () {
-  if (window.__johnnyClassicV5) return;
-  window.__johnnyClassicV5 = true;
+  if (window.__johnnyClassicV6) return;
+  window.__johnnyClassicV6 = true;
 
-  // --- A. True Edge-to-Edge Mobile Board Stretch & Resize ---
-  function stretchBoardEdgeToEdge() {
+  var NEO_PIECES_READY = true;
+  var VALID_PIECE = /\b([wb][KQRBNP])\.(png|svg)/i;
+
+  // --- A. Apply Offline Neo-Style HD SVG Pieces to Board & Dragged Pieces ---
+  function upgradePiecesToClassicNeo() {
+    if (!NEO_PIECES_READY) return;
+    try {
+      var imgs = document.querySelectorAll('#myBoard img, img.piece-417db');
+      for (var i = 0; i < imgs.length; i++) {
+        var img = imgs[i];
+        var src = img.getAttribute("src") || "";
+        if (!src || src.indexOf("/static/pieces/classic_neo/") !== -1) continue;
+        var m = src.match(VALID_PIECE);
+        if (m) {
+          var code = m[1][0].toLowerCase() + m[1][1].toUpperCase();
+          img.setAttribute("src", "/static/pieces/classic_neo/" + code + ".svg");
+        }
+      }
+    } catch (e) {}
+  }
+
+  // Observe DOM so newly dropped/moved/promoted pieces immediately use Neo HD SVGs
+  try {
+    var obs = new MutationObserver(function () { upgradePiecesToClassicNeo(); });
+    obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
+  } catch (e) {}
+
+  // --- B. Edge-to-Edge Mobile Unlock + Desktop Puzzles Layout Cleanup ---
+  function fixBoardAndDesktopLayout() {
     try {
       var mb = document.getElementById("myBoard");
       if (mb && window.innerWidth <= 768) {
         var p = mb.parentElement;
-        for (var k = 0; k < 4 && p && p.tagName !== "BODY"; k++) {
+        while (p && p.tagName !== "BODY") {
           p.style.paddingLeft = "0px";
           p.style.paddingRight = "0px";
           p.style.marginLeft = "0px";
@@ -17,52 +44,76 @@
           p.style.maxWidth = "100vw";
           p = p.parentElement;
         }
-        // Exact multiple of 8 close to full viewport width keeps squares crisp & drag/drop aligned
-        var exactW = Math.floor(window.innerWidth / 8) * 8;
-        mb.style.width = exactW + "px";
+        mb.style.width = "100vw";
         mb.style.maxWidth = "100vw";
-        mb.style.margin = "0 auto";
+        mb.style.margin = "0";
       } else if (mb) {
         mb.style.width = "";
         mb.style.maxWidth = "";
         mb.style.margin = "";
+
+        // Desktop: fix giant vertical gap above chessboard when Puzzles panel is open
+        var p2 = mb.parentElement;
+        for (var k = 0; k < 4 && p2 && p2.tagName !== "BODY"; k++) {
+          var cs = getComputedStyle(p2);
+          if (cs.display === "flex" && cs.flexDirection === "column" && (cs.justifyContent === "center" || cs.justifyContent === "space-between")) {
+            p2.style.justifyContent = "flex-start";
+          }
+          p2 = p2.parentElement;
+        }
       }
+
+      // Vertically center the Puzzles header row & its 📜 ⚙️ X buttons cleanly
+      var divs = document.querySelectorAll("div");
+      for (var i = 0; i < divs.length; i++) {
+        var d = divs[i];
+        if (!d.offsetParent || d.offsetHeight > 110 || d.offsetHeight < 24) continue;
+        var tx = d.textContent || "";
+        if (tx.indexOf("Puzzles") !== -1 && tx.indexOf("🏆") !== -1) {
+          d.style.alignItems = "center";
+          d.querySelectorAll("button").forEach(function (b) {
+            b.style.alignSelf = "center";
+            b.style.marginTop = "0";
+            b.style.marginBottom = "0";
+          });
+          break;
+        }
+      }
+
       if (typeof board !== "undefined" && board && typeof board.resize === "function") {
         board.resize();
       }
+      upgradePiecesToClassicNeo();
     } catch (e) {}
   }
 
   window.addEventListener("load", function () {
-    setTimeout(stretchBoardEdgeToEdge, 150);
-    setTimeout(stretchBoardEdgeToEdge, 650);
+    setTimeout(fixBoardAndDesktopLayout, 150);
+    setTimeout(fixBoardAndDesktopLayout, 650);
   });
   window.addEventListener("resize", function () {
     clearTimeout(window.__jcResT);
-    window.__jcResT = setTimeout(stretchBoardEdgeToEdge, 120);
+    window.__jcResT = setTimeout(fixBoardAndDesktopLayout, 120);
   });
 
-  // --- B. Rock-Solid Eval ON/OFF Toggle (Works on Mobile, Desktop & Puzzles Checkbox) ---
+  // --- C. Rock-Solid Eval ON/OFF Toggle ---
   function getVerticalBarEl() {
     return document.getElementById("eval-bar-container") || document.getElementById("eval-bar");
   }
 
   function applyEvalVisibility(show, fromTactics) {
     document.body.classList.toggle("jc-eval-hidden", !show);
-    if (!fromTactics) {
-      localStorage.setItem("jc_global_eval_bar", show ? "on" : "off");
-    }
+    if (!fromTactics) localStorage.setItem("jc_global_eval_bar", show ? "on" : "off");
     var btn = document.getElementById("jc-eval-toggle-btn");
     if (btn) {
       btn.textContent = show ? "Eval: ON" : "Eval: OFF";
       btn.classList.toggle("is-on", show);
     }
-    // On Desktop, ensure inline style.display='none' does not block when user turns ON
     var vBar = getVerticalBarEl();
     if (vBar && window.innerWidth > 768) {
       vBar.style.display = show ? "flex" : "none";
     }
-    setTimeout(stretchBoardEdgeToEdge, 60);
+    setTimeout(fixBoardAndDesktopLayout, 60);
   }
 
   function mountHeaderEvalBtn() {
@@ -78,42 +129,34 @@
     btn.onclick = function () {
       var nowShow = document.body.classList.contains("jc-eval-hidden");
       applyEvalVisibility(nowShow, false);
-      // Also sync Puzzles Eval Bar checkbox if open
       document.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
         var box = cb.closest("label, div");
         var par = box && box.parentElement;
         var txt = ((box && box.textContent) || "") + " " + ((par && par.textContent) || "");
-        if (/Eval\s*Bar/i.test(txt) && txt.length < 40 && cb.checked !== nowShow) {
-          cb.click();
-        }
+        if (/Eval\s*Bar/i.test(txt) && txt.length < 40 && cb.checked !== nowShow) cb.click();
       });
     };
     header.appendChild(btn);
     applyEvalVisibility(saved, false);
   }
 
-  // Detect Puzzles "Eval Bar" checkbox click reliably (walks up 3 ancestor levels)
   document.addEventListener("change", function (e) {
     var inp = e.target;
     if (!inp || inp.type !== "checkbox") return;
     var node = inp;
-    var isEvalCb = false;
     for (var i = 0; i < 3 && node; i++) {
       var t = (node.textContent || "").trim();
       if (/Eval\s*Bar/i.test(t) && t.length < 45) {
-        isEvalCb = true;
+        applyEvalVisibility(!!inp.checked, true);
         break;
       }
       node = node.parentElement;
     }
-    if (isEvalCb) {
-      applyEvalVisibility(!!inp.checked, true);
-    }
   }, true);
 
-  // --- C. Pure Classic Horizontal Black/White Eval Bar below White Player (Mobile Only) ---
+  // --- D. Pure Classic Horizontal Black/White Eval Bar below White Player (Mobile Only) ---
   function findMobileEvalAnchor() {
-    var boardEl = document.getElementById("myBoard") || document.querySelector(".board-b72b1");
+    var boardEl = document.getElementById("myBoard");
     var boardBottom = boardEl ? boardEl.getBoundingClientRect().bottom : 0;
     var divs = document.querySelectorAll("div");
     for (var i = 0; i < divs.length; i++) {
@@ -122,9 +165,7 @@
       var r = el.getBoundingClientRect();
       if (r.top >= boardBottom - 10 && r.height >= 26 && r.height <= 90) {
         var tx = (el.textContent || "").trim();
-        if (/White/i.test(tx) && (/ELO/i.test(tx) || /\d{2}:\d{2}/.test(tx))) {
-          return el;
-        }
+        if (/White/i.test(tx) && (/ELO/i.test(tx) || /\d{2}:\d{2}/.test(tx))) return el;
       }
     }
     return boardEl ? (boardEl.parentElement || boardEl) : null;
@@ -171,7 +212,7 @@
     }
   }
 
-  // --- D. Analysis / Replay Sounds (Castle, Check, Checkmate, Capture) ---
+  // --- E. Analysis / Replay Sounds (Castle, Check, Checkmate, Capture) ---
   var _ctx = null;
   function getAudioCtx() {
     var AC = window.AudioContext || window.webkitAudioContext;
@@ -261,7 +302,7 @@
     }
   }
 
-  // --- E. PGN Header [WhiteElo] & [BlackElo] Display ---
+  // --- F. PGN Header [WhiteElo] & [BlackElo] Display ---
   window.__jcPgnHeaders = null;
   function parsePgnHeaders(pgnText) {
     if (!pgnText || pgnText.indexOf("[") === -1) return null;
@@ -321,15 +362,31 @@
     }
   }, true);
 
+  // --- G. Keep #j-inline-puzzle-counter ALWAYS in the Board Column (NEVER inside Move History sidebar!) ---
+  function keepPuzzleHudInBoardColumn() {
+    var hud = document.getElementById("j-inline-puzzle-counter");
+    if (!hud || hud.style.display === "none") return;
+    var parText = (hud.parentElement && hud.parentElement.textContent) || "";
+    if (parText.indexOf("MOVE HISTORY") !== -1) {
+      // Relocate cleanly directly below the Puzzles header panel (in board column)
+      var mb = document.getElementById("myBoard");
+      var boardBox = mb && (mb.closest(".board-wrapper, #board-wrapper") || mb.parentElement);
+      if (boardBox && boardBox.parentNode) {
+        boardBox.parentNode.insertBefore(hud, boardBox);
+      }
+    }
+  }
+
   var _lastTacticsEvalPref = localStorage.getItem("jc_tactics_eval_bar");
   setInterval(function () {
     mountHeaderEvalBtn();
     mountPureMobileEvalBar();
     syncHorizontalEvalBar();
     scanAnalysisMoveForSound();
+    upgradePiecesToClassicNeo();
+    keepPuzzleHudInBoardColumn();
     if (window.__jcPgnHeaders) applyPgnElosToBoard();
 
-    // Sync cleanly if Puzzles toggles localStorage("jc_tactics_eval_bar")
     var curPref = localStorage.getItem("jc_tactics_eval_bar");
     if (curPref !== _lastTacticsEvalPref) {
       _lastTacticsEvalPref = curPref;
