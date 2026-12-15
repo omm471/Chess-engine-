@@ -1118,7 +1118,6 @@ def api_spar_clear():
     return jsonify({"ok": True, "active": False})
 
 def _attach_spar_bot_hook(app):
-    @app.after_request
     def _override_bot_move_for_opening_spar(response):
         try:
             if not _ACTIVE_SPAR.get("active") or request.method != "POST" or response.status_code != 200 or not response.is_json:
@@ -1164,9 +1163,9 @@ def _attach_spar_bot_hook(app):
                 for k, v in list(d.items()):
                     if isinstance(v, dict): _patch(v)
                     elif isinstance(v, str):
-                        if (orig_uci and v == orig_uci) or k in ("move", "bot_move", "best_move", "bestmove", "uci", "move_uci", "engine_move"):
+                        if (orig_uci and v == orig_uci) or k in ("move", "bot_move", "best_move", "bestmove", "uci", "move_uci", "engine_move", "best_uci"):
                             d[k] = uci_new
-                        elif (orig_san and v == orig_san) or k in ("san", "move_san", "bot_san"):
+                        elif (orig_san and v == orig_san) or k in ("san", "move_san", "bot_san", "best_san"):
                             d[k] = san_new
                         elif (orig_fen and v == orig_fen) or k in ("fen", "new_fen", "fen_after"):
                             d[k] = fen_new
@@ -1175,6 +1174,9 @@ def _attach_spar_bot_hook(app):
                         elif k == "to" and len(v) == 2 and v[0] in "abcdefgh" and v[1] in "12345678":
                             d[k] = uci_new[2:4]
             _patch(res_data)
+            if "opening_name" in res_data: res_data["opening_name"] = _ACTIVE_SPAR.get("name") or res_data["opening_name"]
+            if "opening_name_localized" in res_data: res_data["opening_name_localized"] = _ACTIVE_SPAR.get("name") or res_data["opening_name_localized"]
+            if "source" in res_data: res_data["source"] = "book"
             if step.get("ply", 0) >= len(_ACTIVE_SPAR["steps"]):
                 _ACTIVE_SPAR["active"] = False
             print(f"[SPAR OVERRIDE] {path}: {orig_uci} -> {uci_new} ({san_new})")
@@ -1182,8 +1184,10 @@ def _attach_spar_bot_hook(app):
         except Exception as ex:
             print("[SPAR HOOK ERR]", ex)
         return response
+    app.after_request_funcs.setdefault(None, []).insert(0, _override_bot_move_for_opening_spar)
 
 
 def register_opening_academy(app):
     init_opening_academy_db(force_reseed=False)
     app.register_blueprint(opening_bp)
+    _attach_spar_bot_hook(app)

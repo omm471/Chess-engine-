@@ -86,73 +86,25 @@
     osc.stop(now + (dur || 0.075) + 0.01);
   }
 
-  function playOaChessSound(san, isWrong, fenAfter, fenBefore) {
+  function playOaChessSound(san, isWrong) {
     try {
       if (isWrong) {
+        if (typeof window.playSnd === "function") { window.playSnd("illegal"); return; }
         playWoodClick(0, 130, 0.25, 0.09);
-        playWoodClick(0.08, 100, 0.25, 0.11);
         return;
       }
       var s = String(san || "");
-      var isMate = s.indexOf("#") !== -1;
-      var isCheck = !isMate && s.indexOf("+") !== -1;
-      var isCastle = /^O-O(-O)?/.test(s);
-      var isCap = s.indexOf("x") !== -1;
-
-      // 1. Always use Main App's active Sound Theme Pack (e.g. Chess.com Original) first!
-      if (window.__jcNativeBridgeV7 && typeof window.__jcNativeBridgeV7.playSound === "function") {
-        var nativeKey = isMate ? "game-end" : (isCheck ? "check" : (isCastle ? "castle" : (isCap ? "capture" : "move")));
-        if (window.__jcNativeBridgeV7.playSound(nativeKey, s)) return;
-      }
-      if (typeof window.playSound === "function") {
-        if (isMate) window.playSound("game-end");
-        else if (isCheck) window.playSound("check");
-        else if (isCastle) window.playSound("castle");
-        else if (isCap) window.playSound("capture");
-        else window.playSound("move");
+      var sType = "move";
+      if (s.indexOf("#") !== -1) sType = "gameover";
+      else if (s.indexOf("+") !== -1) sType = "check";
+      else if (/^O-O(-O)?/.test(s)) sType = "castle";
+      else if (s.indexOf("=") !== -1) sType = "promote";
+      else if (s.indexOf("x") !== -1) sType = "capture";
+      if (typeof window.playSnd === "function") {
+        window.playSnd(sType);
         return;
       }
-      if (typeof window.playMoveSound === "function") {
-        window.playMoveSound(isCap ? "capture" : (isCastle ? "castle" : "move"));
-        return;
-      }
-
-      if (isCastle) {
-        playWoodClick(0.00, 195, 0.46, 0.06);
-        playWoodClick(0.095, 148, 0.50, 0.065);
-      } else if (isMate) {
-        playWoodClick(0.00, 140, 0.52, 0.07);
-        var ctx = getOaCtx();
-        if (ctx) {
-          [523.25, 659.25, 783.99, 1046.5].forEach(function (f, idx) {
-            var osc = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 0.04 + idx * 0.07;
-            osc.type = "triangle";
-            osc.frequency.setValueAtTime(f, t);
-            g.gain.setValueAtTime(0.28, t);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
-            osc.connect(g); g.connect(ctx.destination);
-            osc.start(t); osc.stop(t + 0.32);
-          });
-        }
-      } else if (isCheck) {
-        playWoodClick(0.00, 165, 0.40, 0.06);
-        var ctx2 = getOaCtx();
-        if (ctx2) {
-          [660, 880].forEach(function (f, idx) {
-            var osc = ctx2.createOscillator(), g = ctx2.createGain(), t = ctx2.currentTime + idx * 0.055;
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(f, t);
-            g.gain.setValueAtTime(0.22, t);
-            g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-            osc.connect(g); g.connect(ctx2.destination);
-            osc.start(t); osc.stop(t + 0.14);
-          });
-        }
-      } else if (isCap) {
-        playWoodClick(0.00, 130, 0.56, 0.075);
-      } else {
-        playWoodClick(0.00, 185, 0.40, 0.058);
-      }
+      playWoodClick(0.00, sType === "capture" ? 130 : 185, 0.42, 0.06);
     } catch (e) {}
   }
 
@@ -309,55 +261,18 @@
   }
 
   function openRealNewGameSetupForSide(wantSide) {
-    var clicked = false;
-    var btns = document.querySelectorAll("button, a");
-    for (var i = 0; i < btns.length; i++) {
-      var b = btns[i];
-      if (!b.offsetParent) continue;
-      var t = (b.textContent || "").replace(/\s+/g, " ").trim();
-      if (/^New Game(\s*Setup)?$/i.test(t) || /^➕\s*New Game Setup/i.test(t)) {
-        b.click();
-        clicked = true;
-        break;
-      }
+    if (typeof window.openSetupModal === "function") {
+      window.openSetupModal();
     }
-    if (!clicked) {
-      for (var j = 0; j < btns.length; j++) {
-        var t2 = (btns[j].textContent || "").replace(/\s+/g, " ").trim();
-        if (/New Game Setup/i.test(t2)) {
-          btns[j].click();
-          clicked = true;
-          break;
-        }
-      }
-    }
-
     setTimeout(function () {
-      var modalNodes = document.querySelectorAll("div, button");
-      for (var k = 0; k < modalNodes.length; k++) {
-        var el = modalNodes[k];
-        if (!el.offsetParent || el.children.length > 3) continue;
-        var tx = (el.textContent || "").trim().toLowerCase();
-        if (tx === wantSide && el.offsetWidth > 45 && el.offsetWidth < 160) {
-          el.click();
-          break;
-        }
+      var mSel = document.getElementById("setup-mode");
+      if (mSel && mSel.value !== "pvb" && mSel.value !== "pvb_unrated") {
+        mSel.value = "pvb";
+        if (typeof window.toggleSetupMode === "function") window.toggleSetupMode();
       }
-      var cbs = document.querySelectorAll('input[type="checkbox"]');
-      for (var c = 0; c < cbs.length; c++) {
-        var par = cbs[c].parentElement;
-        if (par && /Different Opening/i.test(par.textContent || "") && cbs[c].checked) {
-          cbs[c].click();
-        }
-      }
-      var cbs = document.querySelectorAll('input[type="checkbox"]');
-      for (var c = 0; c < cbs.length; c++) {
-        var par = cbs[c].parentElement;
-        if (par && /Different Opening/i.test(par.textContent || "") && cbs[c].checked) {
-          cbs[c].click();
-        }
-      }
-    }, 150);
+      var rad = document.querySelector('input[name="play_color"][value="' + (wantSide === "black" ? "b" : "w") + '"]');
+      if (rad) { rad.checked = true; rad.dispatchEvent(new Event("change", { bubbles: true })); }
+    }, 120);
   }
 
   function startLiveSparWithLine(lineObj) {

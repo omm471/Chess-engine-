@@ -928,6 +928,27 @@ function executeHumanMove(fromSq, toSq, promoPiece = null) {
         }
     }
 
+    // Opening Academy Strict Book-Locked Sparring Guard (Pre-move, Zero Bot Glitch)
+    if (!isAnalysisBranchMode && window.__jcStrictSpar && window.__jcStrictSpar.active && Array.isArray(window.__jcStrictSpar.steps)) {
+        let sp = window.__jcStrictSpar;
+        let nf3 = function(f) { let p = String(f || '').trim().split(/\s+/); return p.length >= 3 ? p.slice(0, 3).join(' ') : p.join(' '); };
+        let cur3 = nf3(game.fen()), expected = null, expIdx = -1;
+        for (let si = 0; si < sp.steps.length; si++) {
+            if (nf3(sp.steps[si].fen_before) === cur3) { expected = sp.steps[si]; expIdx = si; break; }
+        }
+        if (expected) {
+            let want4 = String(expected.uci || '').slice(0, 4);
+            if ((String(fromSq) + String(toSq)) !== want4) {
+                selectedSquare = null; currentLegalMoves = [];
+                playSnd('illegal');
+                renderBoard();
+                if (typeof window.drawArrow === 'function') window.drawArrow(want4.slice(0, 2), want4.slice(2, 4), 'rgba(129, 182, 76, 0.92)');
+                if (typeof window.__jcShowOaToast === 'function') window.__jcShowOaToast(`📖 ${sp.name}: Play ${expected.san} (Move ${expected.ply}/${sp.steps.length})`);
+                $('#status').text(`📖 ${sp.name}: Play ${expected.san} (${want4.slice(0, 2)} → ${want4.slice(2, 4)})`);
+                return;
+            }
+        }
+    }
     let finalPromo = promoPiece || 'q';
     let prevRec = gameHistory[gameHistory.length - 1];
     let moveObj = game.move({ from: fromSq, to: toSq, promotion: finalPromo });
@@ -1074,6 +1095,16 @@ function makeAiMove() {
 
 function processMoveVisuals(moveObj, targetIndex) {
     let rec = gameHistory[targetIndex];
+    if (window.__jcStrictSpar && window.__jcStrictSpar.active && Array.isArray(window.__jcStrictSpar.steps) && rec && rec.fen) {
+        let sp = window.__jcStrictSpar, lastSt = sp.steps[sp.steps.length - 1];
+        let nf3 = function(f) { let p = String(f || '').trim().split(/\s+/); return p.length >= 3 ? p.slice(0, 3).join(' ') : p.join(' '); };
+        if (lastSt && nf3(rec.fen) === nf3(lastSt.fen_after)) {
+            sp.active = false;
+            try { fetch('/api/openings/spar/clear', { method: 'POST' }).catch(function(){}); } catch (e) {}
+            let ban = document.getElementById('jc-oa-spar-banner'); if (ban) ban.remove();
+            if (typeof window.__jcShowOaToast === 'function') window.__jcShowOaToast(`✅ ${sp.name} book complete! Free Play unlocked.`);
+        }
+    }
     playSoundForHistoryRec(rec);
     renderBoard();
     updateStatus();
