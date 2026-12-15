@@ -577,7 +577,7 @@
         .vault-card { background:#1e1e1e; border:1px solid #333; border-radius:8px; padding:10px; margin-bottom:8px; text-align:left; }
         .eval-graph-canvas { display: block; width: 100%; cursor: pointer; background: #181715; border-radius: 4px; }
     </style>
-  <link rel="stylesheet" href="/static/mod_classic_polish.css?v=2">
+  <link rel="stylesheet" href="/static/mod_classic_polish.css?v=3">
 </head>
 <body class="theme-green">
 
@@ -2652,6 +2652,15 @@
     } else if (/New Game|Start Game|Tactics & Puzzles/i.test(txt)) {
       _hintLevel = 0; _timerSec = 0; _timerPaused = false;
       window.playJohnnyCue("start");
+      setTimeout(function() {
+        var b = document.getElementById("j-inline-puzzle-counter");
+        if (b && !readActiveStarRating()) b.style.display = "none";
+      }, 80);
+    } else if (txt === "X" || txt === "×" || txt === "✕") {
+      setTimeout(function() {
+        var b = document.getElementById("j-inline-puzzle-counter");
+        if (b && !readActiveStarRating()) b.style.display = "none";
+      }, 60);
     }
   }, true);
 
@@ -2671,7 +2680,7 @@
   function readActiveStarRating() {
     var nodes = document.querySelectorAll("span, div");
     for (var i = 0; i < nodes.length; i++) {
-      if (nodes[i].children.length > 0) continue;
+      if (!nodes[i].offsetParent || nodes[i].children.length > 0) continue;
       var m = (nodes[i].textContent || "").trim().match(/^★\s*(\d{3,4})$/);
       if (m) return parseInt(m[1], 10);
     }
@@ -2793,6 +2802,13 @@
   // --- 3. Mount Classic Compact HUD inside Puzzles Panel ---
   function mountClassicPuzzleHUD(stats) {
     if (!stats || !stats.ok) return;
+    var _puzOpen = !!readActiveStarRating();
+    var _exBar = document.getElementById("j-inline-puzzle-counter");
+    if (!_puzOpen) {
+      if (_exBar) _exBar.style.display = "none";
+      return;
+    }
+    if (_exBar) _exBar.style.display = "block";
     var isGuest = stats.play_mode === "guest";
     var modeBadge = isGuest
       ? '<span class="j-mode-dot" style="color:#e5c678;">● Guest (Paused)</span>'
@@ -3078,10 +3094,16 @@
       _hintLevel = 0; _timerSec = 0; _timerPaused = false;
       window.refreshJohnnyProgressStats();
     }
-    if (starR && !_timerPaused) {
-      _timerSec++;
-      var tm = document.getElementById("j-live-timer");
-      if (tm) tm.textContent = fmtTimer(_timerSec);
+    var _hudBar = document.getElementById("j-inline-puzzle-counter");
+    if (!starR) {
+      if (_hudBar) _hudBar.style.display = "none";
+    } else {
+      if (_hudBar) _hudBar.style.display = "block";
+      if (!_timerPaused) {
+        _timerSec++;
+        var tm = document.getElementById("j-live-timer");
+        if (tm) tm.textContent = fmtTimer(_timerSec);
+      }
     }
     if (_latestStats) updateOnlyPuzzleTrophyUI(_latestStats.elo, _latestStats.streak);
     enhanceSolvedModal();
@@ -3094,6 +3116,6 @@
 })();
 </script>
 
-  <script src="/static/mod_classic_polish.js?v=2"></script>
+  <script src="/static/mod_classic_polish.js?v=3"></script>
 </body>
 </html>
