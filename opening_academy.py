@@ -964,6 +964,58 @@ def api_opening_stats():
     })
 
 
+
+@opening_bp.route("/api/openings/eco/<int:eco_id>", methods=["GET"])
+def api_eco_detail(eco_id):
+    conn = _get_conn()
+    r = conn.execute("SELECT * FROM eco_openings WHERE id = ?", (eco_id,)).fetchone()
+    line_key = "eco_" + str(eco_id)
+    prog = conn.execute("SELECT * FROM opening_progress WHERE line_id = ?", (line_key,)).fetchone()
+    conn.close()
+    if not r:
+        return jsonify({"ok": False, "error": "ECO line not found"}), 404
+    board = chess.Board()
+    steps = []
+    san_list = (r["san_moves"] or "").split()
+    for idx, tok in enumerate(san_list):
+        try:
+            mv = board.parse_san(tok)
+        except Exception:
+            break
+        san_clean = board.san(mv)
+        uci = mv.uci()
+        fen_before = board.fen()
+        board.push(mv)
+        steps.append({
+            "ply": idx + 1,
+            "turn": "white" if idx % 2 == 0 else "black",
+            "san": san_clean,
+            "uci": uci,
+            "from": uci[:2],
+            "to": uci[2:4],
+            "fen_before": fen_before,
+            "fen_after": board.fen(),
+            "note": "Book theory move (" + r["eco"] + " — " + r["full_name"] + ").",
+        })
+    line_obj = {
+        "id": line_key,
+        "tier": r["tier"],
+        "kind": "opening",
+        "side": "white" if (len(steps) % 2 == 1) else "black",
+        "opening_group": r["opening_group"],
+        "eco": r["eco"],
+        "name": r["main_name"],
+        "variation": r["variation"],
+        "sub_variation": r["sub_variation"],
+        "summary": r["full_name"] + " (" + str(len(steps)) + " plies offline ECO theory).",
+        "plies": len(steps),
+        "steps": steps,
+        "final_fen": r["final_fen"],
+        "progress": dict(prog) if prog else {"mastery_pct": 0.0, "reps": 0, "correct_count": 0, "wrong_count": 0},
+    }
+    return jsonify({"ok": True, "line": line_obj})
+
+
 def register_opening_academy(app):
     init_opening_academy_db(force_reseed=False)
     app.register_blueprint(opening_bp)
