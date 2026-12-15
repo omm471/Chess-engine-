@@ -36,7 +36,14 @@
         active: false,
         freeAnalysis: false,
         mode: "rated",
+        track: "",
+        band: "",
         theme: "",
+        manualRated: false,
+        userRd: 250,
+        provisional: true,
+        currentPlan: null,
+        currentWhy: "",
         ratingPref: savedRatingPref,
         targetRating: (savedRatingPref === "auto") ? initialElo : parseInt(savedRatingPref, 10),
         userElo: initialElo,
@@ -237,7 +244,7 @@
         var allEls = document.querySelectorAll("div, button");
         for (var j = 0; j < allEls.length; j++) {
             var el = allEls[j];
-            if (el.closest && (el.closest("#jc-tac-top-header") || el.closest("#jc-native-tactics-bar") || el.closest("#sidebar-drawer") || el.closest(".modal-overlay"))) continue;
+            if (el.closest && (el.closest("#jc-tac-top-header") || el.closest("#jc-native-tactics-bar") || el.closest("#sidebar-drawer") || el.closest(".modal-overlay") || el.closest("#j-inline-puzzle-counter"))) continue;
             var idCls = ((el.id || "") + " " + (el.className || "")).toLowerCase();
             var oc = el.getAttribute("onclick") || "";
             if (
@@ -302,6 +309,15 @@
             ".jc-pill { background:#262421; border:1px solid #3c3934; color:#e6e6e6; padding:2px 7px; border-radius:10px; font-size:10.5px; font-weight:700; }",
             ".jc-pill.gold { background:#2b2415; border-color:#f0c15c; color:#f0c15c; }",
             ".jc-pill.green { background:#1e2b18; border-color:#81b64c; color:#a4e066; }",
+            ".jc-pill.b-weak { background:#351d1d; border-color:#d96b6b; color:#ffb3b3; }",
+            ".jc-pill.b-rev  { background:#2b2314; border-color:#e6a23c; color:#ffd791; }",
+            ".jc-pill.b-boss { background:#291d36; border-color:#b17cf5; color:#dfc5ff; }",
+            ".jc-pill.b-band { background:#1b2824; border-color:#4ba88d; color:#9de8d1; }",
+            ".jc-pill.b-man  { background:#1c2533; border-color:#5c9ded; color:#a9d1ff; }",
+            ".jc-pill.b-cas  { background:#2a2822; border-color:#9e9785; color:#d9d4c7; }",
+            ".jc-drawer-reset { grid-column:span 2; background:#253342; border:1px solid #5c9ded; color:#a9d1ff; border-radius:5px; padding:6px 8px; font-size:11px; font-weight:700; cursor:pointer; }",
+            "#jc-tac-plan-strip { display:none; align-items:center; background:#16181c; border:1px solid #2d323b; border-radius:5px; padding:5px 8px; margin-bottom:6px; font-size:11px; color:#c8d0dc; text-align:left; line-height:1.35; }",
+            "#jc-tac-plan-strip.show { display:flex; }",
             ".jc-top-actions { display:flex; align-items:center; gap:5px; }",
             ".jc-icon-btn { background:#282622; border:1px solid #403d38; color:#e0e0e0; height:28px; padding:0 8px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }",
             ".jc-icon-btn.exit { background:#361e1e; border-color:#ca3431; color:#ff9494; }",
@@ -362,6 +378,7 @@
                     '    <span class="jc-pill gold" id="jc-tac-rating-pill">★ --</span>',
                     '    <span class="jc-pill green" id="jc-tac-elo-pill">🏆 ' + tacticsState.userElo + '</span>',
                     '    <span class="jc-pill" id="jc-tac-streak-pill">🔥 0</span>',
+                    '    <span class="jc-pill" id="jc-tac-bucket-pill" style="display:none;"></span>',
                     '  </div>',
                     '  <div class="jc-top-actions">',
                     '    <button type="button" class="jc-icon-btn" onclick="openPuzzleHistoryModal()" title="Solved History">📜</button>',
@@ -371,29 +388,39 @@
                     '</div>',
                     '<div id="jc-tac-filter-drawer">',
                     '  <select id="jc-tac-mode-select" onchange="onNativeTacticsFilterChange()">',
-                    '    <option value="rated">🎯 Rated Tactics</option>',
+                    '    <option value="rated">🧠 Auto Brain (Rated)</option>',
                     '    <option value="daily">📅 Daily Puzzle</option>',
                     '    <option value="rush_3m">⚡ Puzzle Rush (3m)</option>',
-                    '    <option value="theme:mateIn1">👑 Mate in 1</option>',
-                    '    <option value="theme:mateIn2">⚔️ Mate in 2</option>',
-                    '    <option value="theme:fork">🍴 Fork Tactics</option>',
-                    '    <option value="theme:pin">📌 Pin &amp; Skewer</option>',
-                    '    <option value="theme:sacrifice">🔥 Sacrifice</option>',
-                    '    <option value="theme:endgame">🏁 Endgame</option>',
+                    '    <option value="mistakes">🩺 Missed Puzzles</option>',
+                    '    <option value="theme:fork">🍴 Manual: Fork Tactics</option>',
+                    '    <option value="theme:pin">📌 Manual: Pin &amp; Skewer</option>',
+                    '    <option value="theme:skewer">🗡️ Manual: Skewer</option>',
+                    '    <option value="theme:mateIn1">👑 Manual: Mate in 1</option>',
+                    '    <option value="theme:mateIn2">⚔️ Manual: Mate in 2</option>',
+                    '    <option value="theme:backRankMate">🏰 Manual: Back-Rank Mate</option>',
+                    '    <option value="theme:sacrifice">🔥 Manual: Sacrifice</option>',
+                    '    <option value="theme:discoveredAttack">💥 Manual: Discovered Attack</option>',
+                    '    <option value="theme:deflection">↪ Manual: Deflection</option>',
+                    '    <option value="theme:hangingPiece">🎁 Manual: Hanging Piece</option>',
+                    '    <option value="theme:endgame">🏁 Manual: Endgame</option>',
                     '  </select>',
-                    '  <select id="jc-tac-rating-select" onchange="onNativeTacticsRatingChange()">',
-                    '    <option value="auto">⚡ Auto (' + tacticsState.userElo + ' Elo)</option>',
-                    '    <option value="400">400 Elo (Beginner)</option>',
-                    '    <option value="800">800 Elo (Casual)</option>',
-                    '    <option value="1200">1200 Elo (Club)</option>',
-                    '    <option value="1600">1600 Elo (Tournament)</option>',
-                    '    <option value="2000">2000 Elo (Expert)</option>',
-                    '    <option value="2400">2400+ Elo (Master/GM)</option>',
+                    '  <select id="jc-tac-track-select" onchange="onNativeTacticsManualChange()">',
+                    '    <option value="">🎯 Auto Tier (Brain)</option>',
+                    '    <option value="beginner">Beginner (400-999)</option>',
+                    '    <option value="intermediate">Intermediate (1000-1599)</option>',
+                    '    <option value="advanced">Advanced (1600-2199)</option>',
+                    '    <option value="master">Master (2200-2399)</option>',
+                    '    <option value="grandmaster">Grandmaster (2400+)</option>',
+                    '  </select>',
+                    '  <select id="jc-tac-band-select" style="grid-column:span 2;" onchange="onNativeTacticsManualChange()">',
+                    (function(){ var o = '<option value="">📚 Any Band (Auto)</option>'; for (var b=400; b<=2900; b+=100) o += '<option value="'+b+'">'+b+' Band ('+b+'-'+(b+99)+')</option>'; return o; })(),
                     '  </select>',
                     '  <div class="jc-drawer-toggles">',
+                    '    <label class="jc-mini-toggle"><span>🏆 Rated Manual</span><input type="checkbox" id="jc-drawer-manual-rated-chk" onchange="onNativeTacticsManualChange()"></label>',
                     '    <label class="jc-mini-toggle"><span>📊 Eval Bar</span><input type="checkbox" id="jc-drawer-eval-chk" onchange="onTacticsEvalBarToggle(this)"></label>',
-                    '    <label class="jc-mini-toggle"><span>🔍 Coach Analysis</span><input type="checkbox" id="jc-drawer-analysis-chk" onchange="onTacticsDrawerAnalysisToggle(this)"></label>',
+                    '    <label class="jc-mini-toggle" style="grid-column:span 2;"><span>🔍 Free Analysis</span><input type="checkbox" id="jc-drawer-analysis-chk" onchange="onTacticsDrawerAnalysisToggle(this)"></label>',
                     '  </div>',
+                    '  <button type="button" class="jc-drawer-reset" id="jc-drawer-reset-auto-btn" style="display:none;" onclick="resetTacticsToAutoBrain()">↺ Back to Auto Brain (Rated)</button>',
                     '</div>'
                 ].join("");
                 targetParent.parentNode.insertBefore(topBar, targetParent);
@@ -406,6 +433,7 @@
             var bar = document.createElement("div");
             bar.id = "jc-native-tactics-bar";
             bar.innerHTML = [
+                '<div id="jc-tac-plan-strip"><span id="jc-tac-plan-text"></span></div>',
                 '<div class="jc-tac-msg" id="jc-tac-coach-msg">Loading puzzle...</div>',
                 '<div class="jc-tac-controls">',
                 '  <button type="button" class="jc-tac-btn hint" id="jc-tac-hint-btn" onclick="requestHint()">💡 Hint 1/3</button>',
@@ -527,85 +555,100 @@
         }
     }
 
-    function syncBadges() {
-        var liveElo = detectPlayerCareerElo();
-        if (tacticsState.ratingPref === "auto") {
-            tacticsState.userElo = liveElo;
-            tacticsState.targetRating = Math.min(2800, Math.max(400, liveElo));
+    var BUCKET_META = {
+        weakness: { i: "🎯", l: "Weakness", c: "b-weak" }, review: { i: "🔁", l: "Spaced Review", c: "b-rev" },
+        boss: { i: "👑", l: "Boss Stretch", c: "b-boss" }, band_mastery: { i: "📚", l: "Band Mastery", c: "b-band" },
+        manual: { i: "🔧", l: "Manual", c: "b-man" }, casual: { i: "🕊️", l: "Guest Casual", c: "b-cas" },
+        legacy: { i: "⚡", l: "Standard", c: "b-band" }, daily: { i: "📅", l: "Daily", c: "b-band" },
+        rush: { i: "⚡", l: "Puzzle Rush", c: "b-boss" }, mistakes: { i: "🩺", l: "Mistakes", c: "b-rev" }
+    };
+
+    function isManualActive() {
+        return !!(tacticsState.track || tacticsState.band || tacticsState.theme ||
+                  tacticsState.mode === "manual" || tacticsState.mode === "manual_rated");
+    }
+
+    function syncProfileObj(prof) {
+        if (!prof || typeof prof !== "object") return;
+        if (prof.puzzle_elo !== undefined) tacticsState.userElo = parseInt(prof.puzzle_elo, 10) || tacticsState.userElo;
+        if (prof.rd !== undefined) tacticsState.userRd = Number(prof.rd);
+        if (prof.provisional !== undefined) tacticsState.provisional = !!prof.provisional;
+        if (prof.current_streak !== undefined) tacticsState.streak = parseInt(prof.current_streak, 10) || 0;
+        if (prof.streak !== undefined) tacticsState.streak = parseInt(prof.streak, 10) || 0;
+    }
+
+    function updatePlanStrip(plan, whyPicked) {
+        var strip = document.getElementById("jc-tac-plan-strip");
+        var pTxt = document.getElementById("jc-tac-plan-text");
+        var bPill = document.getElementById("jc-tac-bucket-pill");
+        var bk = (plan && plan.bucket) ? String(plan.bucket) : (tacticsState.mode === "daily" ? "daily" : (tacticsState.rushActive ? "rush" : (tacticsState.mode === "mistakes" ? "mistakes" : "")));
+        var m = BUCKET_META[bk] || null;
+        if (bPill) {
+            if (m) { bPill.textContent = m.i + " " + m.l; bPill.className = "jc-pill " + m.c; bPill.style.display = "inline-block"; }
+            else { bPill.style.display = "none"; }
         }
+        var why = String(whyPicked || (plan && plan.why_picked) || "").trim();
+        if (strip && pTxt) {
+            if (why) {
+                var st = (plan && plan.state === "flow") ? "🔥 Flow · " : ((plan && plan.state === "tilt") ? "🛡️ Recovery · " : "");
+                pTxt.textContent = (m ? (m.i + " ") : "") + st + why;
+                strip.classList.add("show");
+            } else { strip.classList.remove("show"); }
+        }
+    }
+
+    function fmtTrackerToast(tr, solved) {
+        if (!tr) return null;
+        if (tr.guest_mode) return { text: "Guest Mode — Rating & history untouched", tone: "guest" };
+        var rv = tr.review_event === "mastered" ? " • 🌟 Mastered!" : (tr.review_event === "advanced" ? " • 🔁 Review Advanced" : (tr.slow_solve ? " • ⏱ Slow → Review Queued" : (tr.review_event && tr.review_event.indexOf("queued") !== -1 ? " • 🔁 Queued for Review" : "")));
+        if (tr.rated) {
+            var d = Number(tr.delta || 0), sign = d >= 0 ? "+" : "";
+            var rdT = tr.rd !== undefined && tr.rd !== null ? (" • RD ±" + Math.round(tr.rd)) : "";
+            var ptT = (solved && tr.points_gain) ? (" • +" + tr.points_gain + " pts") : "";
+            return { text: "Glicko-2: " + tr.new_elo + " (" + sign + d + ")" + rdT + ptT + rv, tone: d >= 0 ? "ok" : "err" };
+        }
+        var rm = { manual_practice: "Manual Practice (Counters updated, Elo untouched)", hint3_reveal: "Unrated (Hint 3 reveal)", review_attempt: "Spaced Review", already_solved: "Already solved" };
+        return { text: (rm[tr.unrated_reason] || "Unrated") + rv, tone: solved ? "ok" : "guest" };
+    }
+
+    function syncBadges() {
         var rEl = document.getElementById("jc-tac-rating-pill");
         var eEl = document.getElementById("jc-tac-elo-pill");
         var sEl = document.getElementById("jc-tac-streak-pill");
-        if (rEl && tacticsState.currentPuzzle) {
-            rEl.textContent = "★ " + (tacticsState.currentPuzzle.rating || tacticsState.targetRating);
+        if (rEl && tacticsState.currentPuzzle) rEl.textContent = "★ " + (tacticsState.currentPuzzle.rating || tacticsState.userElo);
+        if (eEl) {
+            eEl.textContent = "🏆 " + tacticsState.userElo + (tacticsState.provisional ? "?" : "");
+            eEl.title = "Glicko-2: " + tacticsState.userElo + " (RD ±" + Math.round(tacticsState.userRd) + ")";
         }
-        if (eEl) eEl.textContent = "🏆 " + tacticsState.userElo;
-        if (sEl) {
-            sEl.textContent = tacticsState.rushActive
-                ? ("⚡ " + tacticsState.rushScore + " (" + tacticsState.rushSecondsLeft + "s)")
-                : ("🔥 " + tacticsState.streak);
+        if (sEl) sEl.textContent = tacticsState.rushActive ? ("⚡ " + tacticsState.rushScore + " (" + tacticsState.rushSecondsLeft + "s)") : ("🔥 " + tacticsState.streak);
+        var trSel = document.getElementById("jc-tac-track-select"); if (trSel) trSel.value = tacticsState.track || "";
+        var bdSel = document.getElementById("jc-tac-band-select"); if (bdSel) bdSel.value = tacticsState.band ? String(tacticsState.band) : "";
+        var mrChk = document.getElementById("jc-drawer-manual-rated-chk"); if (mrChk) mrChk.checked = !!tacticsState.manualRated;
+        var rstBtn = document.getElementById("jc-drawer-reset-auto-btn"); if (rstBtn) rstBtn.style.display = isManualActive() ? "block" : "none";
+        var setR = document.getElementById("setting-tactics-rating");
+        if (setR) {
+            if (setR.options[0] && setR.options[0].value === "auto") setR.options[0].text = "Auto (Glicko-2: " + tacticsState.userElo + ")";
+            setR.value = tacticsState.ratingPref;
         }
-        var rSel = document.getElementById("jc-tac-rating-select");
-        if (rSel) {
-            if (rSel.options[0]) rSel.options[0].text = "⚡ Auto (" + liveElo + " Elo)";
-            rSel.value = tacticsState.ratingPref;
-        }
-        var setRating = document.getElementById("setting-tactics-rating");
-        if (setRating) {
-            if (setRating.options[0] && setRating.options[0].value === "auto") {
-                setRating.options[0].text = "Auto (" + liveElo + " Elo)";
-            }
-            setRating.value = tacticsState.ratingPref;
-        }
-        var langSel = document.getElementById("setting-tactics-lang");
-        if (langSel) langSel.value = getTacticsLang();
-        var evalChk = document.getElementById("setting-tactics-eval-bar");
-        if (evalChk) evalChk.checked = isTacticsEvalEnabled();
-        var dEval = document.getElementById("jc-drawer-eval-chk");
-        if (dEval) dEval.checked = isTacticsEvalEnabled();
-        var dAna = document.getElementById("jc-drawer-analysis-chk");
-        if (dAna) dAna.checked = !!tacticsState.freeAnalysis;
-
+        var langSel = document.getElementById("setting-tactics-lang"); if (langSel) langSel.value = getTacticsLang();
+        var evalChk = document.getElementById("setting-tactics-eval-bar"); if (evalChk) evalChk.checked = isTacticsEvalEnabled();
+        var dEval = document.getElementById("jc-drawer-eval-chk"); if (dEval) dEval.checked = isTacticsEvalEnabled();
+        var dAna = document.getElementById("jc-drawer-analysis-chk"); if (dAna) dAna.checked = !!tacticsState.freeAnalysis;
         updateHintButtonLabel();
         updateMidButton();
     }
 
-    function pushRatingToBackend(cb) {
-        var liveElo = detectPlayerCareerElo();
-        var sendElo = (tacticsState.ratingPref === "auto") ? liveElo : parseInt(tacticsState.ratingPref, 10);
-        sendElo = Math.min(2800, Math.max(400, sendElo || 1200));
-        tacticsState.targetRating = sendElo;
-
-        fetch("/api/puzzles/config", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ rating: sendElo })
-        })
-        .then(function(r) { return r.json(); })
-        .then(function() { if (cb) cb(); })
-        .catch(function() { if (cb) cb(); });
-    }
-
     function refreshDashboardInfo() {
-        fetch("/api/puzzles/dashboard")
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (data && data.profile && data.profile.streak !== undefined) {
-                    tacticsState.streak = data.profile.streak;
-                }
-                if (data && data.source) {
-                    tacticsState.bundleMode = data.source.mode || "starter_pack";
-                    tacticsState.bundleTotal = data.source.total_puzzles || 0;
-                    var badge = document.getElementById("setting-tactics-db-status");
-                    if (badge) {
-                        badge.textContent = (tacticsState.bundleMode === "full_bundle")
-                            ? ("Connected: " + tacticsState.bundleTotal.toLocaleString() + " Puzzles (RAM Buffer Active)")
-                            : (data.source.extracting ? "Extracting 59.3L Bundle..." : "Starter Pack (2,000 Puzzles)");
-                    }
-                }
-                syncBadges();
-            })
-            .catch(function() {});
+        fetch("/api/puzzles/dashboard").then(function(r) { return r.json(); }).then(function(data) {
+            if (data && data.profile) syncProfileObj(data.profile);
+            if (data && data.source) {
+                tacticsState.bundleMode = data.source.mode || "starter_pack";
+                tacticsState.bundleTotal = data.source.total_puzzles || 0;
+                var badge = document.getElementById("setting-tactics-db-status");
+                if (badge) badge.textContent = (tacticsState.bundleMode === "full_bundle") ? ("Connected: " + tacticsState.bundleTotal.toLocaleString() + " Puzzles (25-Puzzle RAM Buffer)") : "Starter Pack (2,000 Puzzles)";
+            }
+            syncBadges();
+        }).catch(function() {});
     }
 
     function loadPuzzleOnNativeBoard(pzData, pushToStack) {
@@ -656,12 +699,16 @@
                 isRunning: true,
                 usedHint: false,
                 hintLevel: 0,
+                servedMode: pzData.mode || tacticsState.mode || "rated",
                 firstAttempt: true,
-                busy: false
+                busy: false,
+                startedAt: Date.now()
             };
             if (typeof renderBoard === "function") renderBoard();
             syncBadges();
+            updatePlanStrip(tacticsState.currentPlan || pzData.algo, tacticsState.currentWhy || pzData.why_picked);
             updateOptionalEvalBar();
+            if (typeof window.refreshJohnnyProgressStats === "function") window.refreshJohnnyProgressStats();
 
             var turnLabel = (sideToMove === "w") ? "White to move" : "Black to move";
             var setupNote = pzData.setup_move_san ? (" • Opp: " + pzData.setup_move_san) : "";
@@ -733,7 +780,8 @@
         var noteEl = document.getElementById("jc-solved-note");
         var lvl = (res && res.level) || (pz.rating >= 2200 ? "Grandmaster" : (pz.rating >= 1800 ? "Expert" : "Club"));
         if (titleEl) titleEl.textContent = (String(pz.theme || "").toLowerCase().indexOf("sacrifice") !== -1) ? "Brilliant Sacrifice! ‼" : "Puzzle Solved! ★";
-        if (metaEl) metaEl.textContent = "Rating: " + pz.rating + " Elo • " + lvl + " • #" + pz.id;
+        var _tr = fmtTrackerToast(res && res.tracker, true);
+        if (metaEl) metaEl.textContent = "Rating: " + pz.rating + " Elo • " + lvl + " • #" + pz.id + (_tr ? (" | " + _tr.text) : "");
         if (noteEl) noteEl.textContent = (res && res.feedback) || ("Solved cleanly (" + pz.theme + ")");
         pop.style.display = "flex";
     }
@@ -802,6 +850,8 @@
         clearTacticsVisuals();
         setCoachMsg("Checking move...", "");
 
+        var _elap = pz.startedAt ? Math.max(1, Math.min(600, Math.round((Date.now() - pz.startedAt) / 1000))) : 0;
+        var _rmode = pz.servedMode || (isManualActive() ? (tacticsState.manualRated ? "manual_rated" : "manual") : tacticsState.mode);
         fetch("/api/puzzles/validate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -809,23 +859,28 @@
                 puzzle_id: pz.id,
                 step_index: apiStepIndex(pz.userStep),
                 move_uci: userMoveUci,
-                mode: tacticsState.mode,
+                mode: _rmode,
                 lang: getTacticsLang(),
                 used_hint: !!pz.usedHint,
-                first_attempt: !!pz.firstAttempt
+                first_attempt: !!pz.firstAttempt,
+                time_sec: _elap
             })
         })
         .then(function(r) { return r.json(); })
         .then(function(res) {
             pz.busy = false;
-            if (res && res.profile && res.profile.streak !== undefined) {
-                tacticsState.streak = res.profile.streak;
+            if (res && res.profile) {
+                syncProfileObj(res.profile);
                 localStorage.setItem("jc_tactics_streak", String(tacticsState.streak));
             }
             if (res && res.elo_update && res.elo_update.new_elo) {
                 tacticsState.userElo = res.elo_update.new_elo;
-                localStorage.setItem("jc_tactics_user_elo", String(tacticsState.userElo));
+                if (res.elo_update.rd !== undefined && res.elo_update.rd !== null) {
+                    tacticsState.userRd = Number(res.elo_update.rd);
+                    tacticsState.provisional = tacticsState.userRd >= 110;
+                }
             }
+            var _tMsg = fmtTrackerToast(res && res.tracker, !!(res && res.solved));
             syncBadges();
             updateOptionalEvalBar();
 
@@ -841,6 +896,8 @@
 
                 if (isSolved) {
                     pz.isRunning = false;
+                    if (_tMsg && typeof window.showJohnnyAlgoToast === "function") window.showJohnnyAlgoToast(_tMsg.text, _tMsg.tone);
+                    if (typeof window.refreshJohnnyProgressStats === "function") window.refreshJohnnyProgressStats();
                     if (tacticsState.rushActive) {
                         tacticsState.rushScore++;
                         syncBadges();
@@ -885,7 +942,10 @@
                     }, 480);
                 }
             } else {
+                var _was1 = !!pz.firstAttempt;
                 pz.firstAttempt = false;
+                if (_was1 && _tMsg && typeof window.showJohnnyAlgoToast === "function") window.showJohnnyAlgoToast(_tMsg.text, _tMsg.tone);
+                if (_was1 && typeof window.refreshJohnnyProgressStats === "function") window.refreshJohnnyProgressStats();
                 var errNote = (res && (res.feedback || res.error)) || "✘ Not the best move! Try again or tap 💡 Hint.";
                 setTimeout(function() {
                     game.undo();
@@ -931,6 +991,7 @@
         pz.hintLevel = 0;
         pz.isRunning = true;
         pz.busy = false;
+        pz.startedAt = Date.now();
         syncBadges();
         if (typeof renderBoard === "function") renderBoard();
         updateOptionalEvalBar();
@@ -1156,102 +1217,131 @@
     window.fetchNextNativePuzzle = function(advanceIfUnsolved) {
         buildTacticsUI();
         pauseMatchClock();
-        var url = "/api/puzzles/next?mode=" + encodeURIComponent(tacticsState.mode);
+        var isMan = isManualActive();
+        var reqMode = tacticsState.mode;
+        if (isMan && reqMode !== "daily" && reqMode !== "rush_3m" && reqMode !== "survival" && reqMode !== "mistakes") {
+            reqMode = tacticsState.manualRated ? "manual_rated" : "manual";
+        }
+        var url = "/api/puzzles/next?mode=" + encodeURIComponent(reqMode);
+        if (tacticsState.track) url += "&track=" + encodeURIComponent(tacticsState.track);
+        if (tacticsState.band) url += "&band=" + encodeURIComponent(tacticsState.band);
         if (tacticsState.theme) url += "&theme=" + encodeURIComponent(tacticsState.theme);
+        if (isMan && tacticsState.manualRated) url += "&rated=1";
         if (tacticsState.rushActive) url += "&rush_step=" + tacticsState.rushScore;
-
-        if (advanceIfUnsolved && window.activePuzzle && window.activePuzzle.id && tacticsState.mode !== "daily") {
+        if (advanceIfUnsolved && window.activePuzzle && window.activePuzzle.id && reqMode !== "daily") {
             url += "&skip_id=" + encodeURIComponent(window.activePuzzle.id);
         }
-
-        setCoachMsg("⏳ Loading puzzle (" + tacticsState.targetRating + " Elo)...", "");
-        fetch(url)
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (data && data.profile && data.profile.streak !== undefined) {
-                    tacticsState.streak = data.profile.streak;
-                }
-                if (data && data.ok && data.puzzle) {
-                    loadPuzzleOnNativeBoard(data.puzzle, true);
-                } else {
-                    setCoachMsg("Could not load puzzle — check bundle status.", "err");
-                }
-            })
-            .catch(function() {
-                setCoachMsg("Server connection error.", "err");
-            });
+        setCoachMsg(isMan ? "⏳ Loading manual selection..." : "⏳ Brain picking your next puzzle...", "");
+        fetch(url).then(function(r) { return r.json(); }).then(function(data) {
+            if (data && data.profile) syncProfileObj(data.profile);
+            if (data && data.ok && data.puzzle) {
+                tacticsState.currentPlan = data.plan || data.puzzle.algo || null;
+                tacticsState.currentWhy = data.why_picked || data.puzzle.why_picked || "";
+                loadPuzzleOnNativeBoard(data.puzzle, true);
+            } else {
+                var msg = (data && data.message) || "No unseen puzzles match your selection.";
+                if (window.activePuzzle) window.activePuzzle.isRunning = false;
+                updatePlanStrip(data && data.plan ? data.plan : null, msg);
+                setCoachMsg("⚠️ " + msg + " Open ⚙ to change filter or reset to Auto Brain.", "err");
+                syncBadges();
+            }
+        }).catch(function() { setCoachMsg("Server connection error.", "err"); });
     };
 
     window.skipNativePuzzle = function() {
         var curId = (window.activePuzzle && window.activePuzzle.id) ? window.activePuzzle.id : "";
-        tacticsState.streak = 0;
-        syncBadges();
+        tacticsState.streak = 0; syncBadges();
         if (curId) {
-            fetch("/api/puzzles/skip", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ puzzle_id: curId })
-            })
-            .then(function() { window.fetchNextNativePuzzle(false); })
-            .catch(function() { window.fetchNextNativePuzzle(true); });
-        } else {
-            window.fetchNextNativePuzzle(true);
-        }
+            fetch("/api/puzzles/skip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ puzzle_id: curId }) })
+                .then(function() { window.fetchNextNativePuzzle(false); }).catch(function() { window.fetchNextNativePuzzle(true); });
+        } else { window.fetchNextNativePuzzle(true); }
+    };
+
+    window.resetTacticsToAutoBrain = function() {
+        if (tacticsState.rushTimerId) { clearInterval(tacticsState.rushTimerId); tacticsState.rushTimerId = null; }
+        tacticsState.rushActive = false; tacticsState.mode = "rated";
+        tacticsState.track = ""; tacticsState.band = ""; tacticsState.theme = ""; tacticsState.manualRated = false;
+        var mSel = document.getElementById("jc-tac-mode-select"); if (mSel) mSel.value = "rated";
+        syncBadges();
+        var d = document.getElementById("jc-tac-filter-drawer"); if (d) d.classList.remove("open");
+        window.fetchNextNativePuzzle(false);
+    };
+
+    window.startManualTacticsSelection = function(opts) {
+        opts = opts || {}; buildTacticsUI();
+        if (!tacticsState.active) window.enterNativeTacticsMode({ skipInitialFetch: true });
+        if (tacticsState.rushTimerId) { clearInterval(tacticsState.rushTimerId); tacticsState.rushTimerId = null; }
+        tacticsState.rushActive = false;
+        tacticsState.track = opts.track ? String(opts.track) : "";
+        tacticsState.band = opts.band ? String(opts.band) : "";
+        tacticsState.theme = opts.theme ? String(opts.theme) : "";
+        tacticsState.manualRated = !!opts.rated;
+        tacticsState.mode = tacticsState.manualRated ? "manual_rated" : "manual";
+        syncBadges();
+        var d = document.getElementById("jc-tac-filter-drawer"); if (d) d.classList.remove("open");
+        window.fetchNextNativePuzzle(false);
     };
 
     window.onNativeTacticsFilterChange = function() {
-        var sel = document.getElementById("jc-tac-mode-select");
-        if (!sel) return;
+        var sel = document.getElementById("jc-tac-mode-select"); if (!sel) return;
         var val = sel.value;
-        if (tacticsState.rushTimerId) {
-            clearInterval(tacticsState.rushTimerId);
-            tacticsState.rushTimerId = null;
-        }
+        if (tacticsState.rushTimerId) { clearInterval(tacticsState.rushTimerId); tacticsState.rushTimerId = null; }
         tacticsState.rushActive = false;
-
         if (val.indexOf("theme:") === 0) {
-            tacticsState.mode = "theme";
+            tacticsState.mode = tacticsState.manualRated ? "manual_rated" : "manual";
             tacticsState.theme = val.slice(6);
         } else if (val === "rush_3m") {
-            tacticsState.mode = "rush_3m";
-            tacticsState.theme = "";
-            tacticsState.rushActive = true;
-            tacticsState.rushScore = 0;
-            tacticsState.rushSecondsLeft = 180;
+            tacticsState.mode = "rush_3m"; tacticsState.track = ""; tacticsState.band = ""; tacticsState.theme = "";
+            tacticsState.rushActive = true; tacticsState.rushScore = 0; tacticsState.rushSecondsLeft = 180;
             tacticsState.rushTimerId = setInterval(function() {
-                tacticsState.rushSecondsLeft--;
-                syncBadges();
+                tacticsState.rushSecondsLeft--; syncBadges();
                 if (tacticsState.rushSecondsLeft <= 0) {
-                    clearInterval(tacticsState.rushTimerId);
-                    tacticsState.rushTimerId = null;
-                    tacticsState.rushActive = false;
+                    clearInterval(tacticsState.rushTimerId); tacticsState.rushTimerId = null; tacticsState.rushActive = false;
                     if (window.activePuzzle) window.activePuzzle.isRunning = false;
                     setCoachMsg("⏱ Time Up! Puzzle Rush Score: " + tacticsState.rushScore, "win");
                 }
             }, 1000);
+        } else if (val === "rated") {
+            tacticsState.mode = "rated"; tacticsState.theme = "";
+            if (!tacticsState.track && !tacticsState.band) tacticsState.manualRated = false;
         } else {
-            tacticsState.mode = val;
-            tacticsState.theme = "";
+            tacticsState.mode = val; tacticsState.track = ""; tacticsState.band = ""; tacticsState.theme = "";
         }
-        var drawer = document.getElementById("jc-tac-filter-drawer");
-        if (drawer) drawer.classList.remove("open");
+        syncBadges();
+        var d = document.getElementById("jc-tac-filter-drawer"); if (d) d.classList.remove("open");
+        window.fetchNextNativePuzzle(false);
+    };
+
+    window.onNativeTacticsManualChange = function() {
+        var trSel = document.getElementById("jc-tac-track-select"), bdSel = document.getElementById("jc-tac-band-select"), mrChk = document.getElementById("jc-drawer-manual-rated-chk");
+        tacticsState.track = trSel ? (trSel.value || "") : "";
+        tacticsState.band = bdSel ? (bdSel.value || "") : "";
+        tacticsState.manualRated = mrChk ? !!mrChk.checked : false;
+        tacticsState.mode = (tacticsState.track || tacticsState.band || tacticsState.theme) ? (tacticsState.manualRated ? "manual_rated" : "manual") : "rated";
+        syncBadges();
+        var d = document.getElementById("jc-tac-filter-drawer"); if (d) d.classList.remove("open");
         window.fetchNextNativePuzzle(false);
     };
 
     window.onNativeTacticsRatingChange = function(overridePref) {
-        var pref = overridePref;
-        if (!pref) {
-            var sel = document.getElementById("jc-tac-rating-select");
-            pref = sel ? sel.value : "auto";
-        }
+        var pref = overridePref || ((document.getElementById("setting-tactics-rating") || {}).value) || "auto";
         tacticsState.ratingPref = String(pref);
         localStorage.setItem("jc_tactics_rating_pref", tacticsState.ratingPref);
-        syncBadges();
-        var drawer = document.getElementById("jc-tac-filter-drawer");
-        if (drawer) drawer.classList.remove("open");
-        pushRatingToBackend(function() {
-            if (tacticsState.active) window.fetchNextNativePuzzle(false);
-        });
+        if (tacticsState.ratingPref === "auto") {
+            syncBadges();
+            if (typeof window.showJohnnyAlgoToast === "function") window.showJohnnyAlgoToast("Auto Glicko-2 active (" + tacticsState.userElo + " Elo)", "ok");
+            return;
+        }
+        var num = Math.min(2800, Math.max(400, parseInt(tacticsState.ratingPref, 10) || 1200));
+        fetch("/api/puzzles/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rating: num }) })
+            .then(function(r) { return r.json(); })
+            .then(function(res) {
+                if (res && res.profile) syncProfileObj(res.profile);
+                syncBadges();
+                if (typeof window.showJohnnyAlgoToast === "function") window.showJohnnyAlgoToast("Puzzle rating re-seeded to " + num + " Elo (Provisional)", "ok");
+                if (typeof window.refreshJohnnyProgressStats === "function") window.refreshJohnnyProgressStats();
+                if (tacticsState.active) window.fetchNextNativePuzzle(false);
+            }).catch(function() {});
     };
 
     window.onTacticsLangChange = function(sel) {
@@ -1298,9 +1388,7 @@
         }
         syncBadges();
         refreshDashboardInfo();
-        pushRatingToBackend(function() {
-            window.fetchNextNativePuzzle(false);
-        });
+        if (!(opts && opts.skipInitialFetch)) window.fetchNextNativePuzzle(false);
     };
 
     window.exitNativeTacticsMode = function(skipRestore) {
@@ -1367,7 +1455,7 @@
         buildTacticsUI();
         syncBadges();
         applyEvalBarVisibility();
-        pushRatingToBackend(refreshDashboardInfo);
+        refreshDashboardInfo();
 
         var autoChk = document.getElementById("setting-auto-daily-puzzle");
         if (autoChk) autoChk.checked = (localStorage.getItem("jc_auto_daily_popup") !== "off");
@@ -1435,6 +1523,7 @@
         if (typeof window.startGame === "function" && !window.startGame._jcTacWrapped) {
             var _origStartGame = window.startGame;
             window.startGame = function() {
+                window._jcIsImportedPgn = false;
                 if (tacticsState.active || document.body.classList.contains("jc-tactics-active") || window.activePuzzle) {
                     window.exitNativeTacticsMode(true);
                 }

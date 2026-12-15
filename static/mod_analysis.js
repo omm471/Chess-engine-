@@ -448,12 +448,21 @@ window.runFullGameClassifierSync = function(onDone) {
         contentType: 'application/json',
         data: JSON.stringify((function() {
             var _c = window._jcGetGameEloContext();
+            var _gm = (typeof gameMode !== 'undefined') ? String(gameMode) : 'pvb';
+            var _isHuman = (_gm === 'pvb' || _gm === 'pvb_unrated');
+            var _pc = '';
+            if (_isHuman && !window._jcIsImportedPgn) {
+                var _rc = (typeof playerColor !== 'undefined' && playerColor) ? String(playerColor).toLowerCase() : 'w';
+                _pc = (_rc.charAt(0) === 'b') ? 'black' : 'white';
+            }
             return {
                 moves: movesPayload,
                 player_elo: _jcGetPlayerElo(),
                 white_elo: _c.wBase,
                 black_elo: _c.bBase,
-                result: _c.result
+                result: _c.result,
+                player_color: _pc,
+                log_serious: (_pc ? 1 : 0)
             };
         })()),
         success: function(resp) {
@@ -474,6 +483,9 @@ window.runFullGameClassifierSync = function(onDone) {
 
             if (resp.summary) {
                 window.applyKundliClassifierSummary(resp.summary);
+            }
+            if (resp.algo_log && typeof window.renderAlgoGameFeedbackNote === 'function') {
+                window.renderAlgoGameFeedbackNote(resp.algo_log);
             }
             window.renderBoardMoveBadge();
             window.updateCoachReasoningBanner();
@@ -1231,6 +1243,7 @@ window.loadAndAnalyzePastedPGN = function() {
         var _wM = rawPgn.match(/\[WhiteElo\s+"(\d+)"\]/i);
         var _bM = rawPgn.match(/\[BlackElo\s+"(\d+)"\]/i);
         var _rM = rawPgn.match(/\[Result\s+"([^"]+)"\]/i);
+        window._jcIsImportedPgn = true;
         window._jcPgnMeta = {
             white_elo: _wM ? parseInt(_wM[1], 10) : null,
             black_elo: _bM ? parseInt(_bM[1], 10) : null,
@@ -1483,7 +1496,7 @@ window._jcRunLivePartialClassifierSync = function(maxPly, scanToken) {
         contentType: 'application/json',
         data: JSON.stringify((function() {
             var _c = window._jcGetGameEloContext();
-            return { moves: movesPayload, player_elo: _jcGetPlayerElo(), white_elo: _c.wBase, black_elo: _c.bBase, result: _c.result };
+            return { moves: movesPayload, player_elo: _jcGetPlayerElo(), white_elo: _c.wBase, black_elo: _c.bBase, result: _c.result, log_serious: 0 };
         })()),
         success: function(resp) {
             window._jcLiveServerSyncBusy = false;
