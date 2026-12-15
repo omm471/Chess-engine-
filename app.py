@@ -3825,5 +3825,14 @@ except Exception as _op_err:
     print("Offline pieces hook warning:", _op_err)
 # --- END_JOHNNY_OFFLINE_PIECES_HOOK ---
 
+
+# --- JOHNNY_BOT_REALISM_GUARD_HOOK ---
+try:
+    from bot_realism_guard import register_bot_realism_guard as _reg_bot_guard
+    _reg_bot_guard(app)
+except Exception as _bg_err:
+    print("Bot realism guard warning:", _bg_err)
+# --- END_JOHNNY_BOT_REALISM_GUARD_HOOK ---
+
 if __name__ == '__main__':
     run_johnny_chess()

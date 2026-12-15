@@ -620,14 +620,21 @@
   }
 })();
 
-// --- H. Real Chess.com Elo + Checkmate Tier Sync + True Auto-Matchmaking (v12) ---
+// --- H. V13: True Performance Est. Rating/Accuracy + Auto-Ladder Matchmaking ---
 (function () {
-  if (window.__jcAutoMatchmakingV12) return;
-  window.__jcAutoMatchmakingV12 = true;
+  if (window.__jcV13Loaded) return;
+  window.__jcV13Loaded = true;
 
-  var _lastCorrectedMatchKey = "";
+  // Complete ordered 34-bot ladder tiers so Auto-Mode can click the exact Tier Tab first
+  var TIER_TABS = [
+    { key: "Rookies",  lo: 400,  hi: 1000 },
+    { key: "Club",     lo: 1050, hi: 1600 },
+    { key: "Advanced", lo: 1650, hi: 1900 },
+    { key: "Experts",  lo: 1950, hi: 2200 },
+    { key: "Masters",  lo: 2300, hi: 3200 }
+  ];
 
-  function showAutoToast(msg) {
+  function showToast(msg) {
     var old = document.getElementById("jc-automatch-toast");
     if (old) old.remove();
     var t = document.createElement("div");
@@ -639,9 +646,110 @@
       "padding:7px 14px;font-size:12px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,0.55);" +
       "white-space:nowrap;pointer-events:none;";
     document.body.appendChild(t);
-    setTimeout(function () { if (t.parentNode) t.remove(); }, 3000);
+    setTimeout(function () { if (t.parentNode) t.remove(); }, 3200);
   }
 
+  // --- PART 1: STRICT PERFORMANCE-BASED ACCURACY & ESTIMATED RATING ---
+  function computeTrueAccuracy(acpl, blunders, mistakes, misses, totalMoves) {
+    var c = Math.max(0, Number(acpl) || 0);
+    // Calibrated exponential curve: 10 CPL->94%, 30 CPL->82.5%, 63 CPL->66.6%, 120 CPL->45.9%
+    var base = 103.1668 * Math.exp(-0.0062 * c) - 3.1668;
+    var tm = Math.max(1, totalMoves || 1);
+    var bRate = (blunders || 0) / tm;
+    var mRate = ((mistakes || 0) + (misses || 0)) / tm;
+    // Steep penalty for blunders/mistakes so blunder-heavy games NEVER get 84%
+    var penalty = Math.min(40, bRate * 55 + mRate * 22);
+    var acc = Math.max(5.0, Math.min(99.8, base - penalty));
+    return Math.round(acc * 10) / 10;
+  }
+
+  function computePureEstRating(acc, acpl, blunders) {
+    // Pure performance rating (ZERO bias from profile Elo!)
+    // Higher accuracy & lower CPL ALWAYS produces higher Est. Rating
+    var norm = Math.max(0, Math.min(1, acc / 100.0));
+    var perf = 120 + Math.pow(norm, 2.05) * 2600;
+    if (blunders >= 2 && acc < 70) perf = Math.min(perf, 1250);
+    if (blunders >= 4) perf = Math.min(perf, 850);
+    if (blunders >= 6) perf = Math.min(perf, 550);
+    var rounded = Math.round(perf / 25) * 25;
+    return Math.max(100, Math.min(2900, rounded));
+  }
+
+  function fixGameReportMetrics() {
+    var tables = document.querySelectorAll("table");
+    var metricTable = null, qualityTable = null;
+    for (var i = 0; i < tables.length; i++) {
+      if (!tables[i].offsetParent) continue;
+      var txt = tables[i].textContent || "";
+      if (txt.indexOf("Average CPL") !== -1 && txt.indexOf("Est. Rating") !== -1) metricTable = tables[i];
+      if (txt.indexOf("Move Quality") !== -1 && txt.indexOf("Blunder") !== -1) qualityTable = tables[i];
+    }
+    if (!metricTable) return;
+
+    // Read move quality counts for White (col 1) and Black (col 2)
+    var qW = { total: 0, blunder: 0, mistake: 0, miss: 0 };
+    var qB = { total: 0, blunder: 0, mistake: 0, miss: 0 };
+    if (qualityTable) {
+      qualityTable.querySelectorAll("tr").forEach(function (tr) {
+        var tds = tr.querySelectorAll("td");
+        if (tds.length < 3) return;
+        var lbl = (tds[0].textContent || "").toLowerCase();
+        var vw = parseInt(tds[1].textContent, 10) || 0;
+        var vb = parseInt(tds[2].textContent, 10) || 0;
+        qW.total += vw;
+        qB.total += vb;
+        if (lbl.indexOf("blunder") !== -1) { qW.blunder = vw; qB.blunder = vb; }
+        else if (lbl.indexOf("mistake") !== -1) { qW.mistake = vw; qB.mistake = vb; }
+        else if (lbl.indexOf("miss") !== -1) { qW.miss = vw; qB.miss = vb; }
+      });
+    }
+
+    var accRow = null, cplRow = null, estRow = null;
+    metricTable.querySelectorAll("tr").forEach(function (tr) {
+      var tds = tr.querySelectorAll("td");
+      if (tds.length < 3) return;
+      var lbl = (tds[0].textContent || "").trim();
+      if (/^Accuracy$/i.test(lbl)) accRow = tds;
+      else if (/^Average CPL$/i.test(lbl)) cplRow = tds;
+      else if (/^Est\.\s*Rating$/i.test(lbl)) estRow = tds;
+    });
+
+    if (!cplRow || !estRow || !accRow) return;
+    var cplW = parseFloat(cplRow[1].textContent);
+    var cplB = parseFloat(cplRow[2].textContent);
+    if (isNaN(cplW) || isNaN(cplB)) return;
+
+    var sig = cplW + "|" + cplB + "|" + qW.blunder + "|" + qB.blunder + "|" + qW.total + "|" + qB.total;
+    if (metricTable.dataset.jcV13Sig === sig) return;
+    metricTable.dataset.jcV13Sig = sig;
+
+    var trueAccW = computeTrueAccuracy(cplW, qW.blunder, qW.mistake, qW.miss, qW.total);
+    var trueAccB = computeTrueAccuracy(cplB, qB.blunder, qB.mistake, qB.miss, qB.total);
+    var trueEstW = computePureEstRating(trueAccW, cplW, qW.blunder);
+    var trueEstB = computePureEstRating(trueAccB, cplB, qB.blunder);
+
+    accRow[1].textContent = trueAccW.toFixed(1) + "%";
+    accRow[2].textContent = trueAccB.toFixed(1) + "%";
+    estRow[1].textContent = String(trueEstW);
+    estRow[2].textContent = String(trueEstB);
+
+    // Also sync Coach Summary line at the bottom of the Game Report
+    var container = metricTable.closest("div") && metricTable.closest("div").parentElement;
+    if (container) {
+      container.querySelectorAll("div, p, span").forEach(function (el) {
+        if (el.children.length > 1) return;
+        var tx = el.textContent || "";
+        if (/Coach Summary:/i.test(tx) && /accuracy\s*\(Est\./i.test(tx)) {
+          el.textContent = tx.replace(
+            /\d+(?:\.\d+)?%\s*accuracy\s*\(Est\.\s*\d+/i,
+            trueAccW.toFixed(1) + "% accuracy (Est. " + trueEstW
+          );
+        }
+      });
+    }
+  }
+
+  // --- PART 2: TRUE CHECKMATE MODAL ELO + TIER SYNC ---
   function eloToTierKey(elo) {
     if (elo < 1000) return "beginner";
     if (elo < 1600) return "intermediate";
@@ -651,7 +759,7 @@
   }
 
   function readBoardPlayerElos() {
-    var whiteElo = null, blackElo = null, oppName = "Bot", oppElo = 1600;
+    var whiteElo = null, oppName = "", oppElo = 1600;
     var nodes = document.querySelectorAll("div, span");
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
@@ -660,21 +768,16 @@
       if (tx.length > 75) continue;
       var mw = tx.match(/White\s+Player\s+(\d{3,4})\s*ELO/i);
       if (mw) whiteElo = parseInt(mw[1], 10);
-      var mb = tx.match(/Black\s+([A-Za-zÀ-ÿ]+)\s+(\d{3,4})/i);
+      var mb = tx.match(/Black\s+([A-Za-zÀ-ÿ-]+)\s+(\d{3,4})/i);
       if (mb) {
         oppName = mb[1];
-        blackElo = parseInt(mb[2], 10);
-        oppElo = blackElo;
+        oppElo = parseInt(mb[2], 10);
       }
     }
-    return {
-      playerElo: whiteElo || parseInt(localStorage.getItem("jc_main_player_elo") || "1200", 10),
-      oppName: oppName,
-      oppElo: oppElo
-    };
+    var saved = parseInt(localStorage.getItem("jc_main_player_elo") || "1200", 10);
+    return { playerElo: whiteElo || saved, oppName: oppName, oppElo: oppElo };
   }
 
-  // Genuine Chess.com-style Elo calculation (no artificial -8 clamp!)
   function computeRealEloDelta(myElo, oppElo, score) {
     var K = myElo >= 2100 ? 16 : 20;
     var expected = 1.0 / (1.0 + Math.pow(10.0, (oppElo - myElo) / 400.0));
@@ -704,15 +807,13 @@
     var info = readBoardPlayerElos();
     var modalText = modal.textContent || "";
 
-    // 1. Auto-sync the Tier Dropdown to the Player's REAL Elo tier when Auto Mode is active
     var cb = modal.querySelector('input[type="checkbox"]');
     var sel = modal.querySelector("select");
     if (cb && sel && cb.checked && !sel.dataset.jcSyncedForOpen) {
       var wantTier = eloToTierKey(info.playerElo);
       for (var o = 0; o < sel.options.length; o++) {
-        var optTxt = (sel.options[o].textContent || "").toLowerCase();
-        var optVal = (sel.options[o].value || "").toLowerCase();
-        if (optTxt.indexOf(wantTier) !== -1 || optVal.indexOf(wantTier) !== -1) {
+        var ot = (sel.options[o].textContent || "").toLowerCase();
+        if (ot.indexOf(wantTier) !== -1) {
           sel.selectedIndex = o;
           sel.dispatchEvent(new Event("change", { bubbles: true }));
           break;
@@ -721,22 +822,17 @@
       sel.dataset.jcSyncedForOpen = "1";
     }
 
-    // 2. Show Player's Rating & Opponent's Rating directly in the VS card ("Player (2292)" vs "Luka (1700)")
     var leaves = modal.querySelectorAll("div, span, strong");
     for (var i = 0; i < leaves.length; i++) {
       var el = leaves[i];
       if (el.children.length > 0) continue;
       var t = (el.textContent || "").trim();
-      if (t === "Player") {
-        el.textContent = "Player (" + info.playerElo + ")";
-      } else if (info.oppName && t === info.oppName && info.oppElo) {
-        el.textContent = info.oppName + " (" + info.oppElo + ")";
-      }
+      if (t === "Player") el.textContent = "Player (" + info.playerElo + ")";
+      else if (info.oppName && t === info.oppName && info.oppElo) el.textContent = info.oppName + " (" + info.oppElo + ")";
     }
 
-    // 3. Fix clamped -8 / +8 delta in Rating banner using true Elo math (e.g. 2300 losing to 1700 -> -16)
-    var playerLost = /won by checkmate/i.test(modalText) && !/Player won by checkmate/i.test(modalText);
-    var playerWon = /Player won by checkmate/i.test(modalText);
+    var playerWon = /Player won/i.test(modalText);
+    var playerLost = /won by checkmate/i.test(modalText) && !playerWon;
     var isDraw = /Draw|Stalemate|Repetition/i.test(modalText);
     var score = playerWon ? 1.0 : (playerLost ? 0.0 : (isDraw ? 0.5 : null));
 
@@ -756,91 +852,105 @@
           rEl.textContent = "Rating: " + trueAfter + " ELO (" + signStr + ")";
           rEl.dataset.jcTrueEloDone = "1";
           localStorage.setItem("jc_main_player_elo", String(trueAfter));
-
-          // Also update White Player Elo badge on main board if it still shows old value
-          document.querySelectorAll("div, span").forEach(function (n) {
-            if (n.children.length === 0 && (n.textContent || "").trim() === (shownAfter + " ELO")) {
-              n.textContent = trueAfter + " ELO";
-            }
-          });
           break;
         }
       }
     }
   }
 
-  function runAutoMatchFromSetupModal(forcedTierKey) {
-    var info = readBoardPlayerElos();
-    var targetElo = info.playerElo || 1200;
-    var tierRanges = {
-      beginner: [400, 999],
-      intermediate: [1000, 1599],
-      advanced: [1600, 2199],
-      master: [2200, 2399],
-      grandmaster: [2400, 3200]
-    };
+  // --- PART 3: TRUE AUTO-MODE LADDER MATCHMAKING (Win -> Next Bot | Lose -> Rematch Same Bot) ---
+  function pickTierTabName(targetElo) {
+    if (targetElo <= 1000) return "Rookies";
+    if (targetElo <= 1600) return "Club";
+    if (targetElo <= 1900) return "Advanced";
+    if (targetElo <= 2250) return "Experts";
+    return "Masters";
+  }
 
-    var allEls = document.querySelectorAll("div, button");
-    var candidates = [];
+  function clickTierTabInSetup(tabName) {
+    var btns = document.querySelectorAll("button, div");
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (!b.offsetParent || b.children.length > 3) continue;
+      var tx = (b.textContent || "").replace(/\s+/g, " ").trim();
+      if (tx.indexOf(tabName) === 0 && /\d{3,4}-\d{3,4}/.test(tx) && tx.length < 28) {
+        b.click();
+        return true;
+      }
+    }
+    return false;
+  }
 
-    for (var i = 0; i < allEls.length; i++) {
-      var el = allEls[i];
-      if (el.children.length < 2 || el.children.length > 6) continue;
+  function readVisibleBotCards() {
+    var cards = [];
+    var nodes = document.querySelectorAll("div, button");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!el.offsetParent || el.children.length < 2 || el.children.length > 6) continue;
       var tx = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (tx.length > 65 || tx.indexOf("Tier:") !== -1 || tx.indexOf("Bots)") !== -1) continue;
-      var m = tx.match(/^([A-Za-zÀ-ÿ]+)\s+(?:Aggressive|Defensive|Natural|Tactical|Positional|Balanced|Solid|Wild|Sharp)\s+(\d{3,4})$/i);
+      if (tx.length > 55 || tx.indexOf("Tier:") !== -1 || tx.indexOf("Bots)") !== -1 || tx.indexOf("Bot ") !== -1) continue;
+      // Matches "Kanya 🇹🇭 Aggressive 400", "Min-jun 🇰🇷 Defensive 550", "Adam 🇵🇱 Natural 1750"
+      var m = tx.match(/^([A-Za-zÀ-ÿ-]+).*?(Aggressive|Defensive|Natural|Tactical|Positional|Balanced|Solid|Wild|Sharp)\s+(\d{3,4})$/i);
       if (m) {
-        candidates.push({ el: el, name: m[1], elo: parseInt(m[2], 10) });
+        cards.push({ el: el, name: m[1], elo: parseInt(m[3], 10) });
       }
     }
+    return cards;
+  }
 
-    if (candidates.length === 0) return false;
+  function executeAutoLadderMatch(playerWon, prevOppName, prevOppElo, playerElo) {
+    // Step 1: Decide target Elo:
+    //   - Lost/Draw -> Rematch SAME bot (same Elo & name) until beaten!
+    //   - Won -> Advance to next bot above prevOppElo (or near playerElo)
+    var wantRematch = (!playerWon && prevOppName && prevOppElo);
+    var targetElo = wantRematch
+      ? prevOppElo
+      : Math.max(prevOppElo ? (prevOppElo + 50) : playerElo, Math.min(playerElo, 2800));
 
-    var filtered = candidates;
-    if (forcedTierKey && tierRanges[forcedTierKey]) {
-      var rng = tierRanges[forcedTierKey];
-      var inTier = candidates.filter(function (c) { return c.elo >= rng[0] && c.elo <= rng[1]; });
-      if (inTier.length > 0) filtered = inTier;
-    } else {
-      filtered = candidates.slice().sort(function (a, b) {
-        return Math.abs(a.elo - targetElo) - Math.abs(b.elo - targetElo);
-      }).slice(0, Math.min(3, candidates.length));
-    }
-
-    var chosen = filtered[Math.floor(Math.random() * filtered.length)];
-    chosen.el.click();
-
-    // Ensure Rated or Unrated mode matches Auto Mode checkbox
-    var wantRated = !forcedTierKey;
-    var sels = document.querySelectorAll("select");
-    for (var s = 0; s < sels.length; s++) {
-      for (var o = 0; o < sels[s].options.length; o++) {
-        var ot = sels[s].options[o].textContent || "";
-        if (wantRated && /Player vs Bot.*Rated/i.test(ot)) {
-          sels[s].selectedIndex = o;
-          sels[s].dispatchEvent(new Event("change", { bubbles: true }));
-          break;
-        }
-      }
-    }
+    var tabName = pickTierTabName(targetElo);
+    clickTierTabInSetup(tabName);
 
     setTimeout(function () {
-      var btns = document.querySelectorAll("button");
-      for (var b = 0; b < btns.length; b++) {
-        var bt = (btns[b].textContent || "").trim();
-        if (/^(Play|Start Match|Start Game|Play Match|Play Now)$/i.test(bt) && btns[b].offsetParent) {
-          btns[b].click();
-          showAutoToast(
-            wantRated
-              ? ("⚡ Auto-Matched: " + chosen.name + " (" + chosen.elo + " ELO)")
-              : ("🎯 Practice Match: " + chosen.name + " (" + chosen.elo + " ELO)")
-          );
-          return;
+      var cards = readVisibleBotCards();
+      if (cards.length === 0) return;
+
+      var chosen = null;
+      if (wantRematch) {
+        chosen = cards.find(function (c) { return c.name.toLowerCase() === prevOppName.toLowerCase(); });
+      } else {
+        // Pick the next bot strictly stronger than previous opponent (if in same tier), else closest to targetElo
+        var higher = cards.filter(function (c) {
+          return c.elo > (prevOppElo || 0) && c.name.toLowerCase() !== (prevOppName || "").toLowerCase();
+        }).sort(function (a, b) { return a.elo - b.elo; });
+        if (higher.length > 0 && Math.abs(higher[0].elo - targetElo) <= 450) {
+          chosen = higher[0];
         }
       }
-    }, 100);
+      if (!chosen) {
+        cards.sort(function (a, b) { return Math.abs(a.elo - targetElo) - Math.abs(b.elo - targetElo); });
+        chosen = cards[0];
+      }
 
-    return true;
+      chosen.el.click();
+
+      // Click the blue "Play" button inside New Game Setup
+      setTimeout(function () {
+        var btns = document.querySelectorAll("button");
+        for (var b = 0; b < btns.length; b++) {
+          if (!btns[b].offsetParent) continue;
+          var bt = (btns[b].textContent || "").trim();
+          if (/^(Play|Start Match|Start Game)$/i.test(bt)) {
+            btns[b].click();
+            showToast(
+              wantRematch
+                ? ("🔁 Rematch: " + chosen.name + " (" + chosen.elo + " ELO) — Beat to advance!")
+                : ("⬆️ Next Bot: " + chosen.name + " (" + chosen.elo + " ELO)")
+            );
+            return;
+          }
+        }
+      }, 120);
+    }, 130);
   }
 
   document.addEventListener("click", function (e) {
@@ -850,24 +960,27 @@
 
     if (/^New Match$/i.test(label)) {
       var modal = getCheckmateModal();
-      var cb = modal && modal.querySelector('input[type="checkbox"]');
-      var sel = modal && modal.querySelector("select");
-      var isAuto = cb ? !!cb.checked : true;
-      var manualTier = null;
-      if (!isAuto && sel) {
-        var st = (sel.options[sel.selectedIndex].textContent || "").toLowerCase();
-        for (var k in { beginner: 1, intermediate: 1, advanced: 1, master: 1, grandmaster: 1 }) {
-          if (st.indexOf(k) !== -1) { manualTier = k; break; }
-        }
-      }
-      // Reset sync flag for next game over
+      if (!modal) return;
+      var cb = modal.querySelector('input[type="checkbox"]');
+      var sel = modal.querySelector("select");
+      var isAuto = cb ? !!cb.checked : false;
       if (sel) delete sel.dataset.jcSyncedForOpen;
 
-      // Auto-pick closest bot (or chosen manual tier bot) & start immediately!
-      setTimeout(function () { runAutoMatchFromSetupModal(manualTier); }, 70);
-      setTimeout(function () { runAutoMatchFromSetupModal(manualTier); }, 200);
+      // If Auto Mode is OFF -> let New Game Setup open normally for manual bot selection!
+      if (!isAuto) return;
+
+      var info = readBoardPlayerElos();
+      var playerWon = /Player won/i.test(modal.textContent || "");
+
+      // Let native button open New Game Setup, then auto-select tier + bot + click Play!
+      setTimeout(function () {
+        executeAutoLadderMatch(playerWon, info.oppName, info.oppElo, info.playerElo);
+      }, 120);
     }
   }, true);
 
-  setInterval(enhanceCheckmateModal, 300);
+  setInterval(function () {
+    fixGameReportMetrics();
+    enhanceCheckmateModal();
+  }, 350);
 })();
