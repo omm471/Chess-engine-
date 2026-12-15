@@ -578,7 +578,7 @@
         .eval-graph-canvas { display: block; width: 100%; cursor: pointer; background: #181715; border-radius: 4px; }
     </style>
   <link rel="stylesheet" href="/static/mod_classic_polish.css?v=17">
-  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=8">
+  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=9">
 </head>
 <body class="theme-green">
 
@@ -2113,76 +2113,150 @@
 
 
 
-// --- JOHNNY_NATIVE_BRIDGE_V8 ---
-window.__jcNativeBridgeV7 = window.__jcNativeBridgeV8 = (function () {
-  function playNativeSound(kind) {
+
+
+// --- JOHNNY_NATIVE_BRIDGE_V9 ---
+window.__jcNativeBridgeV7 = window.__jcNativeBridgeV8 = window.__jcNativeBridgeV9 = (function () {
+  function playNativeSound(kind, san) {
     try {
       var k = String(kind || "move").toLowerCase();
+      var s = String(san || "");
+      var isMate = s.indexOf("#") !== -1 || k === "game-end" || k === "mate";
+      var isCheck = !isMate && (s.indexOf("+") !== -1 || k === "check");
+      var isCastle = /^O-O(-O)?/.test(s) || k === "castle";
+      var isCap = s.indexOf("x") !== -1 || k === "capture";
+
+      if (typeof playSoundForHistoryRec === "function") {
+        var fakeSan = s || (isCastle ? "O-O" : (isCap ? "exd5" : (isCheck ? "Qh5+" : "e4")));
+        var rec = {
+          san: fakeSan,
+          move: fakeSan,
+          captured: isCap ? "p" : undefined,
+          capture: isCap,
+          isCapture: isCap,
+          castle: isCastle,
+          isCastle: isCastle,
+          flags: isCastle ? "k" : (isCap ? "c" : "n"),
+          isCheck: isCheck,
+          check: isCheck,
+          isMate: isMate,
+          mate: isMate,
+          in_check: isCheck,
+          in_checkmate: isMate
+        };
+        playSoundForHistoryRec(rec);
+        return true;
+      }
       if (typeof playSound === "function") { playSound(k); return true; }
-      if (typeof playSound === "function") { playSound(k); return true; }
-      if (typeof playSfx === "function") { playSfx(k); return true; }
     } catch (e) {}
     return false;
   }
 
-  // Strict Opening Sparring Guard: rejects off-book player moves until opening line finishes!
-  var _lastUndoFen = '';
-  setInterval(function () {
+  function normFen4(fen) {
+    var parts = String(fen || "").trim().split(/\s+/);
+    return parts.length >= 4 ? parts.slice(0, 4).join(" ") : String(fen || "").trim();
+  }
+
+  function triggerNativeUndo() {
     try {
-      var spar = window.__jcStrictSpar;
-      if (!spar || !spar.active || !spar.steps || !spar.steps.length) return;
-      var g = (typeof game !== "undefined" && game && typeof game.history === "function") ? game : (window.game || null);
-      if (!g) return;
-      var hist = g.history();
-      var plyCount = hist.length;
-      if (plyCount === 0) { _lastUndoFen = ''; return; }
-
-      // If full opening book line has been completed -> unlock Free Play!
-      if (plyCount >= spar.steps.length) {
-        var allMatched = true;
-        for (var a = 0; a < spar.steps.length; a++) {
-          if (hist[a] !== spar.steps[a].san) { allMatched = false; break; }
-        }
-        if (allMatched) {
-          spar.active = false;
-          fetch("/api/openings/spar/clear", { method: "POST" }).catch(function () {});
-          var ban = document.getElementById("jc-oa-spar-banner");
-          if (ban) ban.remove();
-          if (typeof window.__jcShowOaToast === "function") {
-            window.__jcShowOaToast("✅ " + spar.name + " book complete! Free Play unlocked.");
-          }
-          return;
-        }
-      }
-
-      // Check if the latest move deviated from the chosen opening line
-      var lastIdx = plyCount - 1;
-      if (lastIdx < spar.steps.length) {
-        var expectedStep = spar.steps[lastIdx];
-        var playedSan = hist[lastIdx];
-        if (playedSan !== expectedStep.san) {
-          // Only undo if it was the PLAYER's side that played off-book
-          if (expectedStep.turn === spar.side) {
-            g.undo();
-            try { if (typeof board !== 'undefined' && board && typeof board.position === 'function') board.position(g.fen(), true); } catch (e) {}
-            try { if (typeof renderBoard === 'function') renderBoard(); } catch (e) {}
-            try { if (typeof drawBoard === 'function') drawBoard(); } catch (e) {}
-            try { if (typeof updateBoard === 'function') updateBoard(); } catch (e) {}
-            try { if (typeof updateStatus === 'function') updateStatus(); } catch (e) {}
-            try { if (typeof updateMoveHistory === 'function') updateMoveHistory(); } catch (e) {}
-            try { if (typeof renderMoveHistory === 'function') renderMoveHistory(); } catch (e) {}
-            if (typeof window.__jcShowOaToast === "function") {
-              window.__jcShowOaToast("📖 " + spar.name + ": Play " + expectedStep.san + " (Book Move " + (lastIdx + 1) + "/" + spar.steps.length + ")");
-            }
-          }
+      if (typeof undoMove === "function") { undoMove(); return true; }
+      if (typeof takeBack === "function") { takeBack(); return true; }
+      if (typeof undoLastMove === "function") { undoLastMove(); return true; }
+    } catch (e) {}
+    // Fallback: click the visible Undo button on the main control bar
+    try {
+      var btns = document.querySelectorAll("button");
+      for (var i = 0; i < btns.length; i++) {
+        if (!btns[i].offsetParent) continue;
+        var t = (btns[i].textContent || "").replace(/\s+/g, " ").trim();
+        if (/^(↩\s*)?Undo$/i.test(t) || /Takeback/i.test(t)) {
+          btns[i].click();
+          return true;
         }
       }
     } catch (e) {}
-  }, 220);
+    return false;
+  }
+
+  // Strict Opening Sparring Fetch Guard for /api/bot-move & /ai_move
+  if (!window.__jcSparFetchWrapped && typeof window.fetch === "function") {
+    window.__jcSparFetchWrapped = true;
+    var _origFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      try {
+        var url = (typeof input === "string") ? input : (input && input.url ? input.url : "");
+        var spar = window.__jcStrictSpar;
+        if (spar && spar.active && spar.steps && spar.steps.length && /\/(api\/bot-move|ai_move)\b/i.test(url)) {
+          // Extract FEN from JSON body or FormData/URLSearchParams body
+          var reqFen = "";
+          var body = init && init.body;
+          if (typeof body === "string") {
+            try {
+              var parsed = JSON.parse(body);
+              if (parsed && parsed.fen) reqFen = parsed.fen;
+            } catch (e) {
+              var usp = new URLSearchParams(body);
+              if (usp.get("fen")) reqFen = usp.get("fen");
+            }
+          } else if (body && typeof body.get === "function") {
+            reqFen = body.get("fen") || "";
+          }
+
+          if (reqFen) {
+            var nFen = normFen4(reqFen);
+            var startNorm = normFen4("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+
+            // Check if this FEN is the start position (when bot moves first as White) OR matches any book step's fen_after
+            var matchedStepIdx = -1;
+            if (nFen === startNorm) {
+              matchedStepIdx = -1; // valid start for bot's move 1
+            } else {
+              for (var sIdx = 0; sIdx < spar.steps.length; sIdx++) {
+                if (normFen4(spar.steps[sIdx].fen_after) === nFen) {
+                  matchedStepIdx = sIdx;
+                  break;
+                }
+              }
+            }
+
+            // If user completed the full opening book -> unlock Free Play!
+            if (matchedStepIdx === spar.steps.length - 1) {
+              spar.active = false;
+              _origFetch("/api/openings/spar/clear", { method: "POST" }).catch(function () {});
+              var ban = document.getElementById("jc-oa-spar-banner");
+              if (ban) ban.remove();
+              if (typeof window.__jcShowOaToast === "function") {
+                window.__jcShowOaToast("✅ " + spar.name + " book complete! Free Play unlocked.");
+              }
+              return _origFetch(input, init);
+            }
+
+            // If NOT start position and NOT any valid book step -> player played OFF-BOOK!
+            if (nFen !== startNorm && matchedStepIdx === -1) {
+              // Find which ply the player should have played using history length
+              var plyNow = (typeof gameHistory !== "undefined" && Array.isArray(gameHistory))
+                ? Math.max(0, gameHistory.length - 1)
+                : 0;
+              var exp = spar.steps[Math.min(plyNow, spar.steps.length - 1)];
+              setTimeout(function () {
+                triggerNativeUndo();
+                if (typeof window.__jcShowOaToast === "function" && exp) {
+                  window.__jcShowOaToast("📖 " + spar.name + ": Play " + exp.san + " (Book Move " + exp.ply + "/" + spar.steps.length + ")");
+                }
+              }, 60);
+              // Cancel this bot turn cleanly without crashing UI
+              return new Promise(function () {});
+            }
+          }
+        }
+      } catch (e) {}
+      return _origFetch(input, init);
+    };
+  }
 
   return { playSound: playNativeSound };
 })();
-// --- END_JOHNNY_NATIVE_BRIDGE_V8 ---
+// --- END_JOHNNY_NATIVE_BRIDGE_V9 ---
 </script>
     
     <div id="opening-preview-modal" class="modal-overlay" style="display: none; z-index: 12000;">
@@ -3197,7 +3271,7 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV8 = (function () {
 </script>
 
   <script src="/static/mod_classic_polish.js?v=17"></script>
-  <script src="/static/opening_academy_ui.js?v=8"></script>
+  <script src="/static/opening_academy_ui.js?v=9"></script>
 
 
 

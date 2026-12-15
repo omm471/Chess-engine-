@@ -1138,32 +1138,23 @@ def _attach_spar_bot_hook(app):
             path = (request.path or "").lower()
             if request.method != "POST" or response.status_code != 200 or not response.is_json:
                 return response
-            if not any(k in path for k in ("move", "bot", "engine", "play")):
-                return response
-            if any(k in path for k in ("puzzle", "analyze", "report", "openings")):
+            if not any(k in path for k in ("bot-move", "ai_move", "bot_move", "engine_move")):
                 return response
 
-            req_data = request.get_json(silent=True) or {}
-            fen = req_data.get("fen")
+            req_data = request.get_json(silent=True)
+            if not isinstance(req_data, dict):
+                req_data = {}
+            fen = req_data.get("fen") or request.form.get("fen")
             if not fen or not isinstance(fen, str):
                 return response
 
             key = _norm_fen4(fen)
             step = _ACTIVE_SPAR["fen_map"].get(key)
             if not step:
-                # Out of book or line finished -> let bot play freely
                 return response
 
             res_data = response.get_json(silent=True)
             if not isinstance(res_data, dict):
-                return response
-
-            move_key = None
-            for k in ("move", "bot_move", "best_move", "uci"):
-                if isinstance(res_data.get(k), str) and len(res_data[k]) in (4, 5):
-                    move_key = k
-                    break
-            if not move_key:
                 return response
 
             board = chess.Board(fen)
@@ -1175,19 +1166,22 @@ def _attach_spar_bot_hook(app):
             san_new = board.san(book_mv)
             board.push(book_mv)
 
-            res_data[move_key] = uci_new
-            if "uci" in res_data:
-                res_data["uci"] = uci_new
+            for k in ("move", "bot_move", "best_move", "uci", "move_uci"):
+                if k in res_data:
+                    res_data[k] = uci_new
             if "san" in res_data:
                 res_data["san"] = san_new
+            if "move_san" in res_data:
+                res_data["move_san"] = san_new
             if "from" in res_data:
                 res_data["from"] = uci_new[:2]
             if "to" in res_data:
                 res_data["to"] = uci_new[2:4]
             if "fen" in res_data:
                 res_data["fen"] = board.fen()
+            if "source" in res_data:
+                res_data["source"] = "opening_academy_spar"
 
-            # Auto-clear spar lock once the final move of the opening line is played
             if step.get("ply", 0) >= len(_ACTIVE_SPAR["steps"]):
                 _ACTIVE_SPAR["active"] = False
 

@@ -102,7 +102,7 @@
       // 1. Always use Main App's active Sound Theme Pack (e.g. Chess.com Original) first!
       if (window.__jcNativeBridgeV7 && typeof window.__jcNativeBridgeV7.playSound === "function") {
         var nativeKey = isMate ? "game-end" : (isCheck ? "check" : (isCastle ? "castle" : (isCap ? "capture" : "move")));
-        if (window.__jcNativeBridgeV7.playSound(nativeKey)) return;
+        if (window.__jcNativeBridgeV7.playSound(nativeKey, s)) return;
       }
       if (typeof window.playSound === "function") {
         if (isMate) window.playSound("game-end");
