@@ -708,18 +708,71 @@
     }
   };
 
-  function mountHeaderButton() {
-    if (document.getElementById("jc-oa-open-btn")) return;
-    var header = document.querySelector("header, .top-bar, .navbar");
-    if (!header) return;
-    var btn = document.createElement("button");
-    btn.id = "jc-oa-open-btn";
-    btn.type = "button";
-    btn.textContent = "📖 Academy";
-    btn.onclick = function () { window.openJohnnyOpeningAcademy(); };
-    header.appendChild(btn);
+  function closeSidebarIfOpen() {
+    var nodes = document.querySelectorAll("button, span, div");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!el.offsetParent || el.children.length > 0) continue;
+      var t = (el.textContent || "").trim();
+      if (t === "✕" || t === "×" || t === "X") {
+        var r = el.getBoundingClientRect();
+        if (r.top < 120 && r.left > 140 && r.left < 360) {
+          el.click();
+          return;
+        }
+      }
+    }
   }
 
-  setInterval(mountHeaderButton, 500);
-  window.addEventListener("load", mountHeaderButton);
+  function mountAcademyButtons() {
+    // 1. Mount prominent button inside Sidebar Menu right above "Opening Explorer"
+    if (!document.getElementById("jc-oa-sidebar-btn")) {
+      var all = document.querySelectorAll("button, div, a, li");
+      for (var i = 0; i < all.length; i++) {
+        var el = all[i];
+        var tx = (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (/^Opening Explorer\s*→?$/i.test(tx) && el.children.length <= 4 && el.parentNode) {
+          var row = el.closest("button") || el;
+          if (!row.parentNode) continue;
+          var sb = document.createElement("button");
+          sb.id = "jc-oa-sidebar-btn";
+          sb.type = "button";
+          sb.style.cssText =
+            "width:100%;display:flex;align-items:center;justify-content:space-between;" +
+            "padding:10px 12px;margin:6px 0;border-radius:8px;cursor:pointer;" +
+            "background:#23311d;color:#c5f09e;border:1px solid #769656;" +
+            "font-size:13px;font-weight:800;text-align:left;box-sizing:border-box;";
+          sb.innerHTML = '<span>📖 Opening Academy (5 Tiers &amp; Traps)</span><span>→</span>';
+          sb.onclick = function () {
+            closeSidebarIfOpen();
+            window.openJohnnyOpeningAcademy();
+          };
+          row.parentNode.insertBefore(sb, row);
+          break;
+        }
+      }
+    }
+
+    // 2. Mount compact "📖 Academy" button directly in Top Bar next to Settings (⚙️)
+    if (!document.getElementById("jc-oa-open-btn")) {
+      var btns = document.querySelectorAll("button");
+      for (var j = 0; j < btns.length; j++) {
+        var b = btns[j];
+        var r = b.getBoundingClientRect();
+        var t = (b.textContent || "").trim();
+        if (r.top >= 0 && r.top < 90 && r.right > window.innerWidth * 0.65 && (t.indexOf("⚙") !== -1 || (b.innerHTML || "").indexOf("gear") !== -1 || (b.getAttribute("title") || "").toLowerCase().indexOf("setting") !== -1)) {
+          var topBtn = document.createElement("button");
+          topBtn.id = "jc-oa-open-btn";
+          topBtn.type = "button";
+          topBtn.textContent = "📖 Academy";
+          topBtn.onclick = function () { window.openJohnnyOpeningAcademy(); };
+          b.parentNode.insertBefore(topBtn, b);
+          break;
+        }
+      }
+    }
+  }
+
+  setInterval(mountAcademyButtons, 400);
+  window.addEventListener("load", mountAcademyButtons);
 })();
