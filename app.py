@@ -3816,5 +3816,14 @@ except Exception as _alg_err:
     print("Adaptive algorithm hook warning:", _alg_err)
 # --- END_JOHNNY_V6_ADAPTIVE_ALGO_HOOK ---
 
+
+# --- JOHNNY_OFFLINE_PIECES_HOOK ---
+try:
+    from offline_pieces_resolver import register_offline_pieces_resolver as _reg_off_pieces
+    _reg_off_pieces(app)
+except Exception as _op_err:
+    print("Offline pieces hook warning:", _op_err)
+# --- END_JOHNNY_OFFLINE_PIECES_HOOK ---
+
 if __name__ == '__main__':
     run_johnny_chess()

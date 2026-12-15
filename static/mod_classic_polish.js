@@ -395,3 +395,132 @@
     }, 250);
   });
 })();
+
+
+// --- F. Universal Offline Piece Loader v8 (Main Board + Opening Explorer) ---
+(function () {
+  if (window.__jcPieceLoaderV8) return;
+  window.__jcPieceLoaderV8 = true;
+
+  var ALT_TO_CODE = {
+    K: "wK", Q: "wQ", R: "wR", B: "wB", N: "wN", P: "wP",
+    k: "bK", q: "bQ", r: "bR", b: "bB", n: "bN", p: "bP"
+  };
+
+  function getPieceCodeFromImg(img) {
+    var dp = (img.getAttribute("data-piece") || "").trim();
+    if (/^[wb][KQRBNP]$/.test(dp)) return dp;
+    var src = img.getAttribute("src") || "";
+    var m = src.match(/\/([wb][kqrbnp])(?:\.(?:png|svg|webp))?(?:\?|$)/i);
+    if (m) return m[1][0].toLowerCase() + m[1][1].toUpperCase();
+    var alt = (img.getAttribute("alt") || "").trim();
+    if (ALT_TO_CODE[alt]) return ALT_TO_CODE[alt];
+    return "";
+  }
+
+  function styleToFolder(val) {
+    var s = (val || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    var map = {
+      classic_neo: "classic_neo", neo: "classic_neo",
+      chessis: "chessis", cburnett: "cburnett", merida: "merida",
+      "3d_staunton": "3d_staunton", staunton: "3d_staunton",
+      alpha: "alpha", chessnut: "chessnut", companion: "companion",
+      alfonso: "cardinal", chesscases: "cardinal", cute: "cardinal"
+    };
+    return map[s] || "classic_neo";
+  }
+
+  function findPieceSelect() {
+    var sels = document.querySelectorAll("select");
+    for (var i = 0; i < sels.length; i++) {
+      for (var j = 0; j < sels[i].options.length; j++) {
+        var t = (sels[i].options[j].textContent || "").trim();
+        if (t === "Merida" || t === "Chessis" || t === "Classic (Offline)") return sels[i];
+      }
+    }
+    return null;
+  }
+
+  function getActiveOfflineFolder() {
+    var sel = findPieceSelect();
+    var val = sel ? sel.value : (localStorage.getItem("jc_last_piece_style") || "");
+    if (!val || /blindfold/i.test(val)) return null;
+    if (/classic_offline|offline_classic|^classic$/i.test(val)) return null;
+    return styleToFolder(val);
+  }
+
+  function repairAllVisiblePieces(forceNeo) {
+    var folder = forceNeo ? "classic_neo" : getActiveOfflineFolder();
+    if (!folder) return;
+    var imgs = document.querySelectorAll("img");
+    for (var i = 0; i < imgs.length; i++) {
+      var img = imgs[i];
+      var code = getPieceCodeFromImg(img);
+      if (!code) continue;
+      var src = img.getAttribute("src") || "";
+      if (src.indexOf("data:image/") === 0 && !forceNeo) continue;
+      var target = "/static/pieces/" + folder + "/" + code + ".svg";
+      // Replace if broken OR if user selected Neo Classic / non-classic offline folder
+      var isBroken = img.complete && img.naturalWidth === 0;
+      if (forceNeo || isBroken || (src.indexOf("/static/pieces/" + folder + "/") === -1 && src.indexOf("data:image/") !== 0)) {
+        if (src !== target) img.setAttribute("src", target);
+      }
+    }
+  }
+
+  // Catch ANY broken piece image immediately (Main Board + Opening Explorer)
+  window.addEventListener("error", function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== "IMG" || img.dataset.jcFixedV8) return;
+    var code = getPieceCodeFromImg(img);
+    if (!code) return;
+    var folder = getActiveOfflineFolder() || "classic_neo";
+    img.dataset.jcFixedV8 = "1";
+    img.setAttribute("src", "/static/pieces/" + folder + "/" + code + ".svg");
+  }, true);
+
+  function bindPieceDropdownCleanly() {
+    var sel = findPieceSelect();
+    if (!sel) return;
+    var prevVal = sel.value;
+    if (!sel.querySelector('option[value="classic_neo"]')) {
+      var opt = document.createElement("option");
+      opt.value = "classic_neo";
+      opt.textContent = "Neo Classic (Offline)";
+      sel.appendChild(opt);
+      // Restore previous real selection so browser doesn't falsely show Neo
+      if (prevVal) sel.value = prevVal;
+    }
+    if (!sel.__jcV8Bound) {
+      sel.__jcV8Bound = true;
+      var saved = localStorage.getItem("jc_last_piece_style");
+      if (saved === "classic_neo") sel.value = "classic_neo";
+      sel.addEventListener("change", function () {
+        localStorage.setItem("jc_last_piece_style", sel.value);
+        localStorage.setItem("jc_use_neo_offline", sel.value === "classic_neo" ? "1" : "0");
+        setTimeout(function () { repairAllVisiblePieces(sel.value === "classic_neo"); }, 60);
+      });
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest("button");
+    if (!btn) return;
+    if (/Save & Apply/i.test((btn.textContent || "").trim())) {
+      var sel = findPieceSelect();
+      if (sel) {
+        localStorage.setItem("jc_last_piece_style", sel.value);
+        localStorage.setItem("jc_use_neo_offline", sel.value === "classic_neo" ? "1" : "0");
+        setTimeout(function () { repairAllVisiblePieces(sel.value === "classic_neo"); }, 100);
+        setTimeout(function () { repairAllVisiblePieces(sel.value === "classic_neo"); }, 350);
+      }
+    }
+  }, true);
+
+  setInterval(function () {
+    bindPieceDropdownCleanly();
+    var sel = findPieceSelect();
+    var isNeo = (sel && sel.value === "classic_neo") || localStorage.getItem("jc_last_piece_style") === "classic_neo";
+    repairAllVisiblePieces(isNeo);
+  }, 450);
+})();
