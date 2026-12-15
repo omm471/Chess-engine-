@@ -99,7 +99,11 @@
       var isCastle = /^O-O(-O)?/.test(s);
       var isCap = s.indexOf("x") !== -1;
 
-      // Try native app sound player first if available
+      // 1. Always use Main App's active Sound Theme Pack (e.g. Chess.com Original) first!
+      if (window.__jcNativeBridgeV6 && typeof window.__jcNativeBridgeV6.playSound === "function") {
+        var nativeKey = isMate ? "game-end" : (isCheck ? "check" : (isCastle ? "castle" : (isCap ? "capture" : "move")));
+        if (window.__jcNativeBridgeV6.playSound(nativeKey)) return;
+      }
       if (typeof window.playSound === "function") {
         if (isMate) window.playSound("game-end");
         else if (isCheck) window.playSound("check");
@@ -288,9 +292,10 @@
     var synced = false;
 
     try {
-      // 1. Prefer app's own bridge if wired in index.html
-      if (typeof window.__jcLoadOpeningIntoMainGame === "function") {
-        synced = !!window.__jcLoadOpeningIntoMainGame(sans, userSide);
+      // 1. Prefer in-scope Native Bridge V6 (resets premoves, syncs visual board + bot turn cleanly)
+      if (window.__jcNativeBridgeV6 && typeof window.__jcNativeBridgeV6.loadOpening === "function") {
+        var res = window.__jcNativeBridgeV6.loadOpening(sans, userSide);
+        synced = !!(res && res.ok);
       }
       // 2. Direct global fallback (game + board + UI refresh)
       if (!synced && typeof game !== "undefined" && game && typeof game.reset === "function") {
@@ -327,7 +332,8 @@
         : ("⚔️ Playing Bot from Move " + Math.ceil(upto / 2) + " (" + lineObj.eco + " " + lineObj.name + ")");
       showOaToast(msg);
 
-      // If it is the bot's turn now, trigger bot move cleanly
+      // Bot move is already triggered inside __jcNativeBridgeV6.loadOpening; skip duplicate call
+      if (false) //
       setTimeout(function () {
         try {
           if (typeof game !== "undefined" && game && !game.game_over()) {
@@ -639,7 +645,7 @@
         if (flyer.parentNode) flyer.remove();
         var destImg = grid.querySelector('.jc-oa-sq[data-sq="' + toSq + '"] img');
         if (destImg) destImg.style.visibility = "visible";
-      }, 185);
+      }, 340);
     }
 
     var hideDestSet = {};
@@ -744,7 +750,11 @@
       var bPrev = document.getElementById("jc-oa-prev");
       if (bPrev) bPrev.onclick = function () {
         stopAutoPlay();
-        if (state.stepIdx > 0) advanceStepAnimated(state.stepIdx - 1, null);
+        if (state.stepIdx > 0) {
+          var prevMv = steps[state.stepIdx - 1];
+          playOaChessSound(prevMv ? prevMv.san : "e4", false);
+          advanceStepAnimated(state.stepIdx - 1, null);
+        }
       };
       var bNext = document.getElementById("jc-oa-next");
       if (bNext) bNext.onclick = function () {
@@ -1119,4 +1129,68 @@
     injectGameReportOpeningSync();
   }, 450);
   window.addEventListener("load", mountSidebarOnly);
+})();
+
+
+// --- V6: Live Sync Main Board Theme, Piece Style & Animation Speed (Slowmo) into Academy ---
+(function () {
+  if (window.__jcOaThemeSyncV6) return;
+  window.__jcOaThemeSyncV6 = true;
+
+  function getAnimationDurationMs() {
+    var dur = 260; // Smooth unhurried default
+    try {
+      var sels = document.querySelectorAll("select");
+      for (var i = 0; i < sels.length; i++) {
+        var val = (sels[i].options[sels[i].selectedIndex] && sels[i].options[sels[i].selectedIndex].textContent) || "";
+        if (/Slowmo/i.test(val)) dur = Math.max(dur, 320);
+        if (/Slow\s*\(0\.5x\)/i.test(val)) dur = 420;
+        else if (/Fast\s*\(2/i.test(val)) dur = 140;
+        else if (/Instant/i.test(val)) dur = 40;
+      }
+    } catch (e) {}
+    return dur;
+  }
+
+  function syncAcademyThemeFromMainBoard() {
+    var styleTag = document.getElementById("jc-oa-live-theme-css");
+    if (!styleTag) {
+      styleTag = document.createElement("style");
+      styleTag.id = "jc-oa-live-theme-css";
+      document.head.appendChild(styleTag);
+    }
+
+    var durMs = getAnimationDurationMs();
+    var cssRules =
+      ".jc-oa-fly-piece { transition: transform " + durMs + "ms cubic-bezier(0.22, 1, 0.36, 1) !important; }\n" +
+      ".jc-oa-trail-line { animation-duration: " + Math.round(durMs * 1.75) + "ms !important; }\n";
+
+    // Check if user selected an official Chess.com PNG Board Texture
+    var bPref = localStorage.getItem("jc_last_board_style") || "";
+    if (bPref.indexOf("chesscom_") === 0) {
+      var texUrl = "/static/boards/" + bPref + ".png";
+      cssRules +=
+        '#jc-oa-grid { background-image: url("' + texUrl + '") !important; background-size: 100% 100% !important; }\n' +
+        '#jc-oa-grid .jc-oa-sq.light, #jc-oa-grid .jc-oa-sq.dark { background-color: transparent !important; }\n';
+    } else {
+      // Otherwise sample the EXACT computed light/dark square colors from the Main Board!
+      var wSq = document.querySelector("#myBoard .white-1e1d7, .board-b72b1 .white-1e1d7, .sq-light, .square-light");
+      var bSq = document.querySelector("#myBoard .black-3c85d, .board-b72b1 .black-3c85d, .sq-dark, .square-dark");
+      if (wSq && bSq) {
+        var wc = window.getComputedStyle(wSq).backgroundColor;
+        var bc = window.getComputedStyle(bSq).backgroundColor;
+        if (wc && bc && wc !== "rgba(0, 0, 0, 0)" && bc !== "rgba(0, 0, 0, 0)") {
+          cssRules +=
+            "#jc-oa-grid .jc-oa-sq.light { background-color: " + wc + " !important; color: " + bc + " !important; }\n" +
+            "#jc-oa-grid .jc-oa-sq.dark  { background-color: " + bc + " !important; color: " + wc + " !important; }\n";
+        }
+      }
+    }
+
+    if (styleTag.textContent !== cssRules) {
+      styleTag.textContent = cssRules;
+    }
+  }
+
+  setInterval(syncAcademyThemeFromMainBoard, 700);
 })();

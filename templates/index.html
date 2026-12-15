@@ -578,7 +578,7 @@
         .eval-graph-canvas { display: block; width: 100%; cursor: pointer; background: #181715; border-radius: 4px; }
     </style>
   <link rel="stylesheet" href="/static/mod_classic_polish.css?v=17">
-  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=5">
+  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=6">
 </head>
 <body class="theme-green">
 
@@ -2104,7 +2104,133 @@
                 if (!readChosenRatingFlag()) queueRatingOnboarding();
             });
         })();
-    </script>
+    
+
+// --- JOHNNY_NATIVE_BRIDGE_V6 ---
+window.__jcNativeBridgeV6 = (function () {
+  function playNativeSound(kind) {
+    try {
+      // Respect user's "Move & Game Sounds" toggle if present
+      var k = String(kind || "move").toLowerCase();
+      if (typeof playSound === "function") { playSound(k); return true; }
+      if (typeof playChessSound === "function") { playChessSound(k); return true; }
+      if (typeof playMoveSound === "function") { playMoveSound(k); return true; }
+      if (typeof playSfx === "function") { playSfx(k); return true; }
+      if (typeof playAudio === "function") { playAudio(k); return true; }
+      if (typeof SoundEngine !== "undefined" && SoundEngine && typeof SoundEngine.play === "function") {
+        SoundEngine.play(k); return true;
+      }
+      if (typeof soundManager !== "undefined" && soundManager && typeof soundManager.play === "function") {
+        soundManager.play(k); return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function loadOpeningCleanly(sans, userSide) {
+    try {
+      // 1. Find the real chess.js game instance in scope
+      var g = (typeof game !== "undefined" && game && typeof game.reset === "function") ? game
+            : (typeof chess !== "undefined" && chess && typeof chess.reset === "function") ? chess
+            : (window.game && typeof window.game.reset === "function") ? window.game
+            : null;
+      if (!g) return { ok: false, reason: "no_game_instance" };
+
+      // 2. Abort any pending bot timer / premoves / selection cleanly so ZERO overlap happens
+      try { if (typeof premoveQueue !== "undefined" && Array.isArray(premoveQueue)) premoveQueue.length = 0; } catch (e) {}
+      try { if (typeof premoves !== "undefined" && Array.isArray(premoves)) premoves.length = 0; } catch (e) {}
+      try { if (typeof selectedSquare !== "undefined") selectedSquare = null; } catch (e) {}
+      try { if (typeof isBotThinking !== "undefined") isBotThinking = false; } catch (e) {}
+      try { if (typeof botThinking !== "undefined") botThinking = false; } catch (e) {}
+      try { if (typeof gameOver !== "undefined") gameOver = false; } catch (e) {}
+      try { if (typeof isGameOver !== "undefined") isGameOver = false; } catch (e) {}
+      try { if (typeof isReviewMode !== "undefined") isReviewMode = false; } catch (e) {}
+      try { if (typeof reviewIndex !== "undefined") reviewIndex = -1; } catch (e) {}
+
+      // 3. Reset game and replay EXACT moves (0..upto)
+      g.reset();
+      var applied = [];
+      for (var i = 0; i < sans.length; i++) {
+        var mv = g.move(sans[i]);
+        if (!mv) break;
+        applied.push(mv);
+      }
+      var newFen = g.fen();
+
+      // 4. Sync side / orientation
+      var sideStr = (userSide === "black") ? "black" : "white";
+      try { if (typeof playerColor !== "undefined") playerColor = (sideStr === "black" ? "b" : "w"); } catch (e) {}
+      try { if (typeof playerSide !== "undefined") playerSide = sideStr; } catch (e) {}
+      try { if (typeof boardOrientation !== "undefined") boardOrientation = sideStr; } catch (e) {}
+
+      // 5. Sync move history arrays if used
+      try {
+        if (typeof moveHistory !== "undefined" && Array.isArray(moveHistory)) {
+          moveHistory.length = 0;
+          applied.forEach(function (m) { moveHistory.push(m.san); });
+        }
+      } catch (e) {}
+      try {
+        if (typeof historyFens !== "undefined" && Array.isArray(historyFens)) {
+          historyFens.length = 0;
+          var tmp = new Chess();
+          historyFens.push(tmp.fen());
+          applied.forEach(function (m) { tmp.move(m); historyFens.push(tmp.fen()); });
+        }
+      } catch (e) {}
+
+      // 6. Force-sync EVERY possible visual board renderer (chessboard.js OR custom DOM board)
+      var bObj = (typeof board !== "undefined" && board) ? board
+               : (typeof chessBoard !== "undefined" && chessBoard) ? chessBoard
+               : (window.board || null);
+      if (bObj) {
+        if (typeof bObj.orientation === "function") bObj.orientation(sideStr);
+        if (typeof bObj.position === "function") bObj.position(newFen, false);
+      }
+      try { if (typeof renderBoard === "function") renderBoard(); } catch (e) {}
+      try { if (typeof drawBoard === "function") drawBoard(); } catch (e) {}
+      try { if (typeof updateBoard === "function") updateBoard(); } catch (e) {}
+      try { if (typeof syncBoard === "function") syncBoard(); } catch (e) {}
+      try { if (typeof clearHighlights === "function") clearHighlights(); } catch (e) {}
+      try { if (typeof clearPremoves === "function") clearPremoves(); } catch (e) {}
+      try { if (typeof updateStatus === "function") updateStatus(); } catch (e) {}
+      try { if (typeof updateMoveList === "function") updateMoveList(); } catch (e) {}
+      try { if (typeof updateMoveHistory === "function") updateMoveHistory(); } catch (e) {}
+      try { if (typeof renderMoveHistory === "function") renderMoveHistory(); } catch (e) {}
+      try { if (typeof updateOpeningName === "function") updateOpeningName(); } catch (e) {}
+      try { if (typeof updateOpeningBanner === "function") updateOpeningBanner(); } catch (e) {}
+      try { if (typeof updateCapturedPieces === "function") updateCapturedPieces(); } catch (e) {}
+      try { if (typeof updateEval === "function") updateEval(); } catch (e) {}
+      try { if (typeof requestEvaluation === "function") requestEvaluation(); } catch (e) {}
+
+      // 7. Trigger bot move ONLY if it is now the opponent's turn
+      var turnSide = (g.turn() === "w") ? "white" : "black";
+      if (!g.game_over() && turnSide !== sideStr) {
+        setTimeout(function () {
+          try {
+            if (typeof makeBotMove === "function") makeBotMove();
+            else if (typeof requestBotMove === "function") requestBotMove();
+            else if (typeof makeBestMove === "function") makeBestMove();
+            else if (typeof getBotMove === "function") getBotMove();
+            else if (typeof triggerBotMove === "function") triggerBotMove();
+          } catch (e) {}
+        }, 380);
+      }
+      return { ok: true, fen: newFen, applied: applied.length };
+    } catch (err) {
+      console.warn("Native bridge loadOpeningCleanly error:", err);
+      return { ok: false, reason: String(err) };
+    }
+  }
+
+  return {
+    playSound: playNativeSound,
+    loadOpening: loadOpeningCleanly
+  };
+})();
+// --- END_JOHNNY_NATIVE_BRIDGE_V6 ---
+
+</script>
     
     <div id="opening-preview-modal" class="modal-overlay" style="display: none; z-index: 12000;">
         <div class="modal-content chessis-op-modal">
@@ -3118,42 +3244,9 @@
 </script>
 
   <script src="/static/mod_classic_polish.js?v=17"></script>
-  <script src="/static/opening_academy_ui.js?v=5"></script>
+  <script src="/static/opening_academy_ui.js?v=6"></script>
 
-<!-- JOHNNY_OPENING_MAINBOARD_BRIDGE -->
-<script>
-window.__jcLoadOpeningIntoMainGame = function(sans, userSide) {
-  try {
-    if (typeof game === "undefined" || !game) return false;
-    game.reset();
-    for (var i = 0; i < sans.length; i++) {
-      game.move(sans[i]);
-    }
-    var fen = game.fen();
-    if (typeof board !== "undefined" && board) {
-      if (typeof board.orientation === "function") board.orientation(userSide || "white");
-      if (typeof board.position === "function") board.position(fen, false);
-    }
-    if (typeof playerColor !== "undefined") {
-      playerColor = (userSide === "black") ? "b" : "w";
-    }
-    if (typeof moveHistory !== "undefined" && Array.isArray(moveHistory)) {
-      moveHistory.length = 0;
-      sans.forEach(function(s){ moveHistory.push(s); });
-    }
-    if (typeof renderBoard === "function") renderBoard();
-    if (typeof drawBoard === "function") drawBoard();
-    if (typeof updateStatus === "function") updateStatus();
-    if (typeof updateMoveHistory === "function") updateMoveHistory();
-    if (typeof renderMoveHistory === "function") renderMoveHistory();
-    if (typeof updateOpeningName === "function") updateOpeningName();
-    return true;
-  } catch (e) {
-    console.warn("Main board opening bridge:", e);
-    return false;
-  }
-};
-</script>
+
 
 </body>
 </html>
