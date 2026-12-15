@@ -4,6 +4,7 @@ chunked_puzzle_engine.py (Python 3.7+ compatible)
 25-Puzzle Sliding-Window RAM Buffer + Auto-Refill + RAM Flush +
 ZERO-MANUAL-WORK Auto-Extractor for JohnnyChess_59Lakh_Puzzles_Bundle.tar +
 Adaptive Elo + Gamification.
+Phase 2: plan-driven (Brain) puzzle selection, Glicko-2 rating owned by puzzle_progress_and_elo.
 """
 
 import datetime
@@ -16,6 +17,7 @@ import random
 import sqlite3
 import tarfile
 import threading
+import collections
 import chess
 
 try:
@@ -119,6 +121,11 @@ CREATE TABLE IF NOT EXISTS user_unlocks (
     unlocked_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS band_cursor (
+    band INTEGER PRIMARY KEY,
+    last_rowid INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS leaderboard_entries (
     user_id TEXT PRIMARY KEY,
     username TEXT NOT NULL,
@@ -155,6 +162,9 @@ class ChunkedPuzzleEngine(object):
         self._init_user_db()
         self._ram_buffer = []
         self._buffer_key = None
+        self._recent = collections.OrderedDict()
+        self._mem_cursor = {}
+        self.last_plan_meta = None
         self._flushed_since_gc = 0
         self._extracting = False
         self._extract_started = False
@@ -367,6 +377,38 @@ class ChunkedPuzzleEngine(object):
         self.flush_ram_buffer()
         return {"ok": True, "source": self.resolve_puzzle_source()}
 
+    def _is_guest(self):
+        try:
+            from adaptive_chess_algorithm import get_play_mode
+            return get_play_mode() == "guest"
+        except Exception:
+            return False
+
+    def _raw_profile(self):
+        conn = self._uconn()
+        try:
+            row = conn.execute("SELECT * FROM user_profile WHERE user_id = 'local_player'").fetchone()
+            return dict(row) if row else {}
+        finally:
+            conn.close()
+
+    def _tracker_rating(self):
+        """Read-only snapshot of the Glicko-2 puzzle rating (single source of truth)."""
+        try:
+            import puzzle_progress_and_elo as prog
+            prog._init_db()
+            conn = sqlite3.connect(prog.TRACKER_DB, timeout=5.0)
+            try:
+                row = prog._read_rating_row(conn.cursor())
+            finally:
+                conn.close()
+            rd_eff = prog._effective_rd(row[9], row[10], row[12])
+            return {"elo": int(row[0]), "rating": float(row[8]), "rd": float(rd_eff),
+                    "provisional": bool(rd_eff >= 110.0)}
+        except Exception:
+            elo = int(self._raw_profile().get("puzzle_elo", 1200) or 1200)
+            return {"elo": elo, "rating": float(elo), "rd": 250.0, "provisional": True}
+
     def set_target_rating(self, rating):
         r = max(400, min(3000, int(rating)))
         conn = self._uconn()
@@ -375,16 +417,45 @@ class ChunkedPuzzleEngine(object):
             conn.commit()
         finally:
             conn.close()
+        if not self._is_guest():
+            # Explicit user action: re-seed the Glicko-2 puzzle rating (provisional again).
+            try:
+                import puzzle_progress_and_elo as prog
+                prog._init_db()
+                tc = sqlite3.connect(prog.TRACKER_DB, timeout=10.0)
+                try:
+                    tc.execute(
+                        "UPDATE user_rating_state SET elo=?, rating_f=?, rd=250.0, best_elo=MAX(best_elo, ?) WHERE id=1",
+                        (r, float(r), r))
+                    tc.commit()
+                finally:
+                    tc.close()
+            except Exception:
+                pass
         self.flush_ram_buffer()
         return self.get_profile()
 
     # ------------------------------------------------------------------
     # 2. SLIDING-WINDOW RAM BUFFER (LOAD -> SOLVE -> FLUSH -> REFILL)
+    #    Max 25 puzzles total; each item is tagged with the plan signature
+    #    (_sig) that loaded it, so Auto-mode buckets can share the window.
     # ------------------------------------------------------------------
     def flush_ram_buffer(self):
         self._ram_buffer.clear()
         self._buffer_key = None
+        self._recent.clear()
         gc.collect()
+
+    def _open_ro(self, path):
+        """Read-only SQLite handle (falls back to a normal handle if URI mode is unsupported)."""
+        try:
+            uri = "file:" + path.replace("\\", "/").replace("?", "%3f").replace("#", "%23") + "?mode=ro"
+            conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+            conn.execute("SELECT 1")
+        except Exception:
+            conn = sqlite3.connect(path, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        return conn
 
     def _bands_for_stretch_range(self, base_rating):
         b0 = min(2900, max(400, (int(base_rating) // 100) * 100))
@@ -399,105 +470,349 @@ class ChunkedPuzzleEngine(object):
             merged[band] = merged.get(band, 0) + quota
         return sorted(merged.items())
 
-    def _query_one_db(self, db_path, rating_lo, rating_hi, theme, limit, solved_set):
+    def _solved_among(self, ids):
+        """Indexed PK lookups (never loads whole tables): which of `ids` are already solved?"""
+        ids = [i for i in ids if i]
+        found = set()
+        if not ids:
+            return found
+        sources = [self._uconn]
+        try:
+            import puzzle_progress_and_elo as prog
+            tpath = prog.TRACKER_DB
+            sources.append(lambda: sqlite3.connect(tpath, timeout=5.0))
+        except Exception:
+            pass
+        for opener in sources:
+            try:
+                conn = opener()
+            except Exception:
+                continue
+            try:
+                for i in range(0, len(ids), 300):
+                    chunk = ids[i:i + 300]
+                    q = "SELECT puzzle_id FROM solved_puzzles WHERE puzzle_id IN (%s)" % ",".join("?" * len(chunk))
+                    try:
+                        for r in conn.execute(q, chunk).fetchall():
+                            found.add(r[0])
+                    except Exception:
+                        break
+            finally:
+                conn.close()
+        return found
+
+    def _row_to_item(self, r):
+        keys = r.keys()
+        return {
+            "puzzle_id": r["puzzle_id"],
+            "fen": r["fen"],
+            "moves": r["moves"],
+            "rating": r["rating"],
+            "popularity": r["popularity"],
+            "themes": r["themes"],
+            "_rid": r["_rid"] if "_rid" in keys else None,
+        }
+
+    def _query_one_db(self, db_path, rating_lo, rating_hi, theme, limit, solved_set,
+                      prefer_themes=None, after_rowid=None):
+        """
+        Indexed, read-only query of ONE band db.
+          theme         -> strict theme filter (puzzle_themes join, LIKE fallback)
+          prefer_themes -> soft ordering preference (boss bucket)
+          after_rowid   -> sequential mode: ascending rowid scan starting after this id
+        `solved_set` = ids to exclude (e.g. already buffered). Solved puzzles are filtered
+        with PK lookups on the fetched candidates only.
+        """
         if not os.path.isfile(db_path):
             return []
-        conn = sqlite3.connect(db_path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
+        conn = self._open_ro(db_path)
         out = []
         try:
+            cols = "puzzle_id, fen, moves, rating, popularity, themes"
+            if after_rowid is not None:
+                last = int(after_rowid)
+                for _ in range(10):
+                    rows = conn.execute(
+                        "SELECT rowid AS _rid, %s FROM puzzles WHERE rowid > ? AND rating BETWEEN ? AND ? "
+                        "ORDER BY rowid LIMIT 60" % cols, (last, rating_lo, rating_hi)).fetchall()
+                    if not rows:
+                        break
+                    done = self._solved_among([r["puzzle_id"] for r in rows])
+                    for r in rows:
+                        last = r["_rid"]
+                        if r["puzzle_id"] in solved_set or r["puzzle_id"] in done:
+                            continue
+                        out.append(self._row_to_item(r))
+                        if len(out) >= limit:
+                            return out
+                return out
+
             fetch_n = limit * 4 + 20
+            if prefer_themes:
+                pref = " OR ".join(["themes LIKE '%%%s%%'" % t.replace("'", "") for t in prefer_themes])
+                order = "ORDER BY (CASE WHEN %s THEN 0 ELSE 1 END), RANDOM()" % pref
+            else:
+                order = ("ORDER BY (CASE WHEN rating >= 2400 AND (themes LIKE '%veryLong%' OR themes LIKE '%long%') "
+                         "THEN 0 ELSE 1 END), RANDOM()")
             if theme and theme != "all":
-                rows = conn.execute(
-                    """
-                    SELECT p.puzzle_id, p.fen, p.moves, p.rating, p.popularity, p.themes
-                    FROM puzzle_themes pt
-                    JOIN puzzles p ON p.puzzle_id = pt.puzzle_id
-                    WHERE pt.theme = ? AND p.rating BETWEEN ? AND ?
-                    ORDER BY (CASE WHEN rating >= 2400 AND (themes LIKE '%veryLong%' OR themes LIKE '%long%') THEN 0 ELSE 1 END), RANDOM() LIMIT ?
-                    """,
-                    (theme, rating_lo, rating_hi, fetch_n),
-                ).fetchall()
+                try:
+                    rows = conn.execute(
+                        "SELECT p.puzzle_id, p.fen, p.moves, p.rating, p.popularity, p.themes "
+                        "FROM puzzle_themes pt JOIN puzzles p ON p.puzzle_id = pt.puzzle_id "
+                        "WHERE pt.theme = ? AND p.rating BETWEEN ? AND ? "
+                        + order.replace("themes LIKE", "p.themes LIKE").replace("rating >=", "p.rating >=")
+                        + " LIMIT ?", (theme, rating_lo, rating_hi, fetch_n)).fetchall()
+                except sqlite3.Error:
+                    rows = conn.execute(
+                        "SELECT puzzle_id, fen, moves, rating, popularity, themes FROM puzzles "
+                        "WHERE rating BETWEEN ? AND ? AND (' ' || themes || ' ') LIKE ? " + order + " LIMIT ?",
+                        (rating_lo, rating_hi, "% " + theme + " %", fetch_n)).fetchall()
             else:
                 rows = conn.execute(
-                    """
-                    SELECT puzzle_id, fen, moves, rating, popularity, themes
-                    FROM puzzles
-                    WHERE rating BETWEEN ? AND ?
-                    ORDER BY (CASE WHEN rating >= 2400 AND (themes LIKE '%veryLong%' OR themes LIKE '%long%') THEN 0 ELSE 1 END), RANDOM() LIMIT ?
-                    """,
-                    (rating_lo, rating_hi, fetch_n),
-                ).fetchall()
-
+                    "SELECT puzzle_id, fen, moves, rating, popularity, themes FROM puzzles "
+                    "WHERE rating BETWEEN ? AND ? " + order + " LIMIT ?",
+                    (rating_lo, rating_hi, fetch_n)).fetchall()
+            done = self._solved_among([r["puzzle_id"] for r in rows])
             for r in rows:
-                if r["puzzle_id"] in solved_set:
+                if r["puzzle_id"] in solved_set or r["puzzle_id"] in done:
                     continue
-                out.append({
-                    "puzzle_id": r["puzzle_id"],
-                    "fen": r["fen"],
-                    "moves": r["moves"],
-                    "rating": r["rating"],
-                    "popularity": r["popularity"],
-                    "themes": r["themes"],
-                })
+                out.append(self._row_to_item(r))
                 if len(out) >= limit:
                     break
         finally:
             conn.close()
         return out
 
-    def _refill_buffer_if_needed(self, base_rating, theme, track=None):
-        key = (int(base_rating) // 100, theme or "all", track or "")
-        if self._buffer_key != key:
-            self.flush_ram_buffer()
-            self._buffer_key = key
+    # ---- band cursor (sequential "Band Mastery") --------------------------
+    def _get_band_cursor(self, band):
+        conn = self._uconn()
+        try:
+            r = conn.execute("SELECT last_rowid FROM band_cursor WHERE band=?", (int(band),)).fetchone()
+            return max(int(r[0]) if r else 0, int(self._mem_cursor.get(int(band), 0)))
+        finally:
+            conn.close()
 
-        if len(self._ram_buffer) > self.BUFFER_LOW_WATER:
+    def _set_band_cursor(self, band, rowid):
+        if rowid is None:
             return
+        if self._is_guest():
+            self._mem_cursor[int(band)] = max(int(rowid), int(self._mem_cursor.get(int(band), 0)))
+            return
+        conn = self._uconn()
+        try:
+            conn.execute("INSERT OR IGNORE INTO band_cursor (band, last_rowid) VALUES (?, 0)", (int(band),))
+            conn.execute("UPDATE band_cursor SET last_rowid = MAX(last_rowid, ?) WHERE band=?",
+                         (int(rowid), int(band)))
+            conn.commit()
+        finally:
+            conn.close()
 
-        need = self.BUFFER_TARGET - len(self._ram_buffer)
+    # ---- plan-driven loading ------------------------------------------------
+    def _bands_in_window(self, lo, hi):
+        b_lo = min(2900, max(400, (int(lo) // 100) * 100))
+        b_hi = min(2900, max(400, (int(hi) // 100) * 100))
+        return list(range(b_lo, b_hi + 1, 100))
+
+    def _band_path(self, src, band):
+        if src["mode"] == "full_bundle":
+            return os.path.join(src["path"], TRACK_FOR_BAND[int(band)], "band_%d.db" % int(band))
+        return src["path"]
+
+    def _count_sig(self, sig):
+        return len([p for p in self._ram_buffer if p.get("_sig") == sig])
+
+    def _evict_for(self, sig, want):
+        """Keep the whole window <= BUFFER_TARGET: drop oldest items of OTHER signatures first."""
+        while len(self._ram_buffer) + want > self.BUFFER_TARGET:
+            victim = next((i for i, p in enumerate(self._ram_buffer) if p.get("_sig") != sig), None)
+            if victim is None:
+                break
+            self._ram_buffer.pop(victim)
+
+    def _ensure_buffer(self, sig, src, lo, hi, strict_theme, prefer, sequential, band):
+        if self._count_sig(sig) > self.BUFFER_LOW_WATER:
+            return
+        self._evict_for(sig, 12)
+        need = min(12, self.BUFFER_TARGET - len(self._ram_buffer))
         if need <= 0:
             return
+        exclude = set(p["puzzle_id"] for p in self._ram_buffer)
+        batch = []
+        if sequential and band:
+            # sequential order must not be broken by items buffered for OTHER selections
+            exclude = set(p["puzzle_id"] for p in self._ram_buffer if p.get("_sig") == sig)
+            start = self._get_band_cursor(band)
+            for p in self._ram_buffer:
+                if p.get("_sig") == sig and p.get("_rid"):
+                    start = max(start, p["_rid"])
+            batch = self._query_one_db(self._band_path(src, band), max(lo, band), min(hi, band + 99),
+                                       None, need, exclude, after_rowid=start)
+            for p in batch:
+                p["_band"] = band
+        else:
+            bands = self._bands_in_window(lo, hi) if src["mode"] == "full_bundle" else [None]
+            random.shuffle(bands)
+            per = max(2, -(-need // max(1, len(bands))))
+            for b in bands:
+                if len(batch) >= need:
+                    break
+                path = self._band_path(src, b) if b is not None else src["path"]
+                blo, bhi = (max(lo, b), min(hi, b + 99)) if b is not None else (lo, hi)
+                part = self._query_one_db(path, blo, bhi, strict_theme, min(per, need - len(batch)),
+                                          exclude, prefer_themes=prefer)
+                for p in part:
+                    exclude.add(p["puzzle_id"])
+                batch.extend(part)
+        for p in batch:
+            p["_sig"] = sig
+            p["_seq"] = bool(sequential and band)
+        self._ram_buffer.extend(batch)
 
-        uconn = self._uconn()
+    def _first_for_sig(self, sig):
+        for p in self._ram_buffer:
+            if p.get("_sig") == sig:
+                return p
+        return None
+
+    def _try_window(self, tag, src, bucket, lo, hi, strict_theme, prefer, sequential, band, manual):
+        sig = (tag, bucket, strict_theme or "", tuple(prefer or ()), int(lo) // 50, int(hi) // 50,
+               bool(sequential), int(band or 0), bool(manual))
+        self._ensure_buffer(sig, src, int(lo), int(hi), strict_theme, prefer, sequential, band)
+        return self._first_for_sig(sig)
+
+    def _fetch_review(self, item):
+        pid = item.get("puzzle_id")
+        src = self.resolve_puzzle_source()
+        if src["mode"] == "missing":
+            return None
         try:
-            solved_set = set(
-                r[0] for r in uconn.execute("SELECT puzzle_id FROM solved_puzzles ORDER BY rowid DESC LIMIT 5000").fetchall()
-            )
-        finally:
-            uconn.close()
+            band = int(item.get("band") or 0)
+        except Exception:
+            band = 0
+        paths = []
+        if band and src["mode"] == "full_bundle" and band in TRACK_FOR_BAND:
+            paths.append(self._band_path(src, band))
+        elif src["mode"] == "starter_pack":
+            paths.append(src["path"])
+        for p in paths:
+            if os.path.isfile(p):
+                conn = self._open_ro(p)
+                try:
+                    r = conn.execute("SELECT puzzle_id, fen, moves, rating, popularity, themes FROM puzzles "
+                                     "WHERE puzzle_id = ?", (pid,)).fetchone()
+                finally:
+                    conn.close()
+                if r:
+                    return dict(r)
+        return self._fetch_by_id(pid)
 
-        for item in self._ram_buffer:
-            solved_set.add(item["puzzle_id"])
+    def _legacy_plan(self, snap, manual):
+        base = int(snap["rating"])
+        return {"bucket": "legacy", "manual": bool(manual), "rated": not manual,
+                "why_picked": "Standard difficulty ladder near your rating.",
+                "target_elo": base, "elo_min": base - 75, "elo_max": base + 75,
+                "band": min(2900, max(400, (base // 100) * 100)), "themes": [], "review": None,
+                "sequential": False, "exclude_solved": True, "state": "normal", "slot": None}
 
+    def _manual_selection(self, mode, track, theme, band, manual_rated):
+        is_manual = (mode in ("manual", "practice", "track", "manual_rated")
+                     or bool(track) or bool(theme and theme != "all") or bool(band))
+        if not is_manual:
+            return None
+        return {"track": track or None, "band": band or None,
+                "theme": theme if (theme and theme != "all") else None,
+                "rated": bool(manual_rated) or mode == "manual_rated"}
+
+    def _plan_meta(self, plan, note=""):
+        return {
+            "bucket": plan.get("bucket"), "why_picked": plan.get("why_picked", "") + (" " + note if note else ""),
+            "manual": bool(plan.get("manual")), "rated": bool(plan.get("rated", True)),
+            "target_elo": plan.get("target_elo"), "elo_min": plan.get("elo_min"), "elo_max": plan.get("elo_max"),
+            "band": plan.get("band"), "track": plan.get("track"), "themes": list(plan.get("themes") or []),
+            "sequential": bool(plan.get("sequential")), "exclude_solved": bool(plan.get("exclude_solved", True)),
+            "slot": plan.get("slot"), "state": plan.get("state"), "due_reviews": plan.get("due_reviews", 0),
+            "fallback_note": note,
+        }
+
+    def _serve_plan(self, plan, snap, mode):
+        """Honor every plan field. Manual plans are strictly filtered (no fallback)."""
+        src = self.resolve_puzzle_source()
+        if src["mode"] == "missing":
+            return None, self._plan_meta(plan)
+        bucket = plan.get("bucket")
+        manual = bool(plan.get("manual"))
+
+        if bucket == "review" and plan.get("review"):
+            raw = self._fetch_review(plan["review"])
+            if raw:
+                return raw, self._plan_meta(plan)
+
+        lo, hi = int(plan["elo_min"]), int(plan["elo_max"])
+        themes = [t for t in (plan.get("themes") or []) if t]
+        sequential = bool(plan.get("sequential"))
+        band = plan.get("band")
+        strict = themes[0] if (themes and bucket in ("weakness", "manual", "legacy")) else None
+        prefer = themes if bucket == "boss" else None
+        if bucket == "review":            # review item missing on disk -> behave like band mastery
+            sequential, strict, prefer, note0 = True, None, None, "(review item unavailable)"
+            lo, hi = int(band or lo), int(band or lo) + 99
+        else:
+            note0 = ""
+
+        tiers = [("t0", lo, hi, strict, prefer, sequential, band, note0)]
+        if not manual:
+            tiers += [
+                ("t1", lo - 100, hi + 100, strict, prefer, False, None, "(window widened)"),
+                ("t2", lo - 100, hi + 100, None, None, False, None, "(theme relaxed)"),
+                ("t3", int(snap["rating"]) - 250, int(snap["rating"]) + 250, None, None, False, None,
+                 "(fallback near rating)"),
+            ]
+        for tag, tlo, thi, tstrict, tprefer, tseq, tband, note in tiers:
+            tlo, thi = max(400, tlo), min(3200, thi)
+            item = self._try_window(tag, src, bucket, tlo, thi, tstrict, tprefer, tseq, tband, manual)
+            if item:
+                return item, self._plan_meta(plan, note)
+        meta = self._plan_meta(plan)
+        if manual:
+            meta["no_match"] = "No unseen puzzles match your manual selection."
+        return None, meta
+
+    # ---- legacy path (rush / survival) --------------------------------------
+    def _refill_buffer_if_needed(self, base_rating, theme, track=None):
+        key = (int(base_rating) // 100, theme or "all", track or "")
+        sig = ("legacy",) + key
+        self._buffer_key = key
+        if self._count_sig(sig) > self.BUFFER_LOW_WATER:
+            return
+        self._evict_for(sig, 12)
+        need = min(12, self.BUFFER_TARGET - len(self._ram_buffer))
+        if need <= 0:
+            return
         src = self.resolve_puzzle_source()
         if src["mode"] == "missing":
             return
-
         if track and track in TRACKS:
             t_lo, t_hi = TRACKS[track]["min"], TRACKS[track]["max"]
             eff_base = base_rating if (t_lo <= base_rating <= t_hi) else t_lo
         else:
             eff_base = base_rating
-
-        band_plan = self._bands_for_stretch_range(eff_base)
-        newly_loaded = []
-
-        for band, quota in band_plan:
-            if len(newly_loaded) >= need:
+        exclude = set(p["puzzle_id"] for p in self._ram_buffer)
+        newly = []
+        for band, quota in self._bands_for_stretch_range(eff_base):
+            if len(newly) >= need:
                 break
-            take = min(quota, need - len(newly_loaded))
-            if src["mode"] == "full_bundle":
-                chunk_path = os.path.join(src["path"], TRACK_FOR_BAND[band], "band_%d.db" % band)
-                batch = self._query_one_db(chunk_path, band, band + 99, theme, take, solved_set)
-            else:
-                batch = self._query_one_db(src["path"], band, band + 99, theme, take, solved_set)
-            for p in batch:
-                solved_set.add(p["puzzle_id"])
-                newly_loaded.append(p)
+            take = min(quota, need - len(newly))
+            path = self._band_path(src, band)
+            for p in self._query_one_db(path, band, band + 99, theme, take, exclude):
+                exclude.add(p["puzzle_id"])
+                p["_sig"] = sig
+                newly.append(p)
+        self._ram_buffer.extend(newly)
 
-        pass  # Sequential line-by-line order preserved for newly_loaded
-        self._ram_buffer.extend(newly_loaded)
+    def _remember(self, raw):
+        self._recent[raw["puzzle_id"]] = raw
+        while len(self._recent) > 12:
+            self._recent.popitem(last=False)
 
     def _format_puzzle_for_ui(self, raw, mode="rated"):
         moves = raw["moves"].split()
@@ -520,9 +835,9 @@ class ChunkedPuzzleEngine(object):
             "ram_buffer_count": len(self._ram_buffer),
         }
 
-    def get_next_puzzle(self, mode="rated", track=None, theme=None, rush_step=0):
+    def get_next_puzzle(self, mode="rated", track=None, theme=None, rush_step=0, band=None, manual_rated=False):
         prof = self.get_profile()
-        user_elo = prof.get("puzzle_elo", 800)
+        self.last_plan_meta = None
 
         if mode == "daily":
             today = datetime.date.today().isoformat()
@@ -540,7 +855,9 @@ class ChunkedPuzzleEngine(object):
                 row = conn.execute("SELECT * FROM puzzles LIMIT 1 OFFSET ?", (seed % max(1, cnt),)).fetchone()
                 conn.close()
                 if row:
-                    return self._format_puzzle_for_ui(dict(row), mode="daily")
+                    raw = dict(row)
+                    self._remember(raw)
+                    return self._format_puzzle_for_ui(raw, mode="daily")
 
         if mode == "mistakes":
             uconn = self._uconn()
@@ -551,19 +868,44 @@ class ChunkedPuzzleEngine(object):
             if m_row:
                 raw = self._fetch_by_id(m_row["puzzle_id"])
                 if raw:
+                    self._remember(raw)
                     return self._format_puzzle_for_ui(raw, mode="mistakes")
 
         if mode in ("rush_3m", "rush_5m", "survival"):
             target = min(2900, 500 + int(rush_step) * 85)
             self._refill_buffer_if_needed(target, theme or "all", track=None)
-        else:
-            self._refill_buffer_if_needed(user_elo, theme or "all", track=track)
+            sig = ("legacy", int(target) // 100, theme or "all", "")
+            raw = self._first_for_sig(sig)
+            if not raw:
+                return None
+            self._remember(raw)
+            return self._format_puzzle_for_ui(raw, mode=mode)
 
-        if not self._ram_buffer:
+        # ---- Auto / Manual rated-style modes: driven by the Brain's plan ----
+        snap = self._tracker_rating()
+        manual = self._manual_selection(mode, track, theme, band, manual_rated)
+        plan = None
+        try:
+            from adaptive_chess_algorithm import recommend_next_puzzle_plan
+            plan = recommend_next_puzzle_plan(snap["rating"], rd=snap["rd"], manual=manual)
+        except Exception:
+            plan = None
+        if not plan or plan.get("bucket") is None:
+            plan = self._legacy_plan(snap, manual)
+        raw, meta = self._serve_plan(plan, snap, mode)
+        self.last_plan_meta = meta
+        if not raw:
             return None
-        return self._format_puzzle_for_ui(self._ram_buffer[0], mode=mode)
+        self._remember(raw)
+        out = self._format_puzzle_for_ui(raw, mode=mode)
+        out["algo"] = meta
+        out["why_picked"] = meta.get("why_picked", "")
+        return out
 
     def _fetch_by_id(self, puzzle_id):
+        hit = self._recent.get(puzzle_id)
+        if hit is not None:
+            return hit
         for item in self._ram_buffer:
             if item["puzzle_id"] == puzzle_id:
                 return item
@@ -588,11 +930,16 @@ class ChunkedPuzzleEngine(object):
         return None
 
     def _consume_from_ram(self, puzzle_id):
+        for p in self._ram_buffer:
+            if p["puzzle_id"] == puzzle_id and p.get("_seq") and p.get("_rid") and p.get("_band"):
+                self._set_band_cursor(p["_band"], p["_rid"])   # sequential progress (no-op in Guest)
+                break
         self._ram_buffer = [p for p in self._ram_buffer if p["puzzle_id"] != puzzle_id]
         self._flushed_since_gc += 1
         if self._flushed_since_gc >= 15:
             self._flushed_since_gc = 0
             gc.collect()
+
 
     # ------------------------------------------------------------------
     # 3. MOVE VALIDATION + REASONING + ELO & REWARDS
@@ -644,21 +991,16 @@ class ChunkedPuzzleEngine(object):
                 is_correct = True
 
         if not is_correct:
-            uconn = self._uconn()
-            try:
-                uconn.execute(
-                    """
-                    INSERT INTO missed_puzzles (puzzle_id, fail_count, last_failed_at)
-                    VALUES (?, 1, datetime('now'))
-                    ON CONFLICT(puzzle_id) DO UPDATE SET
-                        fail_count = missed_puzzles.fail_count + 1,
-                        last_failed_at = datetime('now')
-                    """,
-                    (puzzle_id,),
-                )
-                uconn.commit()
-            finally:
-                uconn.close()
+            if not self._is_guest():          # Guest mode: zero writes
+                uconn = self._uconn()
+                try:
+                    uconn.execute("INSERT OR IGNORE INTO missed_puzzles (puzzle_id, fail_count, last_failed_at) "
+                                  "VALUES (?, 0, datetime('now'))", (puzzle_id,))
+                    uconn.execute("UPDATE missed_puzzles SET fail_count = fail_count + 1, "
+                                  "last_failed_at = datetime('now') WHERE puzzle_id = ?", (puzzle_id,))
+                    uconn.commit()
+                finally:
+                    uconn.close()
 
             elo_res = None
             if mode == "rated" and first_attempt:
@@ -744,21 +1086,23 @@ class ChunkedPuzzleEngine(object):
         return self.get_profile()
 
     def _commit_result(self, raw, solved, used_hint, mode, count_elo=True):
+        """XP / coins / streaks only. The puzzle rating (Glicko-2) is owned by
+        puzzle_progress_and_elo.py and is never recomputed here. Guest mode = zero writes."""
+        snap = self._tracker_rating()
+        if self._is_guest():
+            prof = self._raw_profile()
+            return {
+                "old_elo": snap["elo"], "new_elo": snap["elo"], "elo_delta": 0,
+                "xp_gain": 0, "coin_gain": 0, "level": prof.get("level", 1),
+                "coins": prof.get("coins", 0), "streak": prof.get("current_streak", 0),
+                "daily_streak": prof.get("daily_streak", 0), "guest_mode": True,
+            }
         conn = self._uconn()
         try:
             prof = dict(conn.execute("SELECT * FROM user_profile WHERE user_id = 'local_player'").fetchone())
-            old_elo = prof["puzzle_elo"]
-            new_elo = old_elo
+            old_elo = snap["elo"]
+            new_elo = snap["elo"]
             delta = 0
-
-            if mode == "rated" and count_elo:
-                k = 40 if prof["puzzles_attempted"] < 25 else (24 if prof["puzzles_attempted"] < 100 else 16)
-                expected = 1.0 / (1.0 + math.pow(10.0, (raw["rating"] - old_elo) / 400.0))
-                if solved and not used_hint:
-                    delta = max(1, int(round(k * (1.0 - expected))))
-                elif not solved:
-                    delta = min(-1, int(round(k * (0.0 - expected))))
-                new_elo = max(400, min(3200, old_elo + delta))
 
             streak = (prof["current_streak"] + 1) if (solved and not used_hint) else 0
             best_streak = max(prof["best_streak"], streak)
@@ -808,14 +1152,13 @@ class ChunkedPuzzleEngine(object):
                  streak, best_streak, daily_streak, last_daily),
             )
             conn.execute(
-                """
-                INSERT INTO leaderboard_entries (user_id, username, puzzle_elo, weekly_xp, best_rush, badge, is_friend)
-                VALUES ('local_player', ?, ?, ?, ?, ?, 1)
-                ON CONFLICT(user_id) DO UPDATE SET
-                    puzzle_elo = excluded.puzzle_elo,
-                    weekly_xp = leaderboard_entries.weekly_xp + ?
-                """,
-                (prof["username"], new_elo, xp_gain, prof["best_rush_3m"], prof["active_badge"], xp_gain),
+                "INSERT OR IGNORE INTO leaderboard_entries (user_id, username, puzzle_elo, weekly_xp, best_rush, badge, is_friend) "
+                "VALUES ('local_player', ?, ?, 0, ?, ?, 1)",
+                (prof["username"], new_elo, prof["best_rush_3m"], prof["active_badge"]),
+            )
+            conn.execute(
+                "UPDATE leaderboard_entries SET puzzle_elo = ?, weekly_xp = weekly_xp + ? WHERE user_id = 'local_player'",
+                (new_elo, xp_gain),
             )
             conn.commit()
             return {
@@ -839,9 +1182,14 @@ class ChunkedPuzzleEngine(object):
             prof = dict(row) if row else {}
             prof["mistakes_due"] = conn.execute("SELECT COUNT(*) FROM missed_puzzles").fetchone()[0]
             prof["owned_items"] = [r[0] for r in conn.execute("SELECT item_id FROM user_unlocks").fetchall()]
-            return prof
         finally:
             conn.close()
+        snap = self._tracker_rating()           # Glicko-2 puzzle rating is the single source of truth
+        prof["puzzle_elo"] = snap["elo"]
+        prof["rating"] = round(snap["rating"], 1)
+        prof["rd"] = round(snap["rd"], 1)
+        prof["provisional"] = snap["provisional"]
+        return prof
 
     def buy_or_equip_item(self, item_id):
         item = next((x for x in STORE_CATALOG if x["id"] == item_id), None)

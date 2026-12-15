@@ -2,6 +2,9 @@
 import os
 import sys
 import datetime
+import threading
+import time
+import collections
 import chess
 from flask import Blueprint, jsonify, request, redirect
 from chunked_puzzle_engine import ChunkedPuzzleEngine, STORE_CATALOG, TRACKS
@@ -13,6 +16,140 @@ def _app_base_dir():
 
 puzzle_bp = Blueprint("puzzles", __name__)
 engine = ChunkedPuzzleEngine(app_root=_app_base_dir())
+
+# ----------------------------------------------------------------------------
+# Per-puzzle attempt tracker: real hint level, real solve time, manual/auto flag.
+# Small LRU (max 60 puzzles) -> negligible RAM.
+# ----------------------------------------------------------------------------
+_ATTEMPTS = collections.OrderedDict()
+_ATT_LOCK = threading.Lock()
+_NO_FORWARD_MODES = ("rush_3m", "rush_5m", "survival")   # speed modes: not rated / not profiled
+_MANUAL_MODES = ("manual", "practice", "track", "manual_rated")
+
+
+def _att_get(pid):
+    with _ATT_LOCK:
+        return _ATTEMPTS.get(str(pid))
+
+
+def _att_start(pid, manual, rated_manual, mode):
+    pid = str(pid)
+    now = time.time()
+    with _ATT_LOCK:
+        st = _ATTEMPTS.get(pid)
+        if st is not None and (st.get("solve_recorded") or (now - st.get("start_ts", now)) > 1800):
+            st = None                                  # fresh attempt (e.g. spaced-review replay)
+        if st is None:
+            st = {"start_ts": now, "hint_level": 0, "fail_recorded": False, "solve_recorded": False,
+                  "fail_result": None, "solve_result": None}
+        st["manual"] = bool(manual)
+        st["rated_manual"] = bool(rated_manual)
+        st["mode"] = mode
+        _ATTEMPTS[pid] = st
+        _ATTEMPTS.move_to_end(pid)
+        while len(_ATTEMPTS) > 60:
+            _ATTEMPTS.popitem(last=False)
+        return st
+
+
+def _att_note_hint(pid, level):
+    with _ATT_LOCK:
+        st = _ATTEMPTS.get(str(pid))
+        if st is None:
+            st = {"start_ts": time.time(), "hint_level": 0, "fail_recorded": False, "solve_recorded": False,
+                  "fail_result": None, "solve_result": None, "manual": False, "rated_manual": False,
+                  "mode": "rated"}
+            _ATTEMPTS[str(pid)] = st
+        st["hint_level"] = max(int(st.get("hint_level", 0)), max(0, min(3, int(level or 0))))
+        return st["hint_level"]
+
+
+def _att_drop(pid):
+    with _ATT_LOCK:
+        _ATTEMPTS.pop(str(pid), None)
+
+
+def _slim_record(rec):
+    if not isinstance(rec, dict):
+        return None
+    algo = rec.get("algo") or {}
+    return {
+        "guest_mode": bool(rec.get("guest_mode")),
+        "rated": rec.get("rated"),
+        "unrated_reason": rec.get("unrated_reason"),
+        "delta": rec.get("delta"),
+        "old_elo": rec.get("old_elo"),
+        "new_elo": rec.get("new_elo"),
+        "rating": rec.get("rating"),
+        "rd": rec.get("rd"),
+        "volatility": rec.get("volatility"),
+        "score": rec.get("score"),
+        "points_gain": rec.get("points_gain"),
+        "hint_count": rec.get("hint_count"),
+        "tilt_or_flow_state": algo.get("tilt_or_flow_state"),
+        "review_event": algo.get("review_event"),
+        "slow_solve": algo.get("slow_solve"),
+        "adaptive_offset": algo.get("adaptive_offset"),
+    }
+
+
+def _forward_result(puzzle_id, raw, solved, req_mode, client_time=0, used_hint=False):
+    """Forward a real outcome into puzzle_progress_and_elo.record_puzzle_event (once per outcome)."""
+    if not raw:
+        return None
+    pid = str(puzzle_id)
+    st = _att_get(pid)
+    if st is None:
+        st = _att_start(pid, req_mode in _MANUAL_MODES, req_mode == "manual_rated", req_mode)
+    req_mode = st.get("mode") or req_mode          # the mode the puzzle was SERVED in wins
+    if req_mode in _NO_FORWARD_MODES:
+        return None
+    key_flag = "solve_recorded" if solved else "fail_recorded"
+    key_res = "solve_result" if solved else "fail_result"
+    if st.get(key_flag):
+        return st.get(key_res)
+    hint_count = max(int(st.get("hint_level", 0)), 1 if used_hint else 0)
+    try:
+        tsec = int(client_time or 0)
+    except Exception:
+        tsec = 0
+    if tsec <= 0:
+        tsec = int(time.time() - st.get("start_ts", time.time()))
+    tsec = tsec if 0 < tsec <= 600 else (600 if tsec > 600 else 0)
+    is_manual = bool(st.get("manual")) or req_mode in _MANUAL_MODES or req_mode in ("daily", "mistakes")
+    try:
+        from puzzle_progress_and_elo import record_puzzle_event
+        rec = record_puzzle_event(pid, int(raw.get("rating", 1200)), bool(solved), hint_count, is_manual,
+                                  themes=str(raw.get("themes", "")), time_sec=tsec,
+                                  rated_manual=bool(st.get("rated_manual")))
+    except Exception as exc:
+        return {"ok": False, "error": "record failed: %s" % exc}
+    with _ATT_LOCK:
+        st[key_flag] = True
+        st[key_res] = rec
+    return rec
+
+
+def _is_guest_mode():
+    try:
+        return engine._is_guest()
+    except Exception:
+        return False
+
+
+@puzzle_bp.before_app_request
+def _dedupe_record_result():
+    """/validate already forwarded this outcome -> answer /record_result from cache (no double count)."""
+    if request.path != "/api/puzzles/record_result" or request.method != "POST":
+        return None
+    d = request.get_json(silent=True) or {}
+    st = _att_get(d.get("puzzle_id") or "")
+    if not st:
+        return None
+    cached = st.get("solve_result" if bool(d.get("solved", False)) else "fail_result")
+    if cached is not None:
+        return jsonify(cached)
+    return None
 
 PIECE_NAMES = {
     chess.PAWN: "Pawn",
@@ -338,12 +475,31 @@ def api_next():
     mode = request.args.get("mode", "rated")
     track = request.args.get("track") or None
     theme = request.args.get("theme") or None
-    rush_step = int(request.args.get("rush_step", 0))
+    band = request.args.get("band") or None
+    try:
+        band = int(band) if band else None
+    except Exception:
+        band = None
+    rated_manual = request.args.get("rated") == "1" or mode == "manual_rated"
+    try:
+        rush_step = int(request.args.get("rush_step", 0))
+    except Exception:
+        rush_step = 0
     skip_id = (request.args.get("skip_id") or "").strip()
     if skip_id:
         engine._consume_from_ram(skip_id)
-    p = engine.get_next_puzzle(mode=mode, track=track, theme=theme, rush_step=rush_step)
-    return jsonify({"ok": bool(p), "puzzle": p, "profile": engine.get_profile()})
+        _att_drop(skip_id)
+    p = engine.get_next_puzzle(mode=mode, track=track, theme=theme, rush_step=rush_step,
+                               band=band, manual_rated=rated_manual)
+    meta = getattr(engine, "last_plan_meta", None)
+    resp = {"ok": bool(p), "puzzle": p, "profile": engine.get_profile(),
+            "why_picked": (meta or {}).get("why_picked", ""), "plan": meta}
+    if p:
+        is_manual = bool(meta and meta.get("manual")) or mode in _MANUAL_MODES
+        _att_start(p["puzzle_id"], is_manual, bool(meta and meta.get("manual") and meta.get("rated")) or rated_manual, mode)
+    elif meta and meta.get("no_match"):
+        resp["message"] = meta["no_match"]
+    return jsonify(resp)
 
 @puzzle_bp.route("/api/puzzles/validate", methods=["POST"])
 def api_validate():
@@ -400,7 +556,18 @@ def api_validate():
         res["move_san"] = move_san
         res["feedback"] = _format_move_feedback(is_correct, is_solved, lang, themes, move_san)
 
-        if raw and is_solved:
+        # ---- forward the REAL outcome (hints, time, themes, solved/failed) to the Brain ----
+        if res.get("ok", True) and raw and (is_solved or (not is_correct and bool(d.get("first_attempt", True)))):
+            rec = _forward_result(puzzle_id, raw, is_solved, mode,
+                                  client_time=d.get("time_sec", 0), used_hint=bool(d.get("used_hint", False)))
+            slim = _slim_record(rec)
+            if slim:
+                res["tracker"] = slim
+                res["elo_update"] = {"old_elo": slim.get("old_elo"), "new_elo": slim.get("new_elo"),
+                                     "elo_delta": slim.get("delta"), "rating": slim.get("rating"),
+                                     "rd": slim.get("rd"), "rated": slim.get("rated")}
+
+        if raw and is_solved and not _is_guest_mode():
             pgn_str, lvl = _save_puzzle_history(raw, solved=1)
             res["pgn"] = pgn_str
             res["level"] = lvl
@@ -411,12 +578,11 @@ def api_validate():
 @puzzle_bp.route("/api/puzzles/hint", methods=["POST"])
 def api_hint():
     d = request.get_json(force=True)
-    return jsonify(_build_chessbase_hint(
-        d["puzzle_id"],
-        int(d["step_index"]),
-        int(d.get("level", 1)),
-        lang=d.get("lang", "en"),
-    ))
+    level = int(d.get("level", 1))
+    out = _build_chessbase_hint(d["puzzle_id"], int(d["step_index"]), level, lang=d.get("lang", "en"))
+    if isinstance(out, dict) and out.get("ok"):
+        out["hint_count_so_far"] = _att_note_hint(d["puzzle_id"], level)   # forwarded on solve/fail
+    return jsonify(out)
 
 @puzzle_bp.route("/api/puzzles/history")
 def api_history():
@@ -439,7 +605,9 @@ def api_history():
 @puzzle_bp.route("/api/puzzles/skip", methods=["POST"])
 def api_skip():
     d = request.get_json(force=True)
-    return jsonify(engine.skip_puzzle(d["puzzle_id"]))
+    out = engine.skip_puzzle(d["puzzle_id"])
+    _att_drop(d["puzzle_id"])
+    return jsonify(out)
 
 @puzzle_bp.route("/api/puzzles/rush/finish", methods=["POST"])
 def api_rush_finish():

@@ -3249,6 +3249,183 @@ def classify_single_move():
         return jsonify({"status": "error", "message": str(e)}), 400
 
 
+# ============================================================================
+# SERIOUS-MODE POST-MATCH FEEDBACK -> /api/algo/log_game  (Phase 2)
+# After a full-game review, blunders/mistakes made by the HUMAN player are turned into
+# `blunder_phase` + `missed_motifs` and posted to the Brain so the next tactics session
+# boosts the matching puzzle themes. Zero effect in Guest mode; never breaks the review.
+# ============================================================================
+_LOGGED_GAME_SIGS = []
+_MOTIF_KEYWORDS = (
+    ("back-rank", "backRankMate"), ("back rank", "backRankMate"), ("smother", "smotheredMate"),
+    ("fork", "fork"), ("double attack", "fork"), ("skewer", "skewer"), ("pin", "pin"),
+    ("discover", "discoveredAttack"), ("deflect", "deflection"), ("attract", "attraction"),
+    ("decoy", "attraction"), ("sacrific", "sacrifice"), ("hanging", "hangingPiece"),
+    ("trapped", "trappedPiece"), ("promot", "promotion"), ("zugzwang", "zugzwang"),
+    ("x-ray", "xRayAttack"), ("mate in 1", "mateIn1"), ("mate in 2", "mateIn2"),
+    ("mate in 3", "mateIn3"), ("checkmate", "mateIn1"),
+)
+
+
+def _first_key(d, keys, default=None):
+    for k in keys:
+        if isinstance(d, dict) and d.get(k) not in (None, ""):
+            return d.get(k)
+    return default
+
+
+def _move_label(m):
+    v = _first_key(m, ("classification", "class", "label", "category", "quality", "type", "name"), "")
+    if isinstance(v, dict):
+        v = _first_key(v, ("label", "name", "key", "type", "id", "title"), "")
+    return str(v or "").lower()
+
+
+def _move_is_white(m, idx):
+    c = _first_key(m, ("color", "side", "turn", "player"), None)
+    if isinstance(c, str) and c:
+        return c.strip().lower().startswith("w")
+    ply = _first_key(m, ("ply", "ply_number", "plyNumber"), None)
+    try:
+        return int(ply) % 2 == 1
+    except Exception:
+        return idx % 2 == 0
+
+
+def _phase_of(ply, fen):
+    try:
+        if fen:
+            b = chess.Board(fen)
+            heavy = 0
+            for _sq, pc in b.piece_map().items():
+                if pc.piece_type not in (chess.PAWN, chess.KING):
+                    heavy += 1
+            if heavy <= 6:
+                return "endgame"
+    except Exception:
+        pass
+    return "opening" if int(ply) <= 20 else "middlegame"
+
+
+def _motifs_for_missed_move(fen, best_uci):
+    found = []
+    try:
+        board = chess.Board(fen)
+        mv = chess.Move.from_uci(best_uci)
+        if mv not in board.legal_moves:
+            return found
+        if chess_classifier is not None:
+            try:
+                for mo in (chess_classifier.detect_tactical_motifs(board, mv) or []):
+                    key = _first_key(mo, ("theme", "key", "motif", "id"), None) if isinstance(mo, dict) else None
+                    txt = str(_first_key(mo, ("text", "label", "name"), "") if isinstance(mo, dict) else mo).lower()
+                    if key:
+                        found.append(str(key))
+                    for kw, th in _MOTIF_KEYWORDS:
+                        if kw in txt:
+                            found.append(th)
+                            break
+            except Exception:
+                pass
+        if board.is_capture(mv):
+            cap = board.piece_at(mv.to_square)
+            if cap is not None and not board.is_attacked_by(cap.color, mv.to_square):
+                found.append("hangingPiece")
+        nb = board.copy(stack=False)
+        nb.push(mv)
+        if nb.is_checkmate():
+            found.append("mateIn1")
+    except Exception:
+        pass
+    return found
+
+
+def _collect_serious_game_feedback(in_moves, out_moves, player_color):
+    """Returns (blunder_phase, missed_motifs, blunders, weak_events)."""
+    user_white = str(player_color or "").strip().lower().startswith("w")
+    phase_votes = {}
+    motif_votes = {}
+    blunders = 0
+    weak = 0
+    for i, om in enumerate(out_moves or []):
+        if not isinstance(om, dict):
+            continue
+        im = in_moves[i] if (isinstance(in_moves, list) and i < len(in_moves) and isinstance(in_moves[i], dict)) else {}
+        m = dict(im)
+        m.update(om)
+        if _move_is_white(m, i) != user_white:
+            continue
+        lab = _move_label(m)
+        if not any(w in lab for w in ("blunder", "mistake", "miss")):
+            continue
+        weak += 1
+        if "blunder" in lab:
+            blunders += 1
+        ply = _first_key(m, ("ply", "ply_number", "plyNumber"), i + 1)
+        fen = _first_key(m, ("fen_before", "fenBefore", "fen"), "")
+        ph = _phase_of(ply, fen)
+        phase_votes[ph] = phase_votes.get(ph, 0) + 1
+        best = _first_key(m, ("best_uci", "bestUci", "best_move_uci", "best"), "")
+        if fen and best:
+            for th in _motifs_for_missed_move(fen, str(best)):
+                motif_votes[th] = motif_votes.get(th, 0) + 1
+    order = {"opening": 0, "middlegame": 1, "endgame": 2}
+    phase = ""
+    if phase_votes:
+        phase = sorted(phase_votes.items(), key=lambda kv: (-kv[1], -order.get(kv[0], 0)))[0][0]
+    motifs = [k for k, _v in sorted(motif_votes.items(), key=lambda kv: -kv[1])][:3]
+    return phase, motifs, blunders, weak
+
+
+def _game_signature(in_moves, player_color):
+    import hashlib
+    ids = []
+    for m in (in_moves or []):
+        ids.append(str(_first_key(m, ("move_uci", "uci", "san", "move", "fen_before"), "")) if isinstance(m, dict) else str(m))
+    return hashlib.md5(("|".join(ids) + "#" + str(player_color)).encode("utf-8")).hexdigest()
+
+
+def _post_game_review_to_algo(in_moves, out_moves, payload, white_elo, black_elo, game_result):
+    """Serious Mode only. Calls POST /api/algo/log_game in-process (Flask test client)."""
+    try:
+        from adaptive_chess_algorithm import get_play_mode
+        if get_play_mode() != "serious":
+            return {"skipped": "guest_mode"}
+    except Exception:
+        return {"skipped": "algo_unavailable"}
+    if str(payload.get("log_serious", "1")).lower() in ("0", "false", "no", "off"):
+        return {"skipped": "disabled_by_client"}
+    player_color = _first_key(payload, ("player_color", "user_color", "human_color"), "")
+    if not str(player_color).strip():
+        player_color = request.form.get("player_color", "") if request.form else ""
+    if not str(player_color).strip():
+        return {"skipped": "player_color_missing"}
+    sig = _game_signature(in_moves, player_color)
+    if sig in _LOGGED_GAME_SIGS:
+        return {"skipped": "already_logged"}
+    phase, motifs, blunders, weak = _collect_serious_game_feedback(in_moves, out_moves, player_color)
+    user_white = str(player_color).strip().lower().startswith("w")
+    opp_elo = black_elo if user_white else white_elo
+    body = {
+        "result": str(game_result or "played"),
+        "opponent_elo": int(opp_elo or payload.get("opponent_elo") or 1200),
+        "moves": max(1, len(out_moves or []) // 2),
+        "blunders": int(blunders),
+        "blunder_phase": phase,
+        "missed_motifs": motifs,
+    }
+    try:
+        resp = app.test_client().post('/api/algo/log_game', json=body)
+        data = resp.get_json(silent=True) or {}
+    except Exception as exc:
+        return {"skipped": "post_failed", "error": str(exc)}
+    _LOGGED_GAME_SIGS.append(sig)
+    del _LOGGED_GAME_SIGS[:-200]
+    data["sent"] = body
+    data["weak_moves"] = weak
+    return data
+
+
 @app.route('/classify_game', methods=['POST'])
 def classify_whole_game():
     if chess_classifier is None:
@@ -3273,7 +3450,12 @@ def classify_whole_game():
             black_elo=black_elo,
             result=game_result,
         )
-        return jsonify({"status": "ok", "moves": out["moves"], "summary": out["summary"]})
+        algo_log = None
+        try:
+            algo_log = _post_game_review_to_algo(moves_list, out.get("moves"), payload, white_elo, black_elo, game_result)
+        except Exception as _alg_exc:
+            algo_log = {"skipped": "hook_error", "error": str(_alg_exc)}
+        return jsonify({"status": "ok", "moves": out["moves"], "summary": out["summary"], "algo_log": algo_log})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 400
 
@@ -3815,7 +3997,6 @@ try:
 except Exception as _alg_err:
     print("Adaptive algorithm hook warning:", _alg_err)
 # --- END_JOHNNY_V6_ADAPTIVE_ALGO_HOOK ---
-
 
 # --- JOHNNY_OFFLINE_PIECES_HOOK ---
 try:
