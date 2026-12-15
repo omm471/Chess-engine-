@@ -790,6 +790,16 @@ def query_master_book(fen, limit=10):
 _CHESSIS_STATS_CACHE = None
 
 HISTORY_NOTES = {
+    "alien gambit": "2023 · Invented, named & popularized by chess YouTuber/streamer Witty Alien; later played by Magnus Carlsen.",
+    "stafford gambit": "1950 · Named after Joseph Stafford; revived & made famous online by IM Eric Rosen.",
+    "traxler counterattack": "1890 · Introduced by Czech player Karel Traxler; ultra-sharp counter-sacrifice on f2.",
+    "evans gambit": "1827 · Invented by Captain William Davies Evans; romantic-era favorite of Morphy & Kasparov.",
+    "marshall attack": "1918 · Prepared in secret for years by Frank Marshall to unleash against José Raúl Capablanca.",
+    "najdorf variation": "1950s · Perfected by Miguel Najdorf; the #1 choice of Bobby Fischer & Garry Kasparov.",
+    "dragon variation": "1880s · Named by Fyodor Dus-Chotimirsky after the Draco constellation; famous for Yugoslav Attack fireworks.",
+    "berlin defense": "1840s · Studied by the Berlin Pleiades; immortalized as the 'Berlin Wall' by Vladimir Kramnik in 2000.",
+    "halloween gambit": "1890s · Shocking early Knight sacrifice (4.Nxe5) popularized in German club chess.",
+    "danish gambit": "1867 · Popularized by Danish master Martin Severin From; sacrifices two pawns for rapid bishop diagonals.",
     "italian game": "16th century · Studied by Damiano & Greco; one of chess's oldest classical openings.",
     "london system": "1922 · Popularized at the London Tournament; favored for its rock-solid universal setup.",
     "scotch game": "1824 · Named after the correspondence match between Edinburgh and London.",
@@ -874,7 +884,14 @@ def _lookup_opening_stats(name, eco, full_name=""):
     if not rec:
         # Sensible balanced master-level fallback
         rec = {"w_pct": 46.5, "d_pct": 21.0, "b_pct": 32.5, "games": 1250}
-    hist = HISTORY_NOTES.get(nl) or HISTORY_NOTES.get(fam) or f"ECO {eco or 'A00'} · Established master opening theory."
+    var_part = fl.split(":", 1)[1].split(",")[0].strip() if ":" in fl else ""
+    hist = (
+        HISTORY_NOTES.get(fl)
+        or (HISTORY_NOTES.get(var_part) if var_part else None)
+        or HISTORY_NOTES.get(nl)
+        or HISTORY_NOTES.get(fam)
+        or f"ECO {eco or 'A00'} · Established master opening theory."
+    )
     return rec["w_pct"], rec["d_pct"], rec["b_pct"], rec["games"], hist
 
 
