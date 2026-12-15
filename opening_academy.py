@@ -1097,7 +1097,7 @@ _ACTIVE_SPAR = {
 
 def _norm_fen4(fen):
     parts = (fen or "").strip().split()
-    return " ".join(parts[:4]) if len(parts) >= 4 else (fen or "").strip()
+    return " ".join(parts[:3]) if len(parts) >= 3 else (fen or "").strip()
 
 @opening_bp.route("/api/openings/spar/set", methods=["POST"])
 def api_spar_set():

@@ -343,6 +343,13 @@
           break;
         }
       }
+      var cbs = document.querySelectorAll('input[type="checkbox"]');
+      for (var c = 0; c < cbs.length; c++) {
+        var par = cbs[c].parentElement;
+        if (par && /Different Opening/i.test(par.textContent || "") && cbs[c].checked) {
+          cbs[c].click();
+        }
+      }
     }, 150);
   }
 
@@ -668,10 +675,9 @@
       flyer.onerror = function () { this.src = "/static/pieces/chesscom_neo/" + pieceCode + ".png"; };
       flyer.style.left = "0";
       flyer.style.top = "0";
-      flyer.style.transform = "translate(" + (fPos.col * 100) + "%, " + (fPos.row * 100) + "%)";
+      flyer.style.transform = "translate3d(" + (fPos.col * 100) + "%, " + (fPos.row * 100) + "%, 0)";
       boardBox.appendChild(flyer);
-      flyer.getBoundingClientRect();
-      flyer.style.transform = "translate(" + (tPos.col * 100) + "%, " + (tPos.row * 100) + "%)";
+      requestAnimationFrame(function () { requestAnimationFrame(function () { flyer.style.transform = "translate3d(" + (tPos.col * 100) + "%, " + (tPos.row * 100) + "%, 0)"; }); });
       setTimeout(function () {
         if (flyer.parentNode) flyer.remove();
         var destImg = grid.querySelector('.jc-oa-sq[data-sq="' + toSq + '"] img');
