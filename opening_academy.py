@@ -7,7 +7,7 @@ Johnny Chess Opening Academy Engine (Step 1)
 - 3,500+ Offline ECO Database + Polyglot .bin Master Book (<1 MB RAM)
 - SM-2 Spaced Repetition Progress (isolated from Main Elo & Puzzle Elo)
 """
-import os, re, time, json, sqlite3
+import os, re, time, json, random, sqlite3
 import chess
 import chess.polyglot
 from flask import Blueprint, jsonify, request
@@ -1185,6 +1185,185 @@ def _attach_spar_bot_hook(app):
             print("[SPAR HOOK ERR]", ex)
         return response
     app.after_request_funcs.setdefault(None, []).insert(0, _override_bot_move_for_opening_spar)
+
+
+
+# --- STEP 4: OPENING TEST / EXAM MODE API (10 / 20 / 50 QUESTIONS) ---
+def _fmt_pgn_inline(sans):
+    out = []
+    for i, s in enumerate(sans):
+        out.append(f"{i // 2 + 1}. {s}" if i % 2 == 0 else s)
+    return " ".join(out)
+
+def _build_steps_from_san_str(san_str):
+    b = chess.Board()
+    steps = []
+    for idx, tok in enumerate((san_str or "").split()):
+        try:
+            mv = b.parse_san(tok)
+        except Exception:
+            break
+        sc = b.san(mv)
+        u = mv.uci()
+        fb = b.fen()
+        b.push(mv)
+        steps.append({
+            "ply": idx + 1, "turn": "white" if idx % 2 == 0 else "black",
+            "san": sc, "uci": u, "from": u[:2], "to": u[2:4],
+            "fen_before": fb, "fen_after": b.fen()
+        })
+    return steps
+
+@opening_bp.route("/api/openings/exam/generate", methods=["GET"])
+def api_exam_generate():
+    tier = (request.args.get("tier") or "all").strip().lower()
+    qtype = (request.args.get("qtype") or "mixed").strip().lower()
+    count = max(5, min(50, int(request.args.get("count", 10) or 10)))
+
+    conn = _get_conn()
+    pool = []
+    seen = set()
+
+    # 1. Curated lines first
+    c_sql = "SELECT * FROM curated_curriculum" + (" WHERE tier = ?" if tier != "all" else "")
+    c_rows = conn.execute(c_sql, ([tier] if tier != "all" else [])).fetchall()
+    for r in c_rows:
+        steps = json.loads(r["steps_json"])
+        if len(steps) >= 3:
+            key = "cur_" + r["id"]
+            seen.add(key)
+            pool.append({
+                "line_id": r["id"], "is_eco": False, "eco": r["eco"], "tier": r["tier"],
+                "group": r["opening_group"],
+                "title": r["name"] + (f": {r['variation']}" if r["variation"] else ""),
+                "steps": steps
+            })
+
+    # 2. Fill with ECO openings
+    need_eco = max(count * 2, 40)
+    if tier != "all":
+        e_rows = conn.execute(
+            "SELECT * FROM eco_openings WHERE tier = ? AND plies >= 3 ORDER BY RANDOM() LIMIT ?",
+            (tier, need_eco)
+        ).fetchall()
+    else:
+        e_rows = conn.execute(
+            "SELECT * FROM eco_openings WHERE plies >= 3 ORDER BY RANDOM() LIMIT ?",
+            (need_eco,)
+        ).fetchall()
+    if len(pool) + len(e_rows) < count:
+        extra = conn.execute(
+            "SELECT * FROM eco_openings WHERE plies >= 3 ORDER BY RANDOM() LIMIT ?",
+            (count * 2,)
+        ).fetchall()
+        e_rows = list(e_rows) + list(extra)
+
+    for r in e_rows:
+        key = f"eco_{r['id']}"
+        if key in seen:
+            continue
+        steps = _build_steps_from_san_str(r["san_moves"])
+        if len(steps) >= 3:
+            seen.add(key)
+            pool.append({
+                "line_id": str(r["id"]), "is_eco": True, "eco": r["eco"], "tier": r["tier"],
+                "group": r["opening_group"], "title": r["full_name"], "steps": steps
+            })
+
+    # Distractor pool for Identify Opening MCQs
+    d_rows = conn.execute("SELECT opening_group, eco, full_name FROM eco_openings ORDER BY RANDOM() LIMIT 350").fetchall()
+    conn.close()
+
+    by_group = {}
+    all_labels = []
+    for dr in d_rows:
+        lbl = f"{dr['eco']}: {dr['full_name']}"
+        all_labels.append(lbl)
+        by_group.setdefault(dr["opening_group"], []).append(lbl)
+
+    random.shuffle(pool)
+    questions = []
+    for item in pool:
+        if len(questions) >= count:
+            break
+        steps = item["steps"]
+        if qtype == "move":
+            kind = "board_move"
+        elif qtype == "identify":
+            kind = "mcq_identify"
+        else:
+            kind = "board_move" if (len(questions) % 5 in (0, 1, 3)) else "mcq_identify"
+
+        if kind == "board_move":
+            if tier in ("grandmaster", "master") and len(steps) >= 8:
+                t_idx = random.randint(5, len(steps) - 1)
+            elif len(steps) >= 4:
+                t_idx = random.randint(2, len(steps) - 1)
+            else:
+                t_idx = len(steps) - 1
+            st = steps[t_idx]
+            prev = steps[t_idx - 1] if t_idx > 0 else None
+            questions.append({
+                "q_num": len(questions) + 1, "q_type": "board_move",
+                "line_id": item["line_id"], "is_eco": item["is_eco"],
+                "eco": item["eco"], "tier": item["tier"], "title": item["title"],
+                "side": st["turn"], "ply": st["ply"],
+                "fen": st["fen_before"], "fen_after": st["fen_after"],
+                "last_from": prev["from"] if prev else "", "last_to": prev["to"] if prev else "",
+                "expected_uci": st["uci"], "expected_san": st["san"],
+                "expected_from": st["from"], "expected_to": st["to"],
+                "moves_so_far": _fmt_pgn_inline([x["san"] for x in steps[:t_idx]]),
+                "note": st.get("note") or f"Book theory move in {item['eco']}: {item['title']}."
+            })
+        else:
+            last_st = steps[-1]
+            corr = f"{item['eco']}: {item['title']}"
+            cands = [x for x in by_group.get(item["group"], []) if x != corr and item["title"].split(":")[0] not in x]
+            if len(cands) < 3:
+                cands += [x for x in all_labels if x != corr and x not in cands]
+            random.shuffle(cands)
+            opts = [corr] + cands[:3]
+            random.shuffle(opts)
+            questions.append({
+                "q_num": len(questions) + 1, "q_type": "mcq_identify",
+                "line_id": item["line_id"], "is_eco": item["is_eco"],
+                "eco": item["eco"], "tier": item["tier"], "title": item["title"],
+                "side": "white", "fen": last_st["fen_after"],
+                "last_from": last_st["from"], "last_to": last_st["to"],
+                "moves_so_far": _fmt_pgn_inline([x["san"] for x in steps]),
+                "options": opts, "correct_option": corr
+            })
+
+    return jsonify({"ok": True, "tier": tier, "qtype": qtype, "count": len(questions), "questions": questions})
+
+@opening_bp.route("/api/openings/exam/submit", methods=["POST"])
+def api_exam_submit():
+    data = request.get_json(silent=True) or {}
+    tier = (data.get("tier") or "all").strip().lower()[:30]
+    total = max(1, int(data.get("total_questions", 10) or 10))
+    correct = max(0, min(total, int(data.get("correct_count", 0) or 0)))
+    pct = round((correct * 100.0) / float(total), 1)
+    grade = "S" if pct >= 95 else ("A+" if pct >= 85 else ("A" if pct >= 75 else ("B" if pct >= 60 else ("C" if pct >= 45 else "D"))))
+    now = int(time.time())
+
+    conn = _get_conn()
+    conn.execute(
+        "INSERT INTO opening_test_history (tier, total_questions, correct_count, score_pct, created_ts) VALUES (?, ?, ?, ?, ?)",
+        (tier, total, correct, pct, now)
+    )
+    conn.commit()
+    rows = [dict(r) for r in conn.execute("SELECT * FROM opening_test_history ORDER BY id DESC LIMIT 15").fetchall()]
+    conn.close()
+    return jsonify({"ok": True, "score_pct": pct, "grade": grade, "history": rows})
+
+@opening_bp.route("/api/openings/exam/history", methods=["GET"])
+def api_exam_history():
+    conn = _get_conn()
+    rows = [dict(r) for r in conn.execute("SELECT * FROM opening_test_history ORDER BY id DESC LIMIT 15").fetchall()]
+    best = conn.execute("SELECT COALESCE(MAX(score_pct), 0.0) FROM opening_test_history").fetchone()[0]
+    total_exams = conn.execute("SELECT COUNT(*) FROM opening_test_history").fetchone()[0]
+    conn.close()
+    return jsonify({"ok": True, "history": rows, "best_pct": round(float(best), 1), "total_exams": total_exams})
 
 
 def register_opening_academy(app):
