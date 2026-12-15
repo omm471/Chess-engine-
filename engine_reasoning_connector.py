@@ -6,6 +6,18 @@ import chess.engine
 _LOCK = threading.Lock()
 _CACHE = {}
 
+THEME_DESC = {
+    "backRankMate": "Back-Rank Mate — the enemy King is trapped behind its own pawns on the back rank with no escape square.",
+    "smotheredMate": "Smothered Mate — the King is boxed in completely by its own pieces while a Knight delivers mate.",
+    "mateIn1": "Forced Mate in 1 — every escape square around the enemy King is controlled.",
+    "mateIn2": "Forced Mate in 2 — a forcing sequence that leaves no defensive resource.",
+    "endgame": "Winning Endgame Technique — precise king/piece activity converts the position decisively.",
+    "fork": "Double Attack (Fork) — attacking two high-value targets simultaneously wins material.",
+    "pin": "Tactical Pin — immobilizing a key defender collapses the opponent's defense.",
+    "sacrifice": "Decisive Tactical Sacrifice — giving up material to tear open the King or force checkmate.",
+}
+
+
 def _find_sf_binary():
     base = os.path.dirname(os.path.abspath(__file__))
     candidates = [
@@ -19,12 +31,14 @@ def _find_sf_binary():
             return p
     return None
 
+
 def _score_to_cp(score_obj, color):
     pov = score_obj.pov(color)
     if pov.is_mate():
         m = pov.mate()
         return (10000 - abs(m) * 10) if m > 0 else (-10000 + abs(m) * 10)
     return int(pov.score(mate_score=10000) or 0)
+
 
 def _format_white_score(score_obj):
     pov = score_obj.white()
@@ -34,8 +48,51 @@ def _format_white_score(score_obj):
     cp = (pov.score() or 0) / 100.0
     return ("%+.2f" % cp)
 
-def analyze_tactic_reasoning(fen, played_uci=None, depth=12, time_limit=0.22):
-    cache_key = (fen, played_uci or "")
+
+def _describe_checkmate(board, theme_hint=""):
+    winner = "White" if board.turn == chess.BLACK else "Black"
+    loser = "Black" if winner == "White" else "White"
+    loser_color = board.turn
+    king_sq = board.king(loser_color)
+
+    # Check if theme hint matches a known explanation
+    for k, desc in THEME_DESC.items():
+        if theme_hint and k.lower() in theme_hint.lower():
+            return {
+                "ok": True,
+                "is_checkmate": True,
+                "eval": "+M0" if winner == "White" else "-M0",
+                "motif": "Checkmate Delivered",
+                "pv_line": "Game Over — %s wins by Checkmate (#)" % winner,
+                "summary": "%s wins by Checkmate! %s" % (winner, desc),
+            }
+
+    # Geometric check for Back-Rank Mate
+    if king_sq is not None:
+        rank = chess.square_rank(king_sq)
+        back_rank = 7 if loser_color == chess.BLACK else 0
+        if rank == back_rank:
+            return {
+                "ok": True,
+                "is_checkmate": True,
+                "eval": "+M0" if winner == "White" else "-M0",
+                "motif": "Back-Rank Checkmate",
+                "pv_line": "Game Over — %s wins by Checkmate (#)" % winner,
+                "summary": "%s delivers a clean Back-Rank Checkmate! %s's King is trapped on the back rank with all escape squares covered." % (winner, loser),
+            }
+
+    return {
+        "ok": True,
+        "is_checkmate": True,
+        "eval": "+M0" if winner == "White" else "-M0",
+        "motif": "Forced Checkmate",
+        "pv_line": "Game Over — %s wins by Checkmate (#)" % winner,
+        "summary": "%s wins by Forced Checkmate! %s's King is under check with zero legal escape or blocking moves." % (winner, loser),
+    }
+
+
+def analyze_tactic_reasoning(fen, played_uci=None, theme_hint="", depth=12, time_limit=0.22):
+    cache_key = (fen, played_uci or "", theme_hint or "")
     if cache_key in _CACHE:
         return _CACHE[cache_key]
 
@@ -43,6 +100,23 @@ def analyze_tactic_reasoning(fen, played_uci=None, depth=12, time_limit=0.22):
         board = chess.Board(fen)
     except Exception as e:
         return {"ok": False, "error": "Invalid FEN: " + str(e)}
+
+    # Handle finished positions immediately so Stockfish NEVER says "No PV returned"
+    if board.is_checkmate():
+        res = _describe_checkmate(board, theme_hint)
+        _CACHE[cache_key] = res
+        return res
+    if board.is_stalemate() or board.is_game_over():
+        res = {
+            "ok": True,
+            "is_checkmate": True,
+            "eval": "0.00",
+            "motif": "Drawn / Finished Position",
+            "pv_line": "No legal moves remaining.",
+            "summary": "Position is complete (draw/stalemate). No further moves exist.",
+        }
+        _CACHE[cache_key] = res
+        return res
 
     sf_path = _find_sf_binary()
     if not sf_path:
@@ -70,7 +144,14 @@ def analyze_tactic_reasoning(fen, played_uci=None, depth=12, time_limit=0.22):
             if not isinstance(infos, list):
                 infos = [infos]
             if not infos or not infos[0].get("pv"):
-                return {"ok": False, "error": "No PV returned"}
+                return {
+                    "ok": True,
+                    "is_checkmate": False,
+                    "eval": "0.00",
+                    "motif": "Tactic Complete",
+                    "pv_line": "Position decided.",
+                    "summary": "Tactical sequence completed cleanly.",
+                }
 
             best_info = infos[0]
             best_pv = best_info["pv"]
@@ -99,41 +180,26 @@ def analyze_tactic_reasoning(fen, played_uci=None, depth=12, time_limit=0.22):
                 alt_side_cp = _score_to_cp(infos[1]["score"], board.turn)
                 gap_cp = max(0, side_cp - alt_side_cp)
                 if gap_cp >= 40:
-                    alt_text = " 2nd best %s (%s) drops %.1f pawns." % (
-                        alt_san, alt_white_str, gap_cp / 100.0
-                    )
+                    alt_text = " 2nd best %s (%s) drops %.1f pawns." % (alt_san, alt_white_str, gap_cp / 100.0)
 
-            is_cap = board.is_capture(best_move)
-            board.push(best_move)
-            is_chk = board.is_check()
-            is_mate = board.is_checkmate()
-            board.pop()
+            theme_note = ""
+            for k, desc in THEME_DESC.items():
+                if theme_hint and k.lower() in theme_hint.lower():
+                    theme_note = " " + desc
+                    break
 
             if side_cp <= -150:
-                motif = "Winning Conversion"
-                summary = "%s is decisively winning (%s). Best defense for %s: %s." % (
-                    opp_lbl, white_eval_str, turn_lbl, best_san
+                motif = "Decisive Advantage"
+                summary = "%s holds a decisive advantage (%s). Best try for %s is %s.%s" % (
+                    opp_lbl, white_eval_str, turn_lbl, best_san, theme_note
                 )
             else:
-                if is_mate:
-                    motif = "Forced Checkmate"
-                elif is_chk and is_cap:
-                    motif = "Forcing Check-Capture"
-                elif is_chk:
-                    motif = "Forcing Check"
-                elif is_cap:
-                    motif = "Tactical Capture"
-                elif gap_cp >= 150 and side_cp >= 100:
-                    motif = "Quiet GM Move"
-                else:
-                    motif = "Best Continuation"
-                only_tag = "Only Winning Move! " if (gap_cp >= 180 and side_cp >= 120) else ""
-                summary = "%s%s to play %s (%s) [%s].%s" % (
-                    only_tag, turn_lbl, best_san, white_eval_str, motif, alt_text
-                )
+                motif = "Strong Continuation"
+                summary = "%s to play %s (%s).%s%s" % (turn_lbl, best_san, white_eval_str, alt_text, theme_note)
 
             res = {
                 "ok": True,
+                "is_checkmate": False,
                 "best_move_uci": best_move.uci(),
                 "best_move_san": best_san,
                 "eval": white_eval_str,

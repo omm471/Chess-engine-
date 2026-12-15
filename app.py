@@ -3793,7 +3793,7 @@ try:
         played = data.get("move", "")
         if not fen:
             return jsonify({"ok": False, "error": "Missing FEN"}), 400
-        return jsonify(_sf_tactic_reason(fen, played))
+        return jsonify(_sf_tactic_reason(fen, played, theme_hint=data.get("theme", "")))
 except Exception as _erc_err:
     print("Engine reasoning connector warning:", _erc_err)
 # --- END_JOHNNY_ENGINE_REASONING_API ---
@@ -3806,6 +3806,15 @@ try:
 except Exception as _ppe_err:
     print("Progress/Elo hook warning:", _ppe_err)
 # --- END_JOHNNY_PROGRESS_COUNTER_AND_ELO_HOOK ---
+
+
+# --- JOHNNY_V6_ADAPTIVE_ALGO_HOOK ---
+try:
+    from adaptive_chess_algorithm import register_adaptive_algorithm_routes as _reg_algo_routes
+    _reg_algo_routes(app)
+except Exception as _alg_err:
+    print("Adaptive algorithm hook warning:", _alg_err)
+# --- END_JOHNNY_V6_ADAPTIVE_ALGO_HOOK ---
 
 if __name__ == '__main__':
     run_johnny_chess()

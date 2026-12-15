@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import os, json, sqlite3, threading, time
+from adaptive_chess_algorithm import get_play_mode, record_adaptive_puzzle, get_adaptive_summary
 from flask import request, jsonify
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -234,8 +235,18 @@ def compute_dynamic_elo(user_elo, puzzle_elo, solved, rated_count=30, hint_count
     return new_elo, delta, k
 
 
-def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manual=False):
+def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manual=False, themes='', time_sec=0):
     _init_db()
+    if get_play_mode() == "guest":
+        return {
+            "ok": True,
+            "guest_mode": True,
+            "puzzle_id": str(puzzle_id or ""),
+            "solved": bool(solved),
+            "delta": 0,
+            "points_gain": 0,
+            "stats": get_progress_stats(active_rating=puzzle_rating)
+        }
     try:
         p_rating = int(puzzle_rating)
     except Exception:
@@ -296,8 +307,15 @@ def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manua
     if not is_manual and not already_solved:
         _sync_legacy_elo(new_elo, streak)
 
+    if not is_manual and not already_solved:
+        try:
+            record_adaptive_puzzle(pid, p_rating, elo, new_elo, themes, solved, hint_count, time_sec)
+        except Exception:
+            pass
+
     return {
         "ok": True,
+        "guest_mode": False,
         "puzzle_id": pid,
         "track": track,
         "band": band,
@@ -422,7 +440,9 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
             "total": act_band_tot,
             "pct": round((act_band_sol * 100.0 / act_band_tot), 4) if act_band_tot > 0 else 0.0
         },
-        "tracks": tracks_list
+        "tracks": tracks_list,
+        "play_mode": get_play_mode(),
+        "algo": get_adaptive_summary(elo)
     }
 
 
@@ -449,7 +469,7 @@ def register_progress_and_elo_hooks(app):
         hint_count = int(data.get("hint_count", 1 if data.get("hint_used") else 0))
         mode = str(data.get("mode", "rated")).lower()
         is_manual = mode in ("manual", "practice", "track") or bool(data.get("unrated", False))
-        return jsonify(record_puzzle_event(pid, rating, solved, hint_count, is_manual))
+        return jsonify(record_puzzle_event(pid, rating, solved, hint_count, is_manual, themes=data.get('themes', ''), time_sec=data.get('time_sec', 0)))
 
     @app.after_request
     def _capture_loaded_puzzle_meta(response):
@@ -476,3 +496,5 @@ def register_progress_and_elo_hooks(app):
         except Exception:
             pass
         return response
+
+# JOHNNY_V6_ALGO_INTEGRATION
