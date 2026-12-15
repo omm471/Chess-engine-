@@ -3798,5 +3798,14 @@ except Exception as _erc_err:
     print("Engine reasoning connector warning:", _erc_err)
 # --- END_JOHNNY_ENGINE_REASONING_API ---
 
+
+# --- JOHNNY_PROGRESS_COUNTER_AND_ELO_HOOK ---
+try:
+    from puzzle_progress_and_elo import register_progress_and_elo_hooks as _reg_prog_elo
+    _reg_prog_elo(app)
+except Exception as _ppe_err:
+    print("Progress/Elo hook warning:", _ppe_err)
+# --- END_JOHNNY_PROGRESS_COUNTER_AND_ELO_HOOK ---
+
 if __name__ == '__main__':
     run_johnny_chess()
