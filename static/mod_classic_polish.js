@@ -277,3 +277,194 @@
     }
   }, 600);
 })();
+
+
+// --- E. Chessis Mobile Horizontal Eval + Engine/Coach/Opening Dock ---
+(function () {
+  if (window.__jcChessisDockV4) return;
+  window.__jcChessisDockV4 = true;
+
+  var _mode = localStorage.getItem("jc_dock_mode") || "engine"; // engine | coach | opening
+  var _lastFen = "";
+  var _lastReasoning = null;
+  var _fetchTimer = null;
+
+  function findWhitePlayerAnchor() {
+    var boardEl = document.getElementById("myBoard") || document.querySelector(".board-b72b1");
+    var boardBottom = boardEl ? boardEl.getBoundingClientRect().bottom : 0;
+    var nodes = document.querySelectorAll("div");
+    var best = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!el.offsetParent || el.id === "jc-chessis-dock") continue;
+      var r = el.getBoundingClientRect();
+      if (r.top >= boardBottom - 10 && r.height >= 28 && r.height <= 90) {
+        var tx = (el.textContent || "").trim();
+        if (/White/i.test(tx) && (/ELO/i.test(tx) || /\d{2}:\d{2}/.test(tx))) {
+          best = el;
+          break;
+        }
+      }
+    }
+    if (best) return best;
+    return boardEl ? (boardEl.parentElement || boardEl) : null;
+  }
+
+  function readOpeningName() {
+    var nodes = document.querySelectorAll("div, span, button");
+    for (var i = 0; i < nodes.length; i++) {
+      if (!nodes[i].offsetParent || nodes[i].children.length > 2) continue;
+      var tx = (nodes[i].textContent || "").trim();
+      if (/^[A-E]\d{2}:\s+/.test(tx)) return tx.replace(/\s*>\s*$/, "");
+    }
+    return "Only in book positions";
+  }
+
+  function renderDockInfo() {
+    var infoEl = document.getElementById("jc-dock-info");
+    var modeBtn = document.getElementById("jc-mode-btn");
+    if (!infoEl || !modeBtn) return;
+
+    var icons = { engine: "⚡ Engine ▾", coach: "💬 Coach ▾", opening: "📖 Book ▾" };
+    modeBtn.textContent = icons[_mode] || "⚡ Engine ▾";
+
+    document.querySelectorAll(".jc-mode-opt").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-mode") === _mode);
+    });
+
+    if (_mode === "opening") {
+      infoEl.innerHTML = '<span class="jc-badge">Opening</span>' + readOpeningName();
+      return;
+    }
+
+    if (_lastReasoning && _lastReasoning.ok) {
+      if (_mode === "coach") {
+        infoEl.innerHTML = '<span class="jc-badge">★ ' + (_lastReasoning.motif || "Coach") + '</span>' + (_lastReasoning.summary || "");
+      } else {
+        var ev = _lastReasoning.eval || "0.0";
+        var pv = _lastReasoning.pv_line || "Analyzing...";
+        infoEl.innerHTML = '<span class="jc-badge">' + ev + '</span>' + pv;
+      }
+    } else {
+      infoEl.innerHTML = '<span class="jc-badge">' + (_mode === "coach" ? "Coach" : "Engine") + '</span>Ready — play a move to see line';
+    }
+  }
+
+  function syncHorizontalEval() {
+    var fillSrc = document.getElementById("eval-fill");
+    var topTxt = document.getElementById("eval-text-top");
+    var botTxt = document.getElementById("eval-text-bottom");
+    var hFill = document.getElementById("jc-h-eval-fill");
+    var hLbl = document.getElementById("jc-h-eval-label");
+    var eyeBtn = document.getElementById("jc-dock-eye");
+
+    var isHidden = document.body.classList.contains("jc-eval-hidden");
+    if (eyeBtn) {
+      eyeBtn.textContent = isHidden ? "Eval OFF" : "Eval ON";
+      eyeBtn.classList.toggle("is-off", isHidden);
+    }
+
+    if (!hFill || !hLbl) return;
+    var pct = 50;
+    if (fillSrc && fillSrc.style.height) {
+      var parsed = parseFloat(fillSrc.style.height);
+      if (!isNaN(parsed)) pct = Math.max(4, Math.min(96, parsed));
+    }
+    hFill.style.width = pct + "%";
+
+    var tVal = ((botTxt && botTxt.textContent) || (topTxt && topTxt.textContent) || "0.0").trim();
+    if (_lastReasoning && _lastReasoning.ok && _lastReasoning.is_checkmate) {
+      hLbl.textContent = _lastReasoning.summary.split("!")[0] + "!";
+    } else if (/^[+-]?M\d+/i.test(tVal)) {
+      var mNum = tVal.replace(/[^\d]/g, "");
+      hLbl.textContent = (pct >= 50 ? "White" : "Black") + " mates in " + (mNum || "1");
+    } else {
+      hLbl.textContent = tVal || "0.0";
+    }
+  }
+
+  function fetchReasoningForFen(fen) {
+    clearTimeout(_fetchTimer);
+    _fetchTimer = setTimeout(function () {
+      fetch("/api/puzzles/engine_reasoning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fen: fen })
+      })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok) {
+          _lastReasoning = d;
+          renderDockInfo();
+          syncHorizontalEval();
+        }
+      })
+      .catch(function () {});
+    }, 420);
+  }
+
+  function mountDock() {
+    if (document.getElementById("jc-chessis-dock")) return;
+    var anchor = findWhitePlayerAnchor();
+    if (!anchor || !anchor.parentNode) return;
+
+    var dock = document.createElement("div");
+    dock.id = "jc-chessis-dock";
+    dock.innerHTML =
+      '<div class="jc-dock-row">' +
+        '<button id="jc-mode-btn" type="button">⚡ Engine ▾</button>' +
+        '<div id="jc-h-eval-track"><div id="jc-h-eval-fill"></div><div id="jc-h-eval-label">0.0</div></div>' +
+        '<button id="jc-dock-eye" type="button">Eval ON</button>' +
+      '</div>' +
+      '<div id="jc-dock-info"></div>' +
+      '<div id="jc-mode-menu">' +
+        '<button type="button" class="jc-mode-opt" data-mode="engine"><div>Engine lines<small>Live Stockfish PV &amp; eval</small></div><span>⚡</span></button>' +
+        '<button type="button" class="jc-mode-opt" data-mode="coach"><div>Coach<small>Best move &amp; mate explanation</small></div><span>💬</span></button>' +
+        '<button type="button" class="jc-mode-opt" data-mode="opening"><div>Opening<small>Book name &amp; variation</small></div><span>📖</span></button>' +
+      '</div>';
+
+    anchor.parentNode.insertBefore(dock, anchor.nextSibling);
+
+    var menu = document.getElementById("jc-mode-menu");
+    document.getElementById("jc-mode-btn").onclick = function (e) {
+      e.stopPropagation();
+      menu.style.display = (menu.style.display === "block") ? "none" : "block";
+    };
+    document.addEventListener("click", function () { menu.style.display = "none"; });
+
+    dock.querySelectorAll(".jc-mode-opt").forEach(function (btn) {
+      btn.onclick = function (e) {
+        e.stopPropagation();
+        _mode = btn.getAttribute("data-mode");
+        localStorage.setItem("jc_dock_mode", _mode);
+        menu.style.display = "none";
+        renderDockInfo();
+      };
+    });
+
+    document.getElementById("jc-dock-eye").onclick = function () {
+      var hidden = document.body.classList.contains("jc-eval-hidden");
+      document.body.classList.toggle("jc-eval-hidden", !hidden);
+      localStorage.setItem("jc_global_eval_bar", hidden ? "on" : "off");
+      syncHorizontalEval();
+    };
+
+    renderDockInfo();
+    syncHorizontalEval();
+  }
+
+  setInterval(function () {
+    mountDock();
+    syncHorizontalEval();
+    try {
+      if (window.innerWidth <= 768 && typeof game !== "undefined" && game && typeof game.fen === "function") {
+        var f = game.fen();
+        if (f && f !== _lastFen) {
+          _lastFen = f;
+          if (_mode !== "opening") fetchReasoningForFen(f);
+          else renderDockInfo();
+        }
+      }
+    } catch (e) {}
+  }, 400);
+})();
