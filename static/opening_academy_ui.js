@@ -350,6 +350,13 @@
           cbs[c].click();
         }
       }
+      var cbs = document.querySelectorAll('input[type="checkbox"]');
+      for (var c = 0; c < cbs.length; c++) {
+        var par = cbs[c].parentElement;
+        if (par && /Different Opening/i.test(par.textContent || "") && cbs[c].checked) {
+          cbs[c].click();
+        }
+      }
     }, 150);
   }
 
