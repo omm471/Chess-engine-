@@ -496,7 +496,7 @@ class ChunkedPuzzleEngine(object):
                 solved_set.add(p["puzzle_id"])
                 newly_loaded.append(p)
 
-        random.shuffle(newly_loaded)
+        pass  # Sequential line-by-line order preserved for newly_loaded
         self._ram_buffer.extend(newly_loaded)
 
     def _format_puzzle_for_ui(self, raw, mode="rated"):

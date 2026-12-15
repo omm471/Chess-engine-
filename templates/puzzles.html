@@ -584,29 +584,61 @@ initHub();
 </script>
 
 
-<!-- JOHNNY_FOLDER_PROGRESS_COUNTER_UI -->
+
+
+
+<!-- JOHNNY_V4_CLEAN_UI_SUITE -->
 <style>
-  #j-prog-fab {
-    position: fixed;
-    bottom: 62px;
-    right: 12px;
-    z-index: 9998;
-    background: #1f6feb;
-    color: #fff;
-    border: 1px solid #58a6ff;
-    border-radius: 20px;
-    padding: 6px 12px;
-    font-size: 12px;
-    font-weight: bold;
+  #j-menu-progress-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 11px 14px;
+    margin: 6px 0;
+    background: #162235;
+    color: #e6edf3;
+    border: 1px solid #2f81f7;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
     cursor: pointer;
-    box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+    box-sizing: border-box;
+    text-align: left;
+  }
+  #j-menu-progress-btn .j-sub {
+    display: block;
+    font-size: 11px;
+    color: #79c0ff;
+    font-weight: normal;
+    margin-top: 2px;
+  }
+  #j-inline-puzzle-counter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: #141922;
+    border: 1px solid #2b3445;
+    border-radius: 8px;
+    padding: 5px 9px;
+    margin: 4px 0 6px 0;
+    font-size: 11.5px;
+    color: #c9d1d9;
+    cursor: pointer;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  #j-inline-puzzle-counter strong {
+    color: #58a6ff;
   }
   #j-prog-backdrop {
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.72);
-    z-index: 10050;
+    background: rgba(0,0,0,0.78);
+    z-index: 10080;
     align-items: center;
     justify-content: center;
     padding: 12px;
@@ -617,7 +649,7 @@ initHub();
     border: 1px solid #30363d;
     border-radius: 12px;
     width: 100%;
-    max-width: 400px;
+    max-width: 420px;
     max-height: 86vh;
     overflow-y: auto;
     padding: 14px;
@@ -625,7 +657,7 @@ initHub();
     font-family: system-ui, -apple-system, sans-serif;
   }
   .j-prog-row {
-    margin-bottom: 10px;
+    margin-bottom: 8px;
     background: #0d1117;
     border: 1px solid #21262d;
     border-radius: 8px;
@@ -634,12 +666,13 @@ initHub();
   .j-prog-top {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     font-size: 12px;
     margin-bottom: 4px;
   }
   .j-prog-bar-bg {
     width: 100%;
-    height: 7px;
+    height: 6px;
     background: #21262d;
     border-radius: 4px;
     overflow: hidden;
@@ -648,13 +681,29 @@ initHub();
     height: 100%;
     background: #2ea043;
     border-radius: 4px;
-    transition: width 0.3s ease;
+  }
+  .j-band-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px dashed #21262d;
+  }
+  .j-band-pill {
+    background: #161b22;
+    border: 1px solid #2b313a;
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
   }
   .j-elo-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
-    margin: 10px 0;
+    margin: 8px 0;
   }
   .j-elo-box {
     background: #0d1117;
@@ -664,12 +713,69 @@ initHub();
     text-align: center;
     font-size: 12px;
   }
+  /* Clean Vertical Stockfish Reasoning & Play Out block inside Solved Modal */
+  #j-sf-reason-wrap {
+    display: block !important;
+    width: 100% !important;
+    margin-top: 10px !important;
+    padding-top: 8px !important;
+    border-top: 1px solid #2d333b !important;
+    box-sizing: border-box !important;
+    text-align: left !important;
+  }
+  #j-sf-reason-box {
+    padding: 8px 10px;
+    background: #11161d;
+    border: 1px solid #2f81f7;
+    border-radius: 8px;
+    font-size: 12px;
+    color: #e6edf3;
+    line-height: 1.45;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  #j-sf-reason-box .pv-line {
+    color: #7ee787;
+    font-family: monospace;
+    font-size: 11px;
+    margin-top: 4px;
+    display: block;
+    word-break: break-word;
+  }
+  #j-convert-btn {
+    margin-top: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    background: #8957e5;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-weight: bold;
+    font-size: 13px;
+    cursor: pointer;
+    display: block;
+    box-sizing: border-box;
+  }
+  #j-elo-toast {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10099;
+    padding: 7px 14px;
+    border-radius: 20px;
+    font-weight: bold;
+    font-size: 13px;
+    color: #fff;
+    display: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  }
 </style>
-<button id="j-prog-fab" type="button">Progress: ...</button>
+<div id="j-elo-toast"></div>
 <div id="j-prog-backdrop">
   <div id="j-prog-card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-      <strong style="font-size:15px;">Puzzle Progress &amp; Elo</strong>
+      <strong style="font-size:15px;">Puzzle Progress (Level &amp; Band)</strong>
       <button id="j-prog-close" type="button" style="background:#da3633;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer;font-weight:bold;">X</button>
     </div>
     <div id="j-prog-body" style="font-size:12px;">Loading counters...</div>
@@ -677,63 +783,384 @@ initHub();
 </div>
 <script>
 (function() {
-  if (window.__johnnyProgCounterLoaded) return;
-  window.__johnnyProgCounterLoaded = true;
+  if (window.__johnnyV4Suite) return;
+  window.__johnnyV4Suite = true;
 
-  var fab = document.getElementById("j-prog-fab");
-  var backdrop = document.getElementById("j-prog-backdrop");
-  var closeBtn = document.getElementById("j-prog-close");
-  var bodyEl = document.getElementById("j-prog-body");
+  // --- 1. Full-Volume Audio Engine (Match Start + Puzzle Start + Solve/Fail) ---
+  var _actx = null;
+  function playToneSeq(notes, vol) {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!_actx) _actx = new AC();
+      if (_actx.state === "suspended") _actx.resume();
+      var now = _actx.currentTime;
+      notes.forEach(function(n) {
+        var osc = _actx.createOscillator();
+        var gain = _actx.createGain();
+        osc.type = n.type || "triangle";
+        osc.frequency.setValueAtTime(n.f, now + n.t);
+        gain.gain.setValueAtTime(vol || 0.35, now + n.t);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + n.t + n.d);
+        osc.connect(gain);
+        gain.connect(_actx.destination);
+        osc.start(now + n.t);
+        osc.stop(now + n.t + n.d);
+      });
+    } catch (e) {}
+  }
+  window.playJohnnyCue = function(kind) {
+    // Boost all existing HTML5 audio elements to max volume
+    try {
+      document.querySelectorAll("audio").forEach(function(a) { a.volume = 1.0; });
+    } catch (e) {}
+    if (kind === "start") {
+      playToneSeq([{f:523.25,t:0,d:0.14},{f:659.25,t:0.11,d:0.18},{f:783.99,t:0.22,d:0.26}], 0.38);
+    } else if (kind === "solved") {
+      playToneSeq([{f:587.33,t:0,d:0.12},{f:880,t:0.10,d:0.24}], 0.40);
+    } else if (kind === "wrong") {
+      playToneSeq([{f:240,t:0,d:0.18},{f:185,t:0.15,d:0.24}], 0.35);
+    }
+  };
+
+  // Trigger start chime when clicking "New Game" or "New Game Setup" or "Tactics & Puzzles"
+  document.addEventListener("click", function(e) {
+    var btn = e.target && e.target.closest("button, a, div[onclick]");
+    if (!btn) return;
+    var txt = (btn.textContent || "").trim();
+    if (/New Game|Start Game|Tactics & Puzzles/i.test(txt)) {
+      window.playJohnnyCue("start");
+    }
+  }, true);
 
   function fmtNum(n) {
     try { return Number(n || 0).toLocaleString(); } catch (e) { return String(n || 0); }
   }
 
-  function renderProgress(d) {
+  function showEloToast(text, ok) {
+    var t = document.getElementById("j-elo-toast");
+    if (!t) return;
+    t.textContent = text;
+    t.style.background = ok ? "#238636" : "#da3633";
+    t.style.display = "block";
+    clearTimeout(window.__jToastTimer);
+    window.__jToastTimer = setTimeout(function() { t.style.display = "none"; }, 2600);
+  }
+
+  // --- 2. Read Current Displayed Elo & Active Rating/Level ---
+  function getDisplayedUiElo() {
+    var el = document.querySelector("#hud-elo, #tactics-user-elo, .tactics-elo-val");
+    if (el) {
+      var m = (el.textContent || "").match(/\d{3,4}/);
+      if (m) return parseInt(m[0], 10);
+    }
+    var all = document.querySelectorAll("span, div");
+    for (var i = 0; i < all.length; i++) {
+      var txt = (all[i].textContent || "").trim();
+      if (/^🏆\s*\d{3,4}$/.test(txt)) {
+        return parseInt(txt.replace(/[^\d]/g, ""), 10);
+      }
+    }
+    return null;
+  }
+
+  function updateDisplayedEloAndStreak(newElo, streak) {
+    if (!newElo) return;
+    try {
+      document.querySelectorAll("span, div, strong").forEach(function(el) {
+        if (el.children.length > 1) return;
+        var txt = (el.textContent || "").trim();
+        if (/^🏆\s*\d{3,4}$/.test(txt)) {
+          el.textContent = "🏆 " + newElo;
+        } else if (/^\d{3,4}\s*ELO$/.test(txt)) {
+          el.textContent = newElo + " ELO";
+        } else if (typeof streak === "number" && /^🔥\s*\d+$/.test(txt)) {
+          el.textContent = "🔥 " + streak;
+        }
+      });
+    } catch (e) {}
+  }
+
+  // --- 3. Mount Progress Button INSIDE Sidebar Menu (No Floating Pill!) ---
+  function mountMenuProgressItem(stats) {
+    var existing = document.getElementById("j-menu-progress-btn");
+    var subTxt = stats
+      ? ("Total: " + fmtNum(stats.total_solved) + " / " + fmtNum(stats.total_puzzles) + " • " + stats.active_track.label + ": " + fmtNum(stats.active_track.solved) + "/" + fmtNum(stats.active_track.total))
+      : "Tap to view Level & 100-Elo Band progress";
+
+    if (existing) {
+      var sub = existing.querySelector(".j-sub");
+      if (sub) sub.textContent = subTxt;
+      return;
+    }
+
+    // Find "Tactics & Puzzles" or "Solved Puzzles History" item in sidebar menu
+    var candidates = document.querySelectorAll("button, a, div");
+    var anchor = null;
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      if (el.children.length > 3) continue;
+      var tx = (el.textContent || "").trim();
+      if (tx.indexOf("Solved Puzzles History") !== -1 || tx.indexOf("Tactics & Puzzles") !== -1) {
+        anchor = el.closest("button") || el;
+        break;
+      }
+    }
+    if (!anchor || !anchor.parentNode) return;
+
+    var btn = document.createElement("button");
+    btn.id = "j-menu-progress-btn";
+    btn.type = "button";
+    btn.innerHTML =
+      '<div><span>Puzzle Progress (All Levels &amp; Bands)</span><span class="j-sub">' + subTxt + '</span></div><span>→</span>';
+    btn.onclick = function() {
+      document.getElementById("j-prog-backdrop").style.display = "flex";
+      window.refreshJohnnyProgressStats();
+    };
+    anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+  }
+
+  // --- 4. Mount Inline Level + Band Counter inside Puzzles Panel ---
+  function mountInlinePuzzleCounter(stats) {
+    if (!stats || !stats.ok) return;
+    var bar = document.getElementById("j-inline-puzzle-counter");
+    var html =
+      '<span>' + stats.active_track.label + ': <strong>' + fmtNum(stats.active_track.solved) + '/' + fmtNum(stats.active_track.total) + '</strong></span>' +
+      '<span>' + stats.active_band.label + ': <strong>' + fmtNum(stats.active_band.solved) + '/' + fmtNum(stats.active_band.total) + '</strong></span>' +
+      '<span>Total: <strong>' + fmtNum(stats.total_solved) + '/' + fmtNum(stats.total_puzzles) + '</strong></span>';
+
+    if (bar) {
+      bar.innerHTML = html;
+      return;
+    }
+
+    // Locate Puzzles header bar containing "Puzzles" + trophy badge
+    var allDivs = document.querySelectorAll("div");
+    var target = null;
+    for (var i = 0; i < allDivs.length; i++) {
+      var d = allDivs[i];
+      if (!d.offsetParent) continue;
+      var tx = (d.textContent || "");
+      if (tx.indexOf("Puzzles") !== -1 && tx.indexOf("🏆") !== -1 && d.offsetHeight < 130 && d.offsetHeight > 24) {
+        target = d;
+        break;
+      }
+    }
+    if (!target || !target.parentNode) return;
+
+    bar = document.createElement("div");
+    bar.id = "j-inline-puzzle-counter";
+    bar.title = "Tap to see all folders & 100-Elo bands";
+    bar.innerHTML = html;
+    bar.onclick = function() {
+      document.getElementById("j-prog-backdrop").style.display = "flex";
+      window.refreshJohnnyProgressStats();
+    };
+    target.parentNode.insertBefore(bar, target.nextSibling);
+  }
+
+  // --- 5. Render Progress Modal (Total + Active Level + Active Band + All Folders + Every 100-Elo Band) ---
+  function renderProgressModal(d) {
     if (!d || !d.ok) return;
-    fab.textContent = "Solved: " + fmtNum(d.total_solved) + " / " + fmtNum(d.total_puzzles);
+    mountMenuProgressItem(d);
+    mountInlinePuzzleCounter(d);
+
+    var bodyEl = document.getElementById("j-prog-body");
+    if (!bodyEl) return;
 
     var winS = d.preview_win_delta >= 0 ? ("+" + d.preview_win_delta) : String(d.preview_win_delta);
     var lossS = String(d.preview_loss_delta);
 
     var html =
-      '<div class="j-prog-row" style="border-color:#1f6feb;">' +
-        '<div class="j-prog-top"><strong>Total All Folders</strong><span><strong>' + fmtNum(d.total_solved) + '</strong> / ' + fmtNum(d.total_puzzles) + ' (' + d.total_pct + '%)</span></div>' +
+      '<div class="j-prog-row" style="border-color:#2f81f7;">' +
+        '<div class="j-prog-top"><strong>Total (All 59.3L Puzzles)</strong><span><strong>' + fmtNum(d.total_solved) + '</strong> / ' + fmtNum(d.total_puzzles) + ' (' + d.total_pct + '%)</span></div>' +
         '<div class="j-prog-bar-bg"><div class="j-prog-bar-fill" style="width:' + Math.min(100, Math.max(d.total_solved > 0 ? 1 : 0, d.total_pct)) + '%;background:#58a6ff;"></div></div>' +
       '</div>' +
-      '<div class="j-elo-grid">' +
-        '<div class="j-elo-box"><div style="color:#8b949e;">Dynamic Elo (K=' + d.k_factor + ')</div><div style="font-size:16px;font-weight:bold;color:#f0c674;">' + d.elo + '</div><div style="font-size:11px;color:#8b949e;">Best: ' + d.best_elo + ' | Streak: ' + d.streak + '</div></div>' +
-        '<div class="j-elo-box"><div style="color:#8b949e;">Next Puzzle (' + d.current_puzzle_rating + ')</div><div style="font-size:13px;font-weight:bold;margin-top:3px;"><span style="color:#3fb950;">Win ' + winS + '</span> / <span style="color:#f85149;">Loss ' + lossS + '</span></div><div style="font-size:11px;color:#8b949e;">Rated: ' + d.rated_count + '</div></div>' +
+      '<div class="j-prog-row" style="border-color:#2ea043;">' +
+        '<div class="j-prog-top"><strong>Active Level: ' + d.active_track.label + ' (' + d.active_track.range + ')</strong><span><strong>' + fmtNum(d.active_track.solved) + '</strong> / ' + fmtNum(d.active_track.total) + '</span></div>' +
+        '<div class="j-prog-top" style="margin-top:4px;color:#79c0ff;"><span>Active Band: ' + d.active_band.label + '</span><span><strong>' + fmtNum(d.active_band.solved) + '</strong> / ' + fmtNum(d.active_band.total) + '</span></div>' +
       '</div>' +
-      '<div style="font-weight:bold;margin:8px 0 6px;color:#8b949e;">Individual Folder Progress</div>';
+      '<div class="j-elo-grid">' +
+        '<div class="j-elo-box"><div style="color:#8b949e;">Real Dynamic Elo (K=' + d.k_factor + ')</div><div style="font-size:17px;font-weight:bold;color:#f0c674;">' + d.elo + '</div><div style="font-size:11px;color:#8b949e;">Best: ' + d.best_elo + ' | Streak: ' + d.streak + '</div></div>' +
+        '<div class="j-elo-box"><div style="color:#8b949e;">Current Puzzle (' + d.current_puzzle_rating + ')</div><div style="font-size:13px;font-weight:bold;margin-top:4px;"><span style="color:#3fb950;">Win ' + winS + '</span> / <span style="color:#f85149;">Loss ' + lossS + '</span></div><div style="font-size:11px;color:#8b949e;">Order: Line-by-Line</div></div>' +
+      '</div>' +
+      '<div style="font-weight:bold;margin:8px 0 6px;color:#8b949e;">Folders &amp; 100-Elo Rating Bands (Tap folder to expand)</div>';
 
     (d.tracks || []).forEach(function(t) {
       var barW = Math.min(100, Math.max(t.solved > 0 ? 2 : 0, t.pct));
+      var isOpen = (t.key === d.active_track.key) ? " open" : "";
+      var bandsHtml = "";
+      (t.bands || []).forEach(function(b) {
+        var hi = (b.band === d.active_band.band) ? ' style="border-color:#58a6ff;color:#79c0ff;"' : "";
+        bandsHtml += '<div class="j-band-pill"' + hi + '><span>' + b.label + '</span><strong>' + fmtNum(b.solved) + '/' + fmtNum(b.total) + '</strong></div>';
+      });
       html +=
-        '<div class="j-prog-row">' +
-          '<div class="j-prog-top"><span><strong>' + t.label + '</strong> <span style="color:#8b949e;">(' + t.range + ')</span></span><span><strong>' + fmtNum(t.solved) + '</strong> / ' + fmtNum(t.total) + '</span></div>' +
-          '<div class="j-prog-bar-bg"><div class="j-prog-bar-fill" style="width:' + barW + '%;"></div></div>' +
-        '</div>';
+        '<details class="j-prog-row"' + isOpen + '>' +
+          '<summary style="list-style:none;cursor:pointer;">' +
+            '<div class="j-prog-top"><span><strong>' + t.label + '</strong> <span style="color:#8b949e;">(' + t.range + ')</span></span><span><strong>' + fmtNum(t.solved) + '</strong> / ' + fmtNum(t.total) + '</span></div>' +
+            '<div class="j-prog-bar-bg"><div class="j-prog-bar-fill" style="width:' + barW + '%;"></div></div>' +
+          '</summary>' +
+          '<div class="j-band-grid">' + bandsHtml + '</div>' +
+        '</details>';
     });
 
     bodyEl.innerHTML = html;
   }
 
   window.refreshJohnnyProgressStats = function() {
-    fetch("/api/puzzles/progress_stats")
+    var q = "";
+    try {
+      var pBadge = document.querySelectorAll("span");
+      for (var i = 0; i < pBadge.length; i++) {
+        var tx = (pBadge[i].textContent || "").trim();
+        if (/^★\s*\d{3,4}$/.test(tx)) {
+          q = "?active_band=" + encodeURIComponent(tx.replace(/[^\d]/g, ""));
+          break;
+        }
+      }
+    } catch (e) {}
+    fetch("/api/puzzles/progress_stats" + q)
       .then(function(r) { return r.json(); })
-      .then(renderProgress)
+      .then(renderProgressModal)
       .catch(function() {});
   };
 
-  fab.onclick = function() {
-    backdrop.style.display = "flex";
-    window.refreshJohnnyProgressStats();
-  };
-  closeBtn.onclick = function() { backdrop.style.display = "none"; };
-  backdrop.onclick = function(e) { if (e.target === backdrop) backdrop.style.display = "none"; };
+  var backdrop = document.getElementById("j-prog-backdrop");
+  var closeBtn = document.getElementById("j-prog-close");
+  if (closeBtn) closeBtn.onclick = function() { backdrop.style.display = "none"; };
+  if (backdrop) backdrop.onclick = function(e) { if (e.target === backdrop) backdrop.style.display = "none"; };
 
-  // Auto-refresh counter after any puzzle API call
+  // --- 6. Fix "Puzzle Solved!" Modal: Strictly Target FULL Card (NOT Header Row!) + Working Play Out ---
+  function findTrueSolvedCard() {
+    var all = document.querySelectorAll("div");
+    var best = null;
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el.offsetParent) continue;
+      var txt = el.textContent || "";
+      // Must contain BOTH "Puzzle Solved!" AND "Next Puzzle" so it NEVER matches the flex header row!
+      if (txt.indexOf("Puzzle Solved!") !== -1 && txt.indexOf("Next Puzzle") !== -1) {
+        if (!best || best.contains(el)) best = el;
+      }
+    }
+    return best;
+  }
+
+  function getCurrentFenSafe() {
+    try {
+      if (typeof game !== "undefined" && game && typeof game.fen === "function") return game.fen();
+      if (window.activePuzzle && window.activePuzzle.fen) return window.activePuzzle.fen;
+    } catch (e) {}
+    return "";
+  }
+
+  function enhanceSolvedModalCleanly() {
+    var card = findTrueSolvedCard();
+    if (!card || card.querySelector("#j-sf-reason-wrap")) return;
+
+    // Record solve & play victory sound once per modal appearance
+    window.playJohnnyCue("solved");
+    var metaTxt = card.textContent || "";
+    var rm = metaTxt.match(/Rating:\s*(\d{3,4})/i);
+    var idm = metaTxt.match(/#([A-Za-z0-9_-]+)/);
+    var pRating = rm ? parseInt(rm[1], 10) : null;
+    var pId = idm ? idm[1] : null;
+    var uiElo = getDisplayedUiElo();
+
+    fetch("/api/puzzles/record_result", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        puzzle_id: pId,
+        rating: pRating,
+        solved: true,
+        hint_used: false,
+        mode: "rated",
+        client_elo: uiElo
+      })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(res) {
+      if (res && res.ok) {
+        updateDisplayedEloAndStreak(res.new_elo, res.streak);
+        var sign = res.delta >= 0 ? "+" : "";
+        showEloToast("Elo: " + res.new_elo + " (" + sign + res.delta + ") | Streak: " + res.streak, true);
+        if (res.stats) renderProgressModal(res.stats);
+      }
+    }).catch(function() {});
+
+    var fen = getCurrentFenSafe();
+    card.style.maxHeight = "88vh";
+    card.style.overflowY = "auto";
+
+    var wrap = document.createElement("div");
+    wrap.id = "j-sf-reason-wrap";
+    wrap.innerHTML =
+      '<div id="j-sf-reason-box"><strong>Stockfish MultiPV:</strong> Analyzing best continuation...</div>' +
+      '<button id="j-convert-btn" type="button">Play Out vs Stockfish (10-15 Moves)</button>';
+    card.appendChild(wrap);
+
+    document.getElementById("j-convert-btn").onclick = function() {
+      window.playJohnnyCue("start");
+      try {
+        // 1. Close Solved modal
+        var mClose = card.querySelector("button");
+        card.querySelectorAll("button").forEach(function(b) {
+          if ((b.textContent || "").trim() === "X" || (b.textContent || "").trim() === "×") b.click();
+        });
+        // 2. Exit Tactics overlay via its red close button
+        setTimeout(function() {
+          if (typeof window.closeTacticsMode === "function") {
+            window.closeTacticsMode();
+          } else {
+            document.querySelectorAll("button").forEach(function(b) {
+              var t = (b.textContent || "").trim();
+              var bg = getComputedStyle(b).backgroundColor || "";
+              if ((t === "X" || t === "×") && (bg.indexOf("218") !== -1 || bg.indexOf("200") !== -1 || b.id.indexOf("close") !== -1)) {
+                b.click();
+              }
+            });
+          }
+          // 3. Load exact FEN onto live board and trigger engine reply
+          setTimeout(function() {
+            if (fen && typeof game !== "undefined" && game && typeof game.load === "function") {
+              game.load(fen);
+              if (typeof board !== "undefined" && board && typeof board.position === "function") {
+                board.position(fen, false);
+              }
+              if (typeof updateStatus === "function") updateStatus();
+              if (typeof makeBestMove === "function") makeBestMove();
+              else if (typeof requestEngineMove === "function") requestEngineMove();
+              else if (typeof triggerEngineMove === "function") triggerEngineMove();
+            }
+          }, 180);
+        }, 120);
+      } catch (err) {}
+    };
+
+    if (fen) {
+      fetch("/api/puzzles/engine_reasoning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fen: fen })
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        var bx = document.getElementById("j-sf-reason-box");
+        if (!bx) return;
+        if (d && d.ok) {
+          bx.innerHTML =
+            "<strong>Stockfish MultiPV:</strong> " + d.summary +
+            "<span class='pv-line'>Line: " + d.pv_line + "</span>";
+        } else {
+          bx.innerHTML = "<strong>Stockfish:</strong> " + ((d && d.error) || "Winning position.");
+        }
+      })
+      .catch(function() {});
+    }
+  }
+
+  // Auto-refresh counters on puzzle API calls & keep menu/inline bar mounted
   var _origFetch = window.fetch;
   if (typeof _origFetch === "function") {
     window.fetch = function(url) {
@@ -741,12 +1168,19 @@ initHub();
       try {
         var u = String(url || "");
         if (u.indexOf("/api/puzzles/") !== -1 && u.indexOf("progress_stats") === -1) {
-          p.then(function() { setTimeout(window.refreshJohnnyProgressStats, 400); }).catch(function() {});
+          p.then(function() { setTimeout(window.refreshJohnnyProgressStats, 350); }).catch(function() {});
         }
       } catch (e) {}
       return p;
     };
   }
+
+  setInterval(function() {
+    enhanceSolvedModalCleanly();
+    if (!document.getElementById("j-menu-progress-btn") || !document.getElementById("j-inline-puzzle-counter")) {
+      window.refreshJohnnyProgressStats();
+    }
+  }, 900);
 
   window.refreshJohnnyProgressStats();
 })();
