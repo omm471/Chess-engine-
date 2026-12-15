@@ -2119,87 +2119,34 @@
 
 // --- JOHNNY_NATIVE_BRIDGE_V10 ---
 window.__jcNativeBridgeV7 = window.__jcNativeBridgeV10 = (function () {
-  function playNativeSound(kind, san) {
+  function playNativeSound(kind, san, fenAfter) {
     try {
       var s = String(san || ""), k = String(kind || "move").toLowerCase();
-      var isM = s.indexOf("#") !== -1 || k === "game-end";
+      var isM = s.indexOf("#") !== -1 || k === "game-end" || k === "mate";
       var isCh = !isM && (s.indexOf("+") !== -1 || k === "check");
       var isCa = /^O-O/.test(s) || k === "castle";
       var isCp = s.indexOf("x") !== -1 || k === "capture";
+      var sType = isM ? "checkmate" : (isCh ? "check" : (isCa ? "castle" : (isCp ? "capture" : "move")));
+
       if (typeof playSoundForHistoryRec === "function") {
-        var fs = s || (isCa ? "O-O" : (isCp ? "exd5" : (isCh ? "Qh5+" : "e4")));
+        var fs = s || (isCa ? "O-O" : (isCp ? "exd4" : (isCh ? "Qh5+" : (isM ? "Nd5#" : "e4"))));
+        var flg = isCa ? (fs.indexOf("O-O-O") === 0 ? "q" : "k") : (isCp ? "c" : "n");
+        var mvObj = {
+          san: fs, flags: flg, captured: isCp ? "p" : undefined,
+          from: isCa ? "e1" : "e2", to: isCa ? (flg === "q" ? "c1" : "g1") : "e4",
+          color: "w", piece: isCa ? "k" : "p"
+        };
         playSoundForHistoryRec({
-          san: fs, move: fs, type: isCa ? "castle" : (isCp ? "capture" : (isCh ? "check" : "move")),
-          uci: isCa ? (fs.indexOf("O-O-O") === 0 ? "e1c1" : "e1g1") : "e2e4",
-          from: isCa ? "e1" : "e2", to: isCa ? (fs.indexOf("O-O-O") === 0 ? "c1" : "g1") : "e4",
-          flags: isCa ? "k" : (isCp ? "c" : "n"), isCastle: isCa, castle: isCa,
-          isCapture: isCp, capture: isCp, captured: isCp ? "p" : undefined,
-          isCheck: isCh, check: isCh, isMate: isM, mate: isM
+          san: fs, fen: fenAfter || "", uci: mvObj.from + mvObj.to,
+          from: mvObj.from, to: mvObj.to, flags: flg, move: mvObj,
+          captured: isCp ? "p" : undefined, isCapture: isCp, capture: isCp,
+          isCastle: isCa, castle: isCa, isCheck: isCh, check: isCh,
+          isMate: isM, mate: isM, sound: sType, sfx: sType, type: sType, event: sType
         });
         return true;
       }
     } catch (e) {}
     return false;
-  }
-  function nf4(f) { var x = String(f || "").trim().split(/\s+/); return x.length >= 4 ? x.slice(0, 4).join(" ") : x.join(" "); }
-  function doUndo() {
-    try { if (typeof isBotThinking !== "undefined") isBotThinking = false; } catch (e) {}
-    try { if (typeof botThinking !== "undefined") botThinking = false; } catch (e) {}
-    var btns = document.querySelectorAll("button");
-    for (var i = 0; i < btns.length; i++) {
-      var t = (btns[i].textContent || "").replace(/\s+/g, " ").trim();
-      if (/^(?:↩\s*)?Undo$/i.test(t) || /Takeback/i.test(t)) { btns[i].click(); return; }
-    }
-  }
-  function getFen(b) {
-    if (!b) return "";
-    if (typeof b === "string") {
-      try { var j = JSON.parse(b); if (j && j.fen) return j.fen; } catch (e) {}
-      try { var u = new URLSearchParams(b); if (u.get("fen")) return u.get("fen"); } catch (e) {}
-    } else if (typeof b.get === "function") return b.get("fen") || "";
-    return "";
-  }
-  function blockOffBook(url, body, fetchRef) {
-    var sp = window.__jcStrictSpar;
-    if (!sp || !sp.active || !sp.steps || !/\/(api\/bot-move|ai_move)\b/i.test(String(url || ""))) return false;
-    var rf = getFen(body); if (!rf) return false;
-    var n = nf4(rf), st = nf4("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
-    if (n === st) return false;
-    var idx = -1;
-    for (var i = 0; i < sp.steps.length; i++) if (nf4(sp.steps[i].fen_after) === n) { idx = i; break; }
-    if (idx === sp.steps.length - 1) {
-      sp.active = false;
-      try { fetchRef("/api/openings/spar/clear", { method: "POST" }).catch(function () {}); } catch (e) {}
-      var ban = document.getElementById("jc-oa-spar-banner"); if (ban) ban.remove();
-      if (window.__jcShowOaToast) window.__jcShowOaToast("✅ " + sp.name + " book complete! Free Play unlocked.");
-      return false;
-    }
-    if (idx === -1) {
-      var ply = (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) ? Math.max(0, gameHistory.length - 1) : 0;
-      var exp = sp.steps[Math.min(ply, sp.steps.length - 1)];
-      setTimeout(function () {
-        doUndo();
-        if (window.__jcShowOaToast && exp) window.__jcShowOaToast("📖 " + sp.name + ": Play " + exp.san + " (Move " + exp.ply + "/" + sp.steps.length + ")");
-      }, 60);
-      return true;
-    }
-    return false;
-  }
-  if (!window.__jcNetGuard10) {
-    window.__jcNetGuard10 = true;
-    if (window.fetch) {
-      var _f = window.fetch.bind(window);
-      window.fetch = function (inp, init) {
-        var u = typeof inp === "string" ? inp : (inp && inp.url);
-        if (blockOffBook(u, init && init.body, _f)) return new Promise(function () {});
-        return _f(inp, init);
-      };
-    }
-    if (window.XMLHttpRequest) {
-      var _o = XMLHttpRequest.prototype.open, _s = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.open = function (m, u) { this.__u = u; return _o.apply(this, arguments); };
-      XMLHttpRequest.prototype.send = function (b) { if (blockOffBook(this.__u, b, window.fetch)) return; return _s.apply(this, arguments); };
-    }
   }
   return { playSound: playNativeSound };
 })();
@@ -3218,7 +3165,7 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV10 = (function () {
 </script>
 
   <script src="/static/mod_classic_polish.js?v=17"></script>
-  <script src="/static/opening_academy_ui.js?v=10"></script>
+  <script src="/static/opening_academy_ui.js?v=11"></script>
 
 
 
