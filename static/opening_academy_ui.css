@@ -445,3 +445,18 @@
   max-height: 90% !important;
   object-fit: contain;
 }
+
+
+/* Step 5: Chess.com/Chessis W/D/L % Bar + Popularity + History + Variations Drawer */
+.jc-oa-wdl-wrap { margin: 8px 0 6px; padding: 7px 9px; background: #1c1a17; border: 1px solid #33302c; border-radius: 7px; }
+.jc-oa-wdl-top { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; color: #c7c3bc; margin-bottom: 5px; gap: 6px; }
+.jc-oa-wdl-bar { display: flex; height: 9px; border-radius: 5px; overflow: hidden; background: #141311; border: 1px solid #3a3733; }
+.jc-oa-wdl-w { background: #e8e6e0; height: 100%; }
+.jc-oa-wdl-d { background: #7f7c76; height: 100%; }
+.jc-oa-wdl-b { background: #2d2b28; height: 100%; }
+.jc-oa-hist { font-size: 11px; color: #a8a39a; margin-top: 5px; line-height: 1.35; }
+.jc-oa-var-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid #35322e; display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+.jc-oa-var-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #1b1916; border: 1px solid #322f2b; border-radius: 6px; padding: 6px 8px; }
+.jc-oa-var-title { font-size: 11.5px; font-weight: 700; color: #eceae6; }
+.jc-oa-var-sub { font-size: 10px; color: #9c9890; font-family: monospace; margin-top: 2px; }
+.jc-oa-chip.due-has { border-color: #f0c15c; color: #f0c15c; }

@@ -26,7 +26,7 @@
     searchQuery: "",
     filterDrawerOpen: false,
     items: [],
-    ecoItems: [],
+    ecoItems: [], dueItems: [],
     view: "catalog", // catalog | trainer
     mode: "learn",   // learn | drill
     panelTab: "coach",
@@ -189,12 +189,23 @@
           state.stats = d;
           var pill = document.getElementById("jc-oa-count-pill");
           if (pill) pill.textContent = d.eco_total + " ECO";
+          var dc = document.getElementById("jc-oa-due-chip");
+          if (dc) { dc.textContent = "📅 Due (" + (d.due_reviews || 0) + ")"; dc.classList.toggle("due-has", (d.due_reviews || 0) > 0); }
         }
       }).catch(function () {});
   }
 
   function fetchCatalog() {
     var q = state.searchQuery.trim();
+    if (state.activeFilter === "due" && !q) {
+      fetch("/api/openings/review/due").then(function (r) { return r.json(); }).then(function (d) {
+        state.dueItems = (d && d.items) ? d.items : [];
+        var dc = document.getElementById("jc-oa-due-chip");
+        if (dc) { dc.textContent = "📅 Due (" + state.dueItems.length + ")"; dc.classList.toggle("due-has", state.dueItems.length > 0); }
+        renderCatalogBody();
+      }).catch(function () {});
+      return;
+    }
     if (state.activeFilter === "eco" || q.length > 0) {
       // Global search across ALL tiers when q is non-empty!
       var u = "/api/openings/eco_search?tier=" + encodeURIComponent(q ? "" : state.activeTier) +
@@ -823,12 +834,101 @@
     if (hint && activeObj) hint.textContent = activeObj.short + " (" + activeObj.elo + "): " + activeObj.goal;
   }
 
+  function fmtGames(n) {
+    n = Number(n || 0);
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + "M games";
+    if (n >= 1000) return (n / 1000).toFixed(1) + "K games";
+    return n + " games";
+  }
+
+  function buildWdlHtml(it) {
+    var w = Number(it.w_pct || 46.5), d = Number(it.d_pct || 21.0), b = Number(it.b_pct || 32.5);
+    return '<div class="jc-oa-wdl-wrap">' +
+      '<div class="jc-oa-wdl-top">' +
+        '<span>♔ ' + w.toFixed(0) + '% · ½ ' + d.toFixed(0) + '% · ♚ ' + b.toFixed(0) + '%</span>' +
+        '<span style="color:#a9d18e;font-weight:700;">👥 ' + fmtGames(it.games_played) + '</span>' +
+      '</div>' +
+      '<div class="jc-oa-wdl-bar">' +
+        '<div class="jc-oa-wdl-w" style="width:' + w + '%;"></div>' +
+        '<div class="jc-oa-wdl-d" style="width:' + d + '%;"></div>' +
+        '<div class="jc-oa-wdl-b" style="width:' + b + '%;"></div>' +
+      '</div>' +
+      (it.history_note ? ('<div class="jc-oa-hist">🏛️ ' + escapeHtml(it.history_note) + '</div>') : '') +
+    '</div>';
+  }
+
+  function bindVariationsButtons(body) {
+    body.querySelectorAll("[data-var-family]").forEach(function (btn) {
+      btn.onclick = function () {
+        var fam = btn.getAttribute("data-var-family");
+        var card = btn.closest(".jc-oa-card");
+        if (!card) return;
+        var ex = card.querySelector(".jc-oa-var-box");
+        if (ex) { ex.remove(); return; }
+        var box = document.createElement("div");
+        box.className = "jc-oa-var-box";
+        box.innerHTML = '<div style="font-size:11px;color:#a9d18e;">Loading variations...</div>';
+        card.appendChild(box);
+        fetch("/api/openings/variations?name=" + encodeURIComponent(fam))
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var list = (d && d.variations) ? d.variations : [];
+            if (!list.length) { box.innerHTML = '<div style="font-size:11px;color:#9e9a92;">No extra variations found.</div>'; return; }
+            box.innerHTML = list.map(function (v) {
+              return '<div class="jc-oa-var-item">' +
+                '<div style="min-width:0;flex:1;">' +
+                  '<div class="jc-oa-var-title">' + escapeHtml(v.eco + " · " + v.variation + (v.sub_variation ? (" — " + v.sub_variation) : "")) + '</div>' +
+                  '<div class="jc-oa-var-sub">' + escapeHtml(v.san_moves) + ' · W ' + Math.round(v.w_pct || 46) + '% / D ' + Math.round(v.d_pct || 21) + '% / B ' + Math.round(v.b_pct || 33) + '%</div>' +
+                '</div>' +
+                '<div style="display:flex;gap:4px;flex:0 0 auto;">' +
+                  '<button type="button" class="jc-oa-btn primary" data-v-eco="' + v.id + '" data-v-mode="learn" style="padding:4px 8px;font-size:11px;">Learn</button>' +
+                  '<button type="button" class="jc-oa-btn subtle" data-v-eco="' + v.id + '" data-v-mode="drill" style="padding:4px 8px;font-size:11px;">Drill</button>' +
+                '</div>' +
+              '</div>';
+            }).join("");
+            box.querySelectorAll("[data-v-eco]").forEach(function (vb) {
+              vb.onclick = function () { openLine(vb.getAttribute("data-v-eco"), vb.getAttribute("data-v-mode"), true); };
+            });
+          }).catch(function () { box.innerHTML = '<div style="font-size:11px;color:#ff8a84;">Failed to load variations.</div>'; });
+      };
+    });
+  }
+
   function renderCatalogBody() {
     var body = document.getElementById("jc-oa-body");
     if (!body) return;
     var q = state.searchQuery.trim();
-    var isEcoView = (state.activeFilter === "eco" || q.length > 0);
 
+    // 1. Daily Spaced-Repetition Due-Review Queue
+    if (state.activeFilter === "due" && !q) {
+      if (!state.dueItems.length) {
+        body.innerHTML = '<div style="padding:32px 18px;text-align:center;color:#a9d18e;font-size:13px;">✅ All caught up! No due reviews right now.<div style="color:#9e9a92;font-size:11.5px;margin-top:6px;">Practice Drills or take an Opening Test — any mistake automatically queues here for Spaced Repetition.</div></div>';
+        return;
+      }
+      body.innerHTML =
+        '<div class="jc-oa-search-banner"><span>📅 ' + state.dueItems.length + ' line(s) due for Spaced-Repetition Review</span><button type="button" class="jc-oa-btn primary" id="jc-oa-due-go" style="flex:0 0 auto;padding:4px 10px;font-size:11px;">▶ Drill Next</button></div>' +
+        '<div class="jc-oa-list">' + state.dueItems.map(function (it) {
+          return '<div class="jc-oa-card">' +
+            '<div class="jc-oa-card-head"><h4>' + escapeHtml(it.name) + '</h4><span class="jc-oa-meta trap">' + escapeHtml(it.eco) + ' · Mistakes: ' + (it.wrong_count || 0) + '</span></div>' +
+            '<div class="jc-oa-var">' + escapeHtml(it.variation) + '</div>' +
+            buildWdlHtml(it) +
+            '<div class="jc-oa-prog-row"><div class="jc-oa-bar-wrap"><div class="jc-oa-bar-fill" style="width:' + Math.round(it.mastery_pct || 0) + '%;"></div></div><span class="jc-oa-prog-txt">' + Math.round(it.mastery_pct || 0) + '%</span></div>' +
+            '<div class="jc-oa-actions">' +
+              '<button type="button" class="jc-oa-btn primary" data-due-id="' + escapeHtml(it.id) + '" data-due-eco="' + (it.is_eco ? "1" : "0") + '" data-due-mode="drill">⚡ Drill Now</button>' +
+              '<button type="button" class="jc-oa-btn subtle" data-due-id="' + escapeHtml(it.id) + '" data-due-eco="' + (it.is_eco ? "1" : "0") + '" data-due-mode="learn">Learn</button>' +
+            '</div>' +
+          '</div>';
+        }).join("") + '</div>';
+      var go = document.getElementById("jc-oa-due-go");
+      if (go) go.onclick = function () { openLine(state.dueItems[0].id, "drill", !!state.dueItems[0].is_eco); };
+      body.querySelectorAll("[data-due-id]").forEach(function (b) {
+        b.onclick = function () { openLine(b.getAttribute("data-due-id"), b.getAttribute("data-due-mode"), b.getAttribute("data-due-eco") === "1"); };
+      });
+      return;
+    }
+
+    // 2. Global 3,865 ECO Search View
+    var isEcoView = (state.activeFilter === "eco" || q.length > 0);
     if (isEcoView) {
       var banner = q
         ? '<div class="jc-oa-search-banner"><span>Showing ' + state.ecoItems.length + ' matches across ALL 3,865 ECO openings</span><button type="button" id="jc-oa-clr-search" style="background:none;border:none;color:#fff;font-weight:800;cursor:pointer;">Clear ✕</button></div>'
@@ -837,19 +937,23 @@
         body.innerHTML = banner + '<div style="padding:28px;text-align:center;color:#9e9a92;font-size:13px;">No openings matched "' + escapeHtml(q) + '".</div>';
       } else {
         body.innerHTML = banner + '<div class="jc-oa-list">' + state.ecoItems.map(function (it) {
+          var vBtn = (it.variation_count > 1) ? ('<button type="button" class="jc-oa-btn subtle" data-var-family="' + escapeHtml(it.main_name) + '">🌿 Vars (' + it.variation_count + ')</button>') : '';
           return '<div class="jc-oa-card">' +
             '<div class="jc-oa-card-head"><h4>' + escapeHtml(it.main_name) + '</h4><span class="jc-oa-meta">' + escapeHtml(it.eco) + ' · ' + it.plies + 'p</span></div>' +
             '<div class="jc-oa-var">' + escapeHtml(it.variation) + (it.sub_variation ? (' — ' + escapeHtml(it.sub_variation)) : '') + '</div>' +
             '<div class="jc-oa-sum">' + escapeHtml(it.san_moves) + '</div>' +
+            buildWdlHtml(it) +
             '<div class="jc-oa-actions">' +
               '<button type="button" class="jc-oa-btn primary" data-open-eco="' + it.id + '" data-mode="learn">Learn</button>' +
               '<button type="button" class="jc-oa-btn subtle" data-open-eco="' + it.id + '" data-mode="drill">Drill</button>' +
+              vBtn +
             '</div>' +
           '</div>';
         }).join("") + '</div>';
         body.querySelectorAll("[data-open-eco]").forEach(function (b) {
           b.onclick = function () { openLine(b.getAttribute("data-open-eco"), b.getAttribute("data-mode"), true); };
         });
+        bindVariationsButtons(body);
       }
       var clr = document.getElementById("jc-oa-clr-search");
       if (clr) clr.onclick = function () {
@@ -861,14 +965,16 @@
       return;
     }
 
+    // 3. Curated Tier View (with W/D/L % Bar + History + Variations Group button)
     if (!state.items.length) {
-      body.innerHTML = '<div style="padding:28px;text-align:center;color:#9e9a92;font-size:13px;">No lessons in this filter. Try "All" or "3,865 ECO".</div>';
+      body.innerHTML = '<div style="padding:28px;text-align:center;color:#9e9a92;font-size:13px;">No lessons in this filter. Try "All" or "All 3,865 ECO".</div>';
       return;
     }
 
     body.innerHTML = '<div class="jc-oa-list">' + state.items.map(function (it) {
       var mPct = Math.round(it.mastery_pct || 0);
       var metaLabel = it.eco + " · " + (it.side === "white" ? "White" : "Black") + (it.kind === "trap" ? " · Trap" : "");
+      var vBtn = (it.variation_count > 1) ? ('<button type="button" class="jc-oa-btn subtle" data-var-family="' + escapeHtml(it.name) + '">🌿 Variations (' + it.variation_count + ')</button>') : '';
       return '<div class="jc-oa-card">' +
         '<div class="jc-oa-card-head">' +
           '<h4>' + escapeHtml(it.name) + '</h4>' +
@@ -876,6 +982,7 @@
         '</div>' +
         '<div class="jc-oa-var">' + escapeHtml(it.variation) + (it.sub_variation ? (' — ' + escapeHtml(it.sub_variation)) : '') + '</div>' +
         '<div class="jc-oa-sum">' + escapeHtml(it.summary) + '</div>' +
+        buildWdlHtml(it) +
         '<div class="jc-oa-prog-row">' +
           '<div class="jc-oa-bar-wrap"><div class="jc-oa-bar-fill" style="width:' + mPct + '%;"></div></div>' +
           '<span class="jc-oa-prog-txt">' + mPct + '%</span>' +
@@ -883,6 +990,7 @@
         '<div class="jc-oa-actions">' +
           '<button type="button" class="jc-oa-btn primary" data-open-id="' + escapeHtml(it.id) + '" data-mode="learn">Learn</button>' +
           '<button type="button" class="jc-oa-btn subtle" data-open-id="' + escapeHtml(it.id) + '" data-mode="drill">Drill</button>' +
+          vBtn +
         '</div>' +
       '</div>';
     }).join("") + '</div>';
@@ -890,6 +998,7 @@
     body.querySelectorAll("[data-open-id]").forEach(function (b) {
       b.onclick = function () { openLine(b.getAttribute("data-open-id"), b.getAttribute("data-mode"), false); };
     });
+    bindVariationsButtons(body);
   }
 
   function ensureModalMounted() {
@@ -915,7 +1024,7 @@
           '<button type="button" class="jc-oa-chip" data-flt="white">White</button>' +
           '<button type="button" class="jc-oa-chip" data-flt="black">Black</button>' +
           '<button type="button" class="jc-oa-chip" data-flt="trap">Traps</button>' +
-          '<button type="button" class="jc-oa-chip" data-flt="eco">All 3,865 ECO</button>' +
+          '<button type="button" class="jc-oa-chip" data-flt="due" id="jc-oa-due-chip">📅 Due (0)</button><button type="button" class="jc-oa-chip" data-flt="eco">All 3,865 ECO</button>' +
         '</div>' +
         '<div class="jc-oa-drawer" id="jc-oa-drawer">' +
           '<select class="jc-oa-select" id="jc-oa-group-sel">' +
