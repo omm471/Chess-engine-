@@ -578,7 +578,7 @@
         .eval-graph-canvas { display: block; width: 100%; cursor: pointer; background: #181715; border-radius: 4px; }
     </style>
   <link rel="stylesheet" href="/static/mod_classic_polish.css?v=17">
-  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=4">
+  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=5">
 </head>
 <body class="theme-green">
 
@@ -3118,6 +3118,42 @@
 </script>
 
   <script src="/static/mod_classic_polish.js?v=17"></script>
-  <script src="/static/opening_academy_ui.js?v=4"></script>
+  <script src="/static/opening_academy_ui.js?v=5"></script>
+
+<!-- JOHNNY_OPENING_MAINBOARD_BRIDGE -->
+<script>
+window.__jcLoadOpeningIntoMainGame = function(sans, userSide) {
+  try {
+    if (typeof game === "undefined" || !game) return false;
+    game.reset();
+    for (var i = 0; i < sans.length; i++) {
+      game.move(sans[i]);
+    }
+    var fen = game.fen();
+    if (typeof board !== "undefined" && board) {
+      if (typeof board.orientation === "function") board.orientation(userSide || "white");
+      if (typeof board.position === "function") board.position(fen, false);
+    }
+    if (typeof playerColor !== "undefined") {
+      playerColor = (userSide === "black") ? "b" : "w";
+    }
+    if (typeof moveHistory !== "undefined" && Array.isArray(moveHistory)) {
+      moveHistory.length = 0;
+      sans.forEach(function(s){ moveHistory.push(s); });
+    }
+    if (typeof renderBoard === "function") renderBoard();
+    if (typeof drawBoard === "function") drawBoard();
+    if (typeof updateStatus === "function") updateStatus();
+    if (typeof updateMoveHistory === "function") updateMoveHistory();
+    if (typeof renderMoveHistory === "function") renderMoveHistory();
+    if (typeof updateOpeningName === "function") updateOpeningName();
+    return true;
+  } catch (e) {
+    console.warn("Main board opening bridge:", e);
+    return false;
+  }
+};
+</script>
+
 </body>
 </html>

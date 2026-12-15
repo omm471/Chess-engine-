@@ -58,26 +58,97 @@
     return "/static/pieces/" + pref + "/" + code + ".svg";
   }
 
-  // --- Crisp Lightweight Move & Capture Sound ---
+  // --- Realistic Chess Sound Engine (Native Hook + Move/Capture/Castle/Check/Mate) ---
   var _oaAudioCtx = null;
-  function playOaMoveSound(isCapture, isWrong) {
+  function getOaCtx() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!_oaAudioCtx) _oaAudioCtx = new AC();
+    if (_oaAudioCtx.state === "suspended") _oaAudioCtx.resume();
+    return _oaAudioCtx;
+  }
+
+  function playWoodClick(delay, freq, peakGain, dur) {
+    var ctx = getOaCtx();
+    if (!ctx) return;
+    var now = ctx.currentTime + (delay || 0);
+    // Warm wooden thump (low body + short transient)
+    var osc = ctx.createOscillator();
+    var g = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq || 180, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + (dur || 0.065));
+    g.gain.setValueAtTime(peakGain || 0.42, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (dur || 0.07));
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + (dur || 0.075) + 0.01);
+  }
+
+  function playOaChessSound(san, isWrong) {
     try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!_oaAudioCtx) _oaAudioCtx = new AC();
-      if (_oaAudioCtx.state === "suspended") _oaAudioCtx.resume();
-      var now = _oaAudioCtx.currentTime;
-      var osc = _oaAudioCtx.createOscillator();
-      var g = _oaAudioCtx.createGain();
-      osc.type = isWrong ? "sawtooth" : "triangle";
-      osc.frequency.setValueAtTime(isWrong ? 150 : (isCapture ? 140 : 190), now);
-      osc.frequency.exponentialRampToValueAtTime(isWrong ? 95 : 58, now + 0.065);
-      g.gain.setValueAtTime(isWrong ? 0.18 : (isCapture ? 0.36 : 0.28), now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-      osc.connect(g);
-      g.connect(_oaAudioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.08);
+      if (isWrong) {
+        playWoodClick(0, 130, 0.25, 0.09);
+        playWoodClick(0.08, 100, 0.25, 0.11);
+        return;
+      }
+      var s = String(san || "");
+      var isMate = s.indexOf("#") !== -1;
+      var isCheck = !isMate && s.indexOf("+") !== -1;
+      var isCastle = /^O-O(-O)?/.test(s);
+      var isCap = s.indexOf("x") !== -1;
+
+      // Try native app sound player first if available
+      if (typeof window.playSound === "function") {
+        if (isMate) window.playSound("game-end");
+        else if (isCheck) window.playSound("check");
+        else if (isCastle) window.playSound("castle");
+        else if (isCap) window.playSound("capture");
+        else window.playSound("move");
+        return;
+      }
+      if (typeof window.playMoveSound === "function") {
+        window.playMoveSound(isCap ? "capture" : (isCastle ? "castle" : "move"));
+        return;
+      }
+
+      if (isCastle) {
+        playWoodClick(0.00, 195, 0.46, 0.06);
+        playWoodClick(0.095, 148, 0.50, 0.065);
+      } else if (isMate) {
+        playWoodClick(0.00, 140, 0.52, 0.07);
+        var ctx = getOaCtx();
+        if (ctx) {
+          [523.25, 659.25, 783.99, 1046.5].forEach(function (f, idx) {
+            var osc = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 0.04 + idx * 0.07;
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.28, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(t); osc.stop(t + 0.32);
+          });
+        }
+      } else if (isCheck) {
+        playWoodClick(0.00, 165, 0.40, 0.06);
+        var ctx2 = getOaCtx();
+        if (ctx2) {
+          [660, 880].forEach(function (f, idx) {
+            var osc = ctx2.createOscillator(), g = ctx2.createGain(), t = ctx2.currentTime + idx * 0.055;
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.22, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+            osc.connect(g); g.connect(ctx2.destination);
+            osc.start(t); osc.stop(t + 0.14);
+          });
+        }
+      } else if (isCap) {
+        playWoodClick(0.00, 130, 0.56, 0.075);
+      } else {
+        playWoodClick(0.00, 185, 0.40, 0.058);
+      }
     } catch (e) {}
   }
 
@@ -202,59 +273,98 @@
       }).catch(function () {});
   }
 
-  // --- STEP 3: Play This Opening Directly vs Live Bot ---
+  // --- STEP 3 (V5 Fixed): Play Bot from EXACT Current Move with Full Board Sync ---
   function startLiveSparWithLine(lineObj) {
-    if (!lineObj || !lineObj.steps || !lineObj.steps.length) return;
+    if (!lineObj || !lineObj.steps) return;
     stopAutoPlay();
     var ov = document.getElementById("jc-oa-overlay");
     if (ov) ov.classList.remove("is-open");
 
-    var sans = lineObj.steps.map(function (s) { return s.san; });
-    var playedOnMain = false;
+    // Only load moves up to the EXACT step the user is currently viewing!
+    // (If user is at step 0, start fresh from Move 1; if at step k, start cleanly at step k)
+    var upto = Math.max(0, Math.min(state.stepIdx || 0, lineObj.steps.length));
+    var sans = lineObj.steps.slice(0, upto).map(function (s) { return s.san; });
+    var userSide = (lineObj.side === "black") ? "black" : "white";
+    var synced = false;
 
     try {
-      if (typeof game !== "undefined" && game && typeof game.reset === "function" && typeof board !== "undefined" && board) {
+      // 1. Prefer app's own bridge if wired in index.html
+      if (typeof window.__jcLoadOpeningIntoMainGame === "function") {
+        synced = !!window.__jcLoadOpeningIntoMainGame(sans, userSide);
+      }
+      // 2. Direct global fallback (game + board + UI refresh)
+      if (!synced && typeof game !== "undefined" && game && typeof game.reset === "function") {
         game.reset();
         for (var i = 0; i < sans.length; i++) {
           game.move(sans[i]);
         }
-        board.position(game.fen(), true);
-        if (lineObj.side === "black" && typeof board.orientation === "function") {
-          board.orientation("black");
-        } else if (typeof board.orientation === "function") {
-          board.orientation("white");
+        var targetFen = game.fen();
+        var bObj = (typeof board !== "undefined" && board) ? board : (window.board || window.chessBoard || null);
+        if (bObj) {
+          if (typeof bObj.orientation === "function") bObj.orientation(userSide);
+          if (typeof bObj.position === "function") bObj.position(targetFen, false);
         }
-        if (typeof updateStatus === "function") updateStatus();
-        if (typeof updateMoveHistory === "function") updateMoveHistory();
-        if (typeof renderMoveHistory === "function") renderMoveHistory();
-        if (typeof updateOpeningName === "function") updateOpeningName();
-        playedOnMain = true;
-
-        // If it is now the bot's turn, trigger bot move automatically if available
-        var turnSide = game.turn() === "w" ? "white" : "black";
-        if (turnSide !== (lineObj.side || "white")) {
-          setTimeout(function () {
-            if (typeof makeBestMove === "function") makeBestMove();
-            else if (typeof makeBotMove === "function") makeBotMove();
-            else if (typeof requestBotMove === "function") requestBotMove();
-          }, 350);
-        }
+        if (typeof window.playerColor !== "undefined") window.playerColor = (userSide === "black" ? "b" : "w");
+        if (typeof window.renderBoard === "function") window.renderBoard();
+        if (typeof window.updateStatus === "function") window.updateStatus();
+        if (typeof window.updateMoveHistory === "function") window.updateMoveHistory();
+        if (typeof window.renderMoveHistory === "function") window.renderMoveHistory();
+        if (typeof window.updateOpeningName === "function") window.updateOpeningName();
+        if (typeof window.updateEvaluation === "function") window.updateEvaluation();
+        synced = !!bObj;
       }
     } catch (e) {}
 
     window.__jcActiveAcademyOpening = {
       eco: lineObj.eco,
       name: lineObj.name + (lineObj.variation ? (": " + lineObj.variation) : ""),
-      plies: sans.length
+      plies: upto
     };
 
-    if (playedOnMain) {
-      showOaToast("⚔️ Loaded " + lineObj.eco + " " + lineObj.name + " (" + sans.length + " plies) — Play vs Bot!");
+    if (synced) {
+      var msg = upto === 0
+        ? ("⚔️ Fresh Game (" + userSide.toUpperCase() + ") — Play " + lineObj.name + " from Move 1!")
+        : ("⚔️ Playing Bot from Move " + Math.ceil(upto / 2) + " (" + lineObj.eco + " " + lineObj.name + ")");
+      showOaToast(msg);
+
+      // If it is the bot's turn now, trigger bot move cleanly
+      setTimeout(function () {
+        try {
+          if (typeof game !== "undefined" && game && !game.game_over()) {
+            var turnSide = game.turn() === "w" ? "white" : "black";
+            if (turnSide !== userSide) {
+              if (typeof makeBestMove === "function") makeBestMove();
+              else if (typeof makeBotMove === "function") makeBotMove();
+              else if (typeof requestBotMove === "function") requestBotMove();
+              else if (typeof getBotMove === "function") getBotMove();
+            }
+          }
+        } catch (e) {}
+      }, 350);
     } else {
-      // Fallback: copy PGN to clipboard if main game globals are scoped
-      try { navigator.clipboard.writeText(sans.join(" ")); } catch (e) {}
-      showOaToast("⚔️ " + lineObj.name + " ready! Start a game or paste PGN to spar.");
+      showOaToast("⚔️ Opening ready — Tap New Game to start playing vs Bot.");
     }
+  }
+
+  // --- Live Move-by-Move Dynamic ECO & Variation Header Lookup ---
+  function updateLiveVariationHeader() {
+    var subEl = document.getElementById("jc-oa-live-var");
+    if (!subEl || !state.line) return;
+    var steps = state.line.steps || [];
+    if (state.stepIdx <= 0) {
+      subEl.textContent = "A00 · Starting Position — Target: " + state.line.variation;
+      return;
+    }
+    var playedSans = steps.slice(0, state.stepIdx).map(function (s) { return s.san; }).join(" ");
+    fetch("/api/openings/identify?moves=" + encodeURIComponent(playedSans))
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) return;
+        var curSub = document.getElementById("jc-oa-live-var");
+        if (curSub) {
+          curSub.textContent = (d.eco || state.line.eco) + " · " + (d.full_name || state.line.variation);
+        }
+      }).catch(function () {});
   }
 
   function openLine(lineId, mode, isEco) {
@@ -290,10 +400,11 @@
     var prevIdx = state.stepIdx;
     state.stepIdx = newIdx;
     if (animateStep) {
-      playOaMoveSound(animateStep.san && animateStep.san.indexOf("x") !== -1, false);
+      playOaChessSound(animateStep.san, false);
     }
     syncTrainerBoardInPlace(animateStep);
     updateTrainerPanelOnly();
+    updateLiveVariationHeader();
     fetchBookForCurrentFen();
   }
 
@@ -368,7 +479,7 @@
       state.selectedSq = null;
       state.statusText = "Not the theory move. Try again or tap Hint.";
       state.statusKind = "err";
-      playOaMoveSound(false, true);
+      playOaChessSound("", true);
       syncTrainerBoardInPlace(null);
       updateTrainerPanelOnly();
       var wrongEl = document.querySelector('#jc-oa-grid .jc-oa-sq[data-sq="' + sq + '"]');
@@ -390,7 +501,7 @@
           '<button type="button" class="jc-oa-btn subtle" id="jc-oa-back" style="flex:0 0 auto;padding:5px 9px;">←</button>' +
           '<div style="min-width:0;">' +
             '<div style="font-size:13.5px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(state.line.name) + '</div>' +
-            '<div style="font-size:11px;color:#a9d18e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(state.line.eco + " · " + state.line.variation) + '</div>' +
+            '<div id="jc-oa-live-var" style="font-size:11px;color:#a9d18e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(state.line.eco + " · " + state.line.variation) + '</div>' +
           '</div>' +
         '</div>' +
         '<div class="jc-oa-seg">' +
@@ -402,7 +513,7 @@
         '<div>' +
           '<div class="jc-oa-board-box" id="jc-oa-board-box">' +
             '<div class="jc-oa-board-grid" id="jc-oa-grid"></div>' +
-            '<svg class="jc-oa-arrow-svg" id="jc-oa-arrow-svg" viewBox="0 0 800 800"></svg>' +
+            '<svg class="jc-oa-trail-svg" id="jc-oa-trail-svg" viewBox="0 0 800 800"></svg><svg class="jc-oa-arrow-svg" id="jc-oa-arrow-svg" viewBox="0 0 800 800"></svg>' +
           '</div>' +
           '<div class="jc-oa-controls" id="jc-oa-controls"></div>' +
         '</div>' +
@@ -492,31 +603,61 @@
     var boardBox = document.getElementById("jc-oa-board-box");
     if (!grid || !boardBox) return;
 
-    // Optional smooth glide animation for the moved piece
-    var hideDestDuringAnim = null;
-    if (animateStep && animateStep.from && animateStep.to && boardMap[animateStep.to]) {
-      var movedCode = boardMap[animateStep.to];
-      var fPos = sqToGridPos(animateStep.from, state.orientation);
-      var tPos = sqToGridPos(animateStep.to, state.orientation);
-      hideDestDuringAnim = animateStep.to;
+    // Smooth Glowing Piece Trail + Glide Animation (including Castling Rook!)
+    function spawnPieceGlide(fromSq, toSq, pieceCode, trailColor) {
+      var fPos = sqToGridPos(fromSq, state.orientation);
+      var tPos = sqToGridPos(toSq, state.orientation);
+
+      // Draw fading luminous motion trail behind the moving piece
+      var trailSvg = document.getElementById("jc-oa-trail-svg");
+      if (trailSvg) {
+        var ax = fPos.col * 100 + 50, ay = fPos.row * 100 + 50;
+        var bx = tPos.col * 100 + 50, by = tPos.row * 100 + 50;
+        var ns = "http://www.w3.org/2000/svg";
+        var ln = document.createElementNS(ns, "line");
+        ln.setAttribute("x1", String(ax));
+        ln.setAttribute("y1", String(ay));
+        ln.setAttribute("x2", String(bx));
+        ln.setAttribute("y2", String(by));
+        ln.setAttribute("stroke", trailColor || "rgba(255, 215, 70, 0.72)");
+        ln.setAttribute("class", "jc-oa-trail-line");
+        trailSvg.appendChild(ln);
+        setTimeout(function () { if (ln.parentNode) ln.remove(); }, 440);
+      }
 
       var flyer = document.createElement("img");
       flyer.className = "jc-oa-fly-piece";
-      flyer.src = pieceImgUrl(movedCode);
-      flyer.onerror = function () { this.src = "/static/pieces/chesscom_neo/" + movedCode + ".png"; };
+      flyer.src = pieceImgUrl(pieceCode);
+      flyer.onerror = function () { this.src = "/static/pieces/chesscom_neo/" + pieceCode + ".png"; };
       flyer.style.left = "0";
       flyer.style.top = "0";
       flyer.style.transform = "translate(" + (fPos.col * 100) + "%, " + (fPos.row * 100) + "%)";
       boardBox.appendChild(flyer);
-
-      // Force reflow then glide smoothly to target square
       flyer.getBoundingClientRect();
       flyer.style.transform = "translate(" + (tPos.col * 100) + "%, " + (tPos.row * 100) + "%)";
       setTimeout(function () {
         if (flyer.parentNode) flyer.remove();
-        var destImg = grid.querySelector('.jc-oa-sq[data-sq="' + animateStep.to + '"] img');
+        var destImg = grid.querySelector('.jc-oa-sq[data-sq="' + toSq + '"] img');
         if (destImg) destImg.style.visibility = "visible";
-      }, 175);
+      }, 185);
+    }
+
+    var hideDestSet = {};
+    if (animateStep && animateStep.from && animateStep.to && boardMap[animateStep.to]) {
+      var movedCode = boardMap[animateStep.to];
+      hideDestSet[animateStep.to] = true;
+      var isCap = animateStep.san && animateStep.san.indexOf("x") !== -1;
+      spawnPieceGlide(animateStep.from, animateStep.to, movedCode, isCap ? "rgba(248, 113, 113, 0.78)" : "rgba(250, 204, 21, 0.72)");
+
+      // Animate Rook too during Castling (O-O / O-O-O)
+      if (/^O-O(-O)?/.test(animateStep.san || "")) {
+        var rMap = { "e1g1": ["h1", "f1", "wR"], "e1c1": ["a1", "d1", "wR"], "e8g8": ["h8", "f8", "bR"], "e8c8": ["a8", "d8", "bR"] };
+        var rInfo = rMap[animateStep.from + animateStep.to];
+        if (rInfo) {
+          hideDestSet[rInfo[1]] = true;
+          spawnPieceGlide(rInfo[0], rInfo[1], rInfo[2], "rgba(129, 182, 76, 0.65)");
+        }
+      }
     }
 
     var sqEls = grid.querySelectorAll(".jc-oa-sq");
@@ -543,7 +684,7 @@
           existingImg.setAttribute("data-oa-code", wantPiece);
           existingImg.src = pieceImgUrl(wantPiece);
         }
-        existingImg.style.visibility = (hideDestDuringAnim === sq) ? "hidden" : "visible";
+        existingImg.style.visibility = !!hideDestSet[sq] ? "hidden" : "visible";
       } else if (existingImg) {
         existingImg.remove();
       }
