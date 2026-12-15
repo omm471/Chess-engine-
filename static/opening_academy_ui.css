@@ -456,9 +456,9 @@
 .jc-oa-wdl-b { background: #2d2b28; height: 100%; }
 .jc-oa-hist { font-size: 11px; color: #a8a39a; margin-top: 5px; line-height: 1.35; }
 .jc-oa-var-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid #35322e; display: flex; flex-direction: column; gap: 6px; }
-.jc-oa-var-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #1b1916; border: 1px solid #322f2b; border-radius: 6px; padding: 6px 8px; height: 56px; margin-bottom: 6px; box-sizing: border-box; overflow: hidden; }
+.jc-oa-var-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #1b1916; border: 1px solid #322f2b; border-radius: 6px; padding: 7px 9px; box-sizing: border-box; }
 .jc-oa-var-title { font-size: 11.5px; font-weight: 700; color: #eceae6; }
 .jc-oa-var-sub { font-size: 10px; color: #9c9890; font-family: monospace; margin-top: 2px; }
 .jc-oa-chip.due-has { border-color: #f0c15c; color: #f0c15c; }
 
-.jc-oa-var-scroll { height: 280px; overflow-y: auto; position: relative; contain: strict; }
+.jc-oa-var-scroll { max-height: 320px; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
