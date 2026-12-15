@@ -314,8 +314,8 @@
 }
 .jc-oa-board-grid {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  grid-template-rows: repeat(8, 1fr);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
   width: 100%;
   height: 100%;
 }
@@ -421,4 +421,27 @@
 @keyframes jcOaTrailFade {
   0%   { opacity: 0.85; stroke-width: 26; }
   100% { opacity: 0;    stroke-width: 8; }
+}
+
+
+/* V8: Strictly lock all 64 squares to zero-jump geometry */
+.jc-oa-board-box {
+  height: auto;
+  overflow: hidden;
+}
+.jc-oa-sq {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100%;
+  height: 100%;
+  overflow: hidden !important;
+  box-sizing: border-box;
+}
+.jc-oa-sq img {
+  display: block;
+  width: 90% !important;
+  height: 90% !important;
+  max-width: 90% !important;
+  max-height: 90% !important;
+  object-fit: contain;
 }

@@ -157,6 +157,7 @@
   }
 
   function showOaToast(msg) {
+    window.__jcShowOaToast = showOaToast;
     var old = document.getElementById("jc-oa-toast");
     if (old) old.remove();
     var t = document.createElement("div");
@@ -301,6 +302,7 @@
     document.getElementById("jc-oa-spar-stop").onclick = function () {
       fetch("/api/openings/spar/clear", { method: "POST" }).catch(function () {});
       window.__jcActiveAcademyOpening = null;
+      if (window.__jcStrictSpar) window.__jcStrictSpar.active = false;
       bar.remove();
       showOaToast("Opening Sparring ended — Free Play active.");
     };
@@ -363,6 +365,13 @@
       })
     }).catch(function () {});
 
+    window.__jcStrictSpar = {
+      active: true,
+      name: lineObj.name,
+      eco: lineObj.eco,
+      side: userSide,
+      steps: lineObj.steps
+    };
     window.__jcActiveAcademyOpening = {
       eco: lineObj.eco,
       name: lineObj.name + (lineObj.variation ? (": " + lineObj.variation) : ""),

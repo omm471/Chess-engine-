@@ -578,7 +578,7 @@
         .eval-graph-canvas { display: block; width: 100%; cursor: pointer; background: #181715; border-radius: 4px; }
     </style>
   <link rel="stylesheet" href="/static/mod_classic_polish.css?v=17">
-  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=7">
+  <link rel="stylesheet" href="/static/opening_academy_ui.css?v=8">
 </head>
 <body class="theme-green">
 
@@ -2110,23 +2110,79 @@
 
 
 
-// --- JOHNNY_NATIVE_BRIDGE_V7 ---
-window.__jcNativeBridgeV7 = (function () {
+
+
+
+// --- JOHNNY_NATIVE_BRIDGE_V8 ---
+window.__jcNativeBridgeV7 = window.__jcNativeBridgeV8 = (function () {
   function playNativeSound(kind) {
     try {
       var k = String(kind || "move").toLowerCase();
-      if (typeof playToneSeq === "function") { playToneSeq(k); return true; }
       if (typeof playSound === "function") { playSound(k); return true; }
-      if (typeof playMoveSound === "function") { playMoveSound(k); return true; }
+      if (typeof playSound === "function") { playSound(k); return true; }
       if (typeof playSfx === "function") { playSfx(k); return true; }
-      if (typeof window.playAnalysisSound === "function") { window.playAnalysisSound(k); return true; }
     } catch (e) {}
     return false;
   }
+
+  // Strict Opening Sparring Guard: rejects off-book player moves until opening line finishes!
+  var _lastUndoFen = '';
+  setInterval(function () {
+    try {
+      var spar = window.__jcStrictSpar;
+      if (!spar || !spar.active || !spar.steps || !spar.steps.length) return;
+      var g = (typeof game !== "undefined" && game && typeof game.history === "function") ? game : (window.game || null);
+      if (!g) return;
+      var hist = g.history();
+      var plyCount = hist.length;
+      if (plyCount === 0) { _lastUndoFen = ''; return; }
+
+      // If full opening book line has been completed -> unlock Free Play!
+      if (plyCount >= spar.steps.length) {
+        var allMatched = true;
+        for (var a = 0; a < spar.steps.length; a++) {
+          if (hist[a] !== spar.steps[a].san) { allMatched = false; break; }
+        }
+        if (allMatched) {
+          spar.active = false;
+          fetch("/api/openings/spar/clear", { method: "POST" }).catch(function () {});
+          var ban = document.getElementById("jc-oa-spar-banner");
+          if (ban) ban.remove();
+          if (typeof window.__jcShowOaToast === "function") {
+            window.__jcShowOaToast("✅ " + spar.name + " book complete! Free Play unlocked.");
+          }
+          return;
+        }
+      }
+
+      // Check if the latest move deviated from the chosen opening line
+      var lastIdx = plyCount - 1;
+      if (lastIdx < spar.steps.length) {
+        var expectedStep = spar.steps[lastIdx];
+        var playedSan = hist[lastIdx];
+        if (playedSan !== expectedStep.san) {
+          // Only undo if it was the PLAYER's side that played off-book
+          if (expectedStep.turn === spar.side) {
+            g.undo();
+            try { if (typeof board !== 'undefined' && board && typeof board.position === 'function') board.position(g.fen(), true); } catch (e) {}
+            try { if (typeof renderBoard === 'function') renderBoard(); } catch (e) {}
+            try { if (typeof drawBoard === 'function') drawBoard(); } catch (e) {}
+            try { if (typeof updateBoard === 'function') updateBoard(); } catch (e) {}
+            try { if (typeof updateStatus === 'function') updateStatus(); } catch (e) {}
+            try { if (typeof updateMoveHistory === 'function') updateMoveHistory(); } catch (e) {}
+            try { if (typeof renderMoveHistory === 'function') renderMoveHistory(); } catch (e) {}
+            if (typeof window.__jcShowOaToast === "function") {
+              window.__jcShowOaToast("📖 " + spar.name + ": Play " + expectedStep.san + " (Book Move " + (lastIdx + 1) + "/" + spar.steps.length + ")");
+            }
+          }
+        }
+      }
+    } catch (e) {}
+  }, 220);
+
   return { playSound: playNativeSound };
 })();
-// --- END_JOHNNY_NATIVE_BRIDGE_V7 ---
-
+// --- END_JOHNNY_NATIVE_BRIDGE_V8 ---
 </script>
     
     <div id="opening-preview-modal" class="modal-overlay" style="display: none; z-index: 12000;">
@@ -3141,7 +3197,7 @@ window.__jcNativeBridgeV7 = (function () {
 </script>
 
   <script src="/static/mod_classic_polish.js?v=17"></script>
-  <script src="/static/opening_academy_ui.js?v=7"></script>
+  <script src="/static/opening_academy_ui.js?v=8"></script>
 
 
 
