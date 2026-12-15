@@ -3834,5 +3834,14 @@ except Exception as _bg_err:
     print("Bot realism guard warning:", _bg_err)
 # --- END_JOHNNY_BOT_REALISM_GUARD_HOOK ---
 
+
+# --- JOHNNY_OPENING_ACADEMY_HOOK ---
+try:
+    from opening_academy import register_opening_academy as _reg_opening_academy
+    _reg_opening_academy(app)
+except Exception as _oa_err:
+    print("Opening Academy hook warning:", _oa_err)
+# --- END_JOHNNY_OPENING_ACADEMY_HOOK ---
+
 if __name__ == '__main__':
     run_johnny_chess()

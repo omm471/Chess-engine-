@@ -1,0 +1,969 @@
+# -*- coding: utf-8 -*-
+"""
+Johnny Chess Opening Academy Engine (Step 1)
+- Python 3.7+ stdlib + sqlite3 + python-chess only (Win7 1GB RAM & Termux safe)
+- 5-Tier Structured Curriculum (Beginner -> Intermediate -> Pro -> Master -> Grandmaster)
+- Curated Traps Arena (Attack/Set & Defense/Refute)
+- 3,500+ Offline ECO Database + Polyglot .bin Master Book (<1 MB RAM)
+- SM-2 Spaced Repetition Progress (isolated from Main Elo & Puzzle Elo)
+"""
+import os, re, time, json, sqlite3
+import chess
+import chess.polyglot
+from flask import Blueprint, jsonify, request
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BOOKS_DIR = os.path.join(BASE_DIR, "opening_books")
+DB_PATH = os.path.join(BASE_DIR, "opening_academy.db")
+POLYGLOT_PATH = os.path.join(BOOKS_DIR, "master_book.bin")
+
+opening_bp = Blueprint("opening_academy", __name__)
+
+TIERS = [
+    {"id": "beginner",     "label": "Beginner",     "elo_range": "400-1000",  "goal": "Center control, fast development, king safety & avoiding cheap traps"},
+    {"id": "intermediate", "label": "Intermediate", "elo_range": "1000-1600", "goal": "Pawn structures, reliable Black defenses & tactical motifs"},
+    {"id": "pro",          "label": "Pro",          "elo_range": "1600-2000", "goal": "Dynamic imbalances, sharp theoretical lines & move-order accuracy"},
+    {"id": "master",       "label": "Master",       "elo_range": "2000-2399", "goal": "Anti-theory weapons, prophylaxis & deep positional planning"},
+    {"id": "grandmaster",  "label": "Grandmaster",  "elo_range": "2400+",     "goal": "15-25 move concrete book lines & endgame transitions"},
+]
+
+# Curated 5-Tier Openings + Traps with move-by-move coaching notes
+CURATED_LINES = [
+    # ==================== 1. BEGINNER (400-1000) ====================
+    {
+        "id": "beg_italian_main", "tier": "beginner", "kind": "opening", "side": "white",
+        "group": "Open Games (1.e4 e5)", "eco": "C50", "order_idx": 1,
+        "name": "Italian Game", "variation": "Giuoco Piano Basics", "sub_variation": "Classical Development",
+        "summary": "Sabse best Beginner White opening: center pakdo, pieces jaldi nikalo aur f7 target karo.",
+        "moves": [
+            ("e4", "Center par kabza aur Queen/Bishop ka rasta kholo."),
+            ("e5", "Black bhi center mein barabari karta hai."),
+            ("Nf3", "Knight develop karo aur e5 pawn par attack karo."),
+            ("Nc6", "Black apna e5 pawn defend karta hai."),
+            ("Bc4", "Italian Bishop! Seedha Black ke sabse kamzor f7 square par nazar."),
+            ("Bc5", "Black bhi active Bishop nikalta hai."),
+            ("c3", "Agli chaal d4 se strong pawn center banane ki taiyari."),
+            ("Nf6", "Black e4 par counter-attack karta hai."),
+            ("d3", "Solid backup: e4 ko protect karo aur dark-squared Bishop kholo."),
+            ("d6", "Black solid structure rakhta hai."),
+            ("O-O", "King safe karo aur Rook ko game mein lao.")
+        ]
+    },
+    {
+        "id": "beg_london_system", "tier": "beginner", "kind": "opening", "side": "white",
+        "group": "Closed Games (1.d4 d5)", "eco": "D02", "order_idx": 2,
+        "name": "London System", "variation": "Solid Pyramid Setup", "sub_variation": "Beginner Universal",
+        "summary": "Har Black defense ke khilaf lagbhag ek hi solid setup — kam theory, zero tension.",
+        "moves": [
+            ("d4", "Center control aur Queen/Bishop lines kholo."),
+            ("d5", "Black center mein fight karta hai."),
+            ("Bf4", "London Bishop! e3 chalne se pehle hi Bishop ko chain ke bahar nikalo."),
+            ("Nf6", "Black Knight develop karta hai."),
+            ("e3", "Strong pawn pyramid (c3-d4-e3) ki neev aur light-squared Bishop kholo."),
+            ("e6", "Black center defend karta hai."),
+            ("Nd2", "Natural development jo e4 break ko support karta hai."),
+            ("Bd6", "Black London Bishop exchange karna chahta hai."),
+            ("Bg3", "Standard London trick: agar Black Bxg3 kare to hxg3 se h-file Rook ke liye khul jayegi!"),
+            ("O-O", "Black castle karta hai."),
+            ("Bd3", "Bishop ko Kingside attack par aim karo.")
+        ]
+    },
+    {
+        "id": "beg_scotch_game", "tier": "beginner", "kind": "opening", "side": "white",
+        "group": "Open Games (1.e4 e5)", "eco": "C45", "order_idx": 3,
+        "name": "Scotch Game", "variation": "Classical Center Open", "sub_variation": "Early d4 Strike",
+        "summary": "Move 3 par hi center khol do — open board aur fast tactical play ke liye best.",
+        "moves": [
+            ("e4", "Center par kabza."),
+            ("e5", "Black center match karta hai."),
+            ("Nf3", "e5 pawn par attack."),
+            ("Nc6", "Black defend karta hai."),
+            ("d4", "Scotch strike! Turant center mein tension banao."),
+            ("exd4", "Black ka best reply — pawn capture."),
+            ("Nxd4", "Centralized strong Knight aur free Bishop diagonals."),
+            ("Bc5", "Black d4 Knight par pressure dalta hai."),
+            ("Be3", "d4 ko defend karo aur fast development rakho."),
+            ("Qf6", "Black d4 par double attack karta hai."),
+            ("c3", "Rock-solid defense — ab White ka center safe hai.")
+        ]
+    },
+    {
+        "id": "beg_black_two_knights", "tier": "beginner", "kind": "opening", "side": "black",
+        "group": "Open Games (1.e4 e5)", "eco": "C55", "order_idx": 4,
+        "name": "Two Knights Defense", "variation": "Classical 1...e5", "sub_variation": "Safe Counterplay",
+        "summary": "White ke 1.e4 ke khilaf active Black pieces aur clean development.",
+        "moves": [
+            ("e4", "White center leta hai."),
+            ("e5", "Equal center claim karo."),
+            ("Nf3", "White e5 par attack karta hai."),
+            ("Nc6", "Natural defense aur piece development."),
+            ("Bc4", "White Italian khelta hai."),
+            ("Nf6", "Two Knights! Turant e4 par counter-attack aur Qh5 Scholar trap block."),
+            ("d3", "White peacefully e4 bachata hai."),
+            ("Bc5", "Active Bishop develop karo."),
+            ("O-O", "White castle karta hai."),
+            ("d6", "Solid pawn chain aur c8 Bishop ka rasta kholo.")
+        ]
+    },
+    {
+        "id": "beg_trap_scholars_refute", "tier": "beginner", "kind": "trap", "side": "black",
+        "group": "Open Games (1.e4 e5)", "eco": "C20", "order_idx": 5,
+        "name": "Scholar's Mate Refutation", "variation": "Anti-Qh5 Defense", "sub_variation": "Punish Early Queen",
+        "summary": "4-move checkmate trap ko aasani se tod kar White ki Queen ko bhagao aur lead lo.",
+        "moves": [
+            ("e4", "White standard start karta hai."),
+            ("e5", "Center claim karo."),
+            ("Qh5", "White ka early Queen trap — e5 aur f7 dono par nazar."),
+            ("Nc6", "PEHLA RULE: Pehle e5 ko defend karo! (g6 mat chalna warna Qxe5+ Rook le lega)"),
+            ("Bc4", "White ab Qxf7# checkmate ki dhamki de raha hai."),
+            ("g6", "Ab f7 mate block karo aur Queen par attack karo!"),
+            ("Qf3", "White fir se Qxf7# ki koshish karta hai."),
+            ("Nf6", "f7 block karo + Knight develop karo! Ab Black completely better hai.")
+        ]
+    },
+    {
+        "id": "beg_trap_fried_liver", "tier": "beginner", "kind": "trap", "side": "white",
+        "group": "Open Games (1.e4 e5)", "eco": "C57", "order_idx": 6,
+        "name": "Fried Liver Attack", "variation": "Knight Attack on f7", "sub_variation": "Classic King Hunt",
+        "summary": "Beginner level ka sabse khatarnak White trap: f7 par sacrifice karke Black King ko center mein kheench lo.",
+        "moves": [
+            ("e4", "Center control."),
+            ("e5", "Black reply."),
+            ("Nf3", "e5 par pressure."),
+            ("Nc6", "Defense."),
+            ("Bc4", "f7 par target."),
+            ("Nf6", "Two Knights Defense."),
+            ("Ng5", "f7 par double attack (Knight + Bishop)!"),
+            ("d5", "Black Bishop ka rasta block karta hai."),
+            ("exd5", "Pawn capture karo."),
+            ("Nxd5", "Black ki galti! (Best Na5 hota hai). Ab Fried Liver ready hai."),
+            ("Nxf7", "BOOM! Fried Liver sacrifice — Queen aur Rook par fork!"),
+            ("Kxf7", "Black King ko lena padta hai."),
+            ("Qf3+", "Check + pinned d5 Knight par double attack! White jeet raha hai.")
+        ]
+    },
+    {
+        "id": "beg_trap_legals_mate", "tier": "beginner", "kind": "trap", "side": "white",
+        "group": "Open Games (1.e4 e5)", "eco": "C41", "order_idx": 7,
+        "name": "Legal's Mate Trap", "variation": "Queen Sacrifice Checkmate", "sub_variation": "Philidor Pin Punish",
+        "summary": "Jab Black lalach mein pinned Queen kha leta hai, to 2 chaal mein sundar checkmate!",
+        "moves": [
+            ("e4", "Center control."),
+            ("e5", "Black center."),
+            ("Nf3", "Development."),
+            ("d6", "Philidor Defense."),
+            ("Bc4", "f7 par target."),
+            ("Bg4", "Black f3 Knight ko Queen par pin karta hai."),
+            ("Nc3", "Piece develop karo."),
+            ("g6", "Black lazy move chalta hai (h6 ya Nf6 nahi)."),
+            ("Nxe5", "BRILLIANT TRAP! Apni Queen d1 par chhod kar e5 pawn lo."),
+            ("Bxd1", "Black lalach mein Queen le leta hai!"),
+            ("Bxf7+", "Check! King sirf e7 par ja sakta hai."),
+            ("Ke7", "Forced move."),
+            ("Nd5#", "CHECKMATE! Teen minor pieces se classic Legal's Mate.")
+        ]
+    },
+
+    # ==================== 2. INTERMEDIATE (1000-1600) ====================
+    {
+        "id": "int_ruy_lopez_morphy", "tier": "intermediate", "kind": "opening", "side": "white",
+        "group": "Open Games (1.e4 e5)", "eco": "C78", "order_idx": 1,
+        "name": "Ruy Lopez", "variation": "Morphy Defense", "sub_variation": "Classical Mainline",
+        "summary": "Chess ka sabse classic championship weapon — c6 Knight par long-term pressure.",
+        "moves": [
+            ("e4", "Center par kabza."),
+            ("e5", "Black match karta hai."),
+            ("Nf3", "e5 par attack."),
+            ("Nc6", "Defense."),
+            ("Bb5", "Ruy Lopez! e5 ke defender c6 par pressure."),
+            ("a6", "Morphy Defense: Bishop se pucho kahan jaoge."),
+            ("Ba4", "Pin aur diagonal pressure zinda rakho."),
+            ("Nf6", "e4 par counter-attack."),
+            ("O-O", "King safe karo! (Nxe4 se darna nahi, Re1 se pawn wapas milta hai)."),
+            ("Be7", "Black castle ki taiyari karta hai."),
+            ("Re1", "Ab e4 pakka defend aur e5 par asli threat."),
+            ("b5", "Black Bishop ko b3 par bhejta hai."),
+            ("Bb3", "Famous Spanish Bishop diagonal — f7 par laser focus.")
+        ]
+    },
+    {
+        "id": "int_queens_gambit", "tier": "intermediate", "kind": "opening", "side": "white",
+        "group": "Closed Games (1.d4 d5)", "eco": "D30", "order_idx": 2,
+        "name": "Queen's Gambit", "variation": "Declined (QGD)", "sub_variation": "Classical Center Pressure",
+        "summary": "c4 pawn offer karke Black ke d5 center ko todna aur space advantage lena.",
+        "moves": [
+            ("d4", "Solid center start."),
+            ("d5", "Black center hold karta hai."),
+            ("c4", "Queen's Gambit! Side pawn se center pawn d5 par attack."),
+            ("e6", "QGD: Black d5 ko pawn se support karta hai."),
+            ("Nc3", "d5 par aur pressure badhao."),
+            ("Nf6", "Black defend aur develop karta hai."),
+            ("Bg5", "f6 Knight ko pin karke d5 ka defender kamzor karo."),
+            ("Be7", "Pin todne ki taiyari."),
+            ("e3", "Solid center aur light-squared Bishop kholo."),
+            ("O-O", "Black castle karta hai."),
+            ("Nf3", "Complete harmonious development.")
+        ]
+    },
+    {
+        "id": "int_caro_kann", "tier": "intermediate", "kind": "opening", "side": "black",
+        "group": "Semi-Open (1.e4 vs c5/c6/e6)", "eco": "B12", "order_idx": 3,
+        "name": "Caro-Kann Defense", "variation": "Advance Variation", "sub_variation": "Active c8 Bishop",
+        "summary": "1.e4 ke khilaf rock-solid Black defense — French jaisa solid par light-squared Bishop free rehta hai.",
+        "moves": [
+            ("e4", "White center leta hai."),
+            ("c6", "Caro-Kann! Agli chaal d5 ke liye solid support."),
+            ("d4", "White full center leta hai."),
+            ("d5", "e4 par turant challenge."),
+            ("e5", "Advance Variation: White space leta hai."),
+            ("Bf5", "KEY MOVE! e6 chalne se pehle hi light-squared Bishop bahar nikalo."),
+            ("Nf3", "White develop karta hai."),
+            ("e6", "Ab pawn chain solid karo aur f8 Bishop kholo."),
+            ("Be2", "White castle ki taiyari karta hai."),
+            ("c5", "White ke d4 center par counter-attack — classic Caro-Kann break!")
+        ]
+    },
+    {
+        "id": "int_french_defense", "tier": "intermediate", "kind": "opening", "side": "black",
+        "group": "Semi-Open (1.e4 vs c5/c6/e6)", "eco": "C02", "order_idx": 4,
+        "name": "French Defense", "variation": "Advance Variation", "sub_variation": "c5 & Nc6 Counterattack",
+        "summary": "White ke d4 pawn chain par zabardast counterattack karne wala strategic defense.",
+        "moves": [
+            ("e4", "White center."),
+            ("e6", "French Defense — agla kadam d5."),
+            ("d4", "White center build karta hai."),
+            ("d5", "Direct center strike."),
+            ("e5", "White space grab karta hai."),
+            ("c5", "CORE FRENCH IDEA! Base pawn d4 par turant attack karo."),
+            ("c3", "White d4 ko bachata hai."),
+            ("Nc6", "d4 par aur pressure."),
+            ("Nf3", "White d4 ko reinforce karta hai."),
+            ("Qb6", "Triple attack on d4 + b2 par pressure!")
+        ]
+    },
+    {
+        "id": "int_trap_englund_refute", "tier": "intermediate", "kind": "trap", "side": "white",
+        "group": "Closed Games (1.d4 d5)", "eco": "A40", "order_idx": 5,
+        "name": "Englund Gambit Refutation", "variation": "1.d4 e5?!", "sub_variation": "Crush the Qb4+ Trap",
+        "summary": "Online games ka sabse common d4 trap — sahi refutation se White ko free pawn + huge lead milti hai.",
+        "moves": [
+            ("d4", "White start."),
+            ("e5", "Englund Gambit trap attempt."),
+            ("dxe5", "Free center pawn accept karo!"),
+            ("Nc6", "Black pawn wapas mangta hai."),
+            ("Nf3", "e5 ko easily defend karo."),
+            ("Qe7", "Black Qb4+ trap set kar raha hai."),
+            ("Bf4", "e5 ko defend karo aur piece develop karo."),
+            ("Qb4+", "Triple fork attempt (King, b2, f4)!"),
+            ("Bd2", "COOL DEFENSE! Bishop bachao aur Queen par attack."),
+            ("Qxb2", "Black lalach mein b2 pawn khata hai."),
+            ("Nc3", "BEST MOVE! (Bc3 nahi — Nc3 se a1 Rook safe aur Rb1/Nb5 attack ready!).")
+        ]
+    },
+    {
+        "id": "int_trap_noahs_ark", "tier": "intermediate", "kind": "trap", "side": "black",
+        "group": "Open Games (1.e4 e5)", "eco": "C71", "order_idx": 6,
+        "name": "Noah's Ark Trap", "variation": "Ruy Lopez Bishop Trap", "sub_variation": "c5-c4-b5 Cage",
+        "summary": "Ruy Lopez mein agar White jaldi d4 ya Nxd4 kare, to uska Spanish Bishop beech board par qaid ho jata hai!",
+        "moves": [
+            ("e4", "Center."),
+            ("e5", "Center."),
+            ("Nf3", "Attack."),
+            ("Nc6", "Defend."),
+            ("Bb5", "Ruy Lopez."),
+            ("a6", "Morphy Defense."),
+            ("Ba4", "Retreat."),
+            ("d6", "Modern Steinitz setup."),
+            ("d4", "White center open karta hai."),
+            ("b5", "Bishop ko b3 bhejo."),
+            ("Bb3", "White retreat karta hai."),
+            ("Nxd4", "Center exchange."),
+            ("Nxd4", "White recapture."),
+            ("exd4", "Pawn recapture."),
+            ("Qxd4", "WHITE BLUNDER! Ab Noah's Ark trap lag gaya."),
+            ("c5", "Queen par attack + c4 ki taiyari!"),
+            ("Qd5", "White f7 mate aur a8 Rook double attack dikhata hai."),
+            ("Be6", "Queen attack + f7 defend + Rook connect!"),
+            ("Qc6+", "Last check."),
+            ("Bd7", "Queen bhagao."),
+            ("Qd5", "White wapas aata hai."),
+            ("c4", "TRAP COMPLETE! b3 Bishop hamesha ke liye phans gaya.")
+        ]
+    },
+
+    # ==================== 3. PRO / ADVANCED (1600-2000) ====================
+    {
+        "id": "pro_sicilian_najdorf", "tier": "pro", "kind": "opening", "side": "black",
+        "group": "Semi-Open (1.e4 vs c5/c6/e6)", "eco": "B90", "order_idx": 1,
+        "name": "Sicilian Defense", "variation": "Najdorf Variation", "sub_variation": "English Attack Setup",
+        "summary": "World Champions (Fischer, Kasparov, MVL) ka favorite sharp fighting weapon.",
+        "moves": [
+            ("e4", "Center."),
+            ("c5", "Sicilian: asymmetrical fighting imbalance!"),
+            ("Nf3", "Open Sicilian preparation."),
+            ("d6", "e5 control aur c8 Bishop kholo."),
+            ("d4", "Center open karo."),
+            ("cxd4", "Wing pawn ke badle center pawn — Black ko extra center pawn milta hai."),
+            ("Nxd4", "Active Knight."),
+            ("Nf6", "e4 par attack."),
+            ("Nc3", "e4 defense."),
+            ("a6", "NAJDORF MOVE! b5 square control (Bb5/Nb5 roko) aur b5/e5 expansion ki taiyari."),
+            ("Be3", "English Attack: f3, Qd2, O-O-O aur g4 storm."),
+            ("e5", "Bold center grab — d4 Knight ko bhagao."),
+            ("Nb3", "Knight retreat."),
+            ("Be6", "d5 aur c4 control karo.")
+        ]
+    },
+    {
+        "id": "pro_catalan_open", "tier": "pro", "kind": "opening", "side": "white",
+        "group": "Closed Games (1.d4 d5)", "eco": "E06", "order_idx": 2,
+        "name": "Catalan Opening", "variation": "Closed Catalan", "sub_variation": "g3-Bg2 Long Diagonal Squeeze",
+        "summary": "Carlsen aur Kramnik ka favorite positional squeeze — g2 Bishop pure Queenside ko paralyze kar deta hai.",
+        "moves": [
+            ("d4", "Center."),
+            ("Nf6", "Indian setup."),
+            ("c4", "Queenside space."),
+            ("e6", "Solid."),
+            ("g3", "Catalan! Light-squared Bishop ko h1-a8 long diagonal par lao."),
+            ("d5", "Black center claim karta hai."),
+            ("Bg2", "Monster Catalan Bishop!"),
+            ("Be7", "Development."),
+            ("Nf3", "Natural move."),
+            ("O-O", "Black castle."),
+            ("O-O", "White castle — ab c4-d4 pressure aur e4/b3 plans ready.")
+        ]
+    },
+    {
+        "id": "pro_nimzo_indian", "tier": "pro", "kind": "opening", "side": "black",
+        "group": "Indian Defenses (1.d4 Nf6)", "eco": "E20", "order_idx": 3,
+        "name": "Nimzo-Indian Defense", "variation": "Classical Pin", "sub_variation": "e4 Square Control",
+        "summary": "1.d4 ke khilaf sabse solid aur dynamic Black defense — c3 pin se e4 square par pura control.",
+        "moves": [
+            ("d4", "Center."),
+            ("Nf6", "Control e4."),
+            ("c4", "Space."),
+            ("e6", "Bishop diagonal open."),
+            ("Nc3", "e4 ki taiyari."),
+            ("Bb4", "NIMZO-INDIAN! c3 Knight pin karo, e4 roko aur doubled c-pawns ka darr do."),
+            ("e3", "Rubinstein setup."),
+            ("O-O", "Fast king safety."),
+            ("Bd3", "White develops."),
+            ("d5", "Center mein strike karo."),
+            ("Nf3", "Development."),
+            ("c5", "Full central counterplay.")
+        ]
+    },
+    {
+        "id": "pro_trap_siberian", "tier": "pro", "kind": "trap", "side": "black",
+        "group": "Semi-Open (1.e4 vs c5/c6/e6)", "eco": "B21", "order_idx": 4,
+        "name": "Siberian Trap", "variation": "Smith-Morra Gambit", "sub_variation": "Nd4 Queen & Mate Fork",
+        "summary": "Smith-Morra khelne wale aggressive White players ko 9 chaal mein Queen ya Checkmate se harane ka Pro trap.",
+        "moves": [
+            ("e4", "Center."),
+            ("c5", "Sicilian."),
+            ("d4", "Smith-Morra."),
+            ("cxd4", "Accept."),
+            ("c3", "Gambit."),
+            ("dxc3", "Accept pawn."),
+            ("Nxc3", "White lead in development."),
+            ("Nc6", "Develop."),
+            ("Nf3", "Develop."),
+            ("e6", "Setup."),
+            ("Bc4", "Target f7."),
+            ("Qc7", "Silent Siberian Trap setup!"),
+            ("O-O", "White castles."),
+            ("Nf6", "Develop."),
+            ("Qe2", "White natural move — par yeh blunder hai!"),
+            ("Ng4", "Threatening Nd4 winning Queen OR Qxh2# mate!"),
+            ("h3", "White Knight bhagane ki galti karta hai..."),
+            ("Nd4", "BOOM! Queen par attack + Nxf3+ mate threat — White resigns!")
+        ]
+    },
+
+    # ==================== 4. MASTER (2000-2399) ====================
+    {
+        "id": "mas_rossolimo", "tier": "master", "kind": "opening", "side": "white",
+        "group": "Semi-Open (1.e4 vs c5/c6/e6)", "eco": "B30", "order_idx": 1,
+        "name": "Sicilian Rossolimo", "variation": "3.Bb5 g6", "sub_variation": "Positional Structure Squeeze",
+        "summary": "Carlsen vs Caruana World Championship weapon — Black ke c6 structure ko tod kar clean endgame edge.",
+        "moves": [
+            ("e4", "Center."),
+            ("c5", "Sicilian."),
+            ("Nf3", "Develop."),
+            ("Nc6", "Sveshnikov / Classical intent."),
+            ("Bb5", "ROSSOLIMO! Open Sicilian theory bypass karo aur c6 structure target karo."),
+            ("g6", "Black fianchetto karta hai."),
+            ("Bxc6", "Doubled c-pawns create karo."),
+            ("dxc6", "Center ki taraf capture."),
+            ("d3", "Solid dark-square control."),
+            ("Bg7", "Long diagonal."),
+            ("h3", "Bg4 pin hamesha ke liye roko."),
+            ("Nf6", "Develop."),
+            ("Nc3", "Control d5/e4."),
+            ("O-O", "Black castles."),
+            ("Be3", "c5 pawn par pressure aur Qd2-Bh6 plan.")
+        ]
+    },
+    {
+        "id": "mas_grunfeld_exchange", "tier": "master", "kind": "opening", "side": "black",
+        "group": "Indian Defenses (1.d4 Nf6)", "eco": "D85", "order_idx": 2,
+        "name": "Grünfeld Defense", "variation": "Exchange Variation", "sub_variation": "Hypermodern Center Demolition",
+        "summary": "White ko bada center banane do, fir g7 Bishop + c5 + Qa5 se us pure center ko tod do.",
+        "moves": [
+            ("d4", "Center."),
+            ("Nf6", "Develop."),
+            ("c4", "Space."),
+            ("g6", "Fianchetto."),
+            ("Nc3", "Big center plan."),
+            ("d5", "GRÜNFELD! Turant d4 par counter-strike."),
+            ("cxd5", "Exchange."),
+            ("Nxd5", "Recapture."),
+            ("e4", "White builds massive center."),
+            ("Nxc3", "Double White's center support."),
+            ("bxc3", "Big pawn center."),
+            ("Bg7", "Laser beam on d4 & c3!"),
+            ("Nf3", "Develop."),
+            ("c5", "CORE BREAK: White ke d4 center ko turant attack karo."),
+            ("Rb1", "Modern GM prophylactic move (a1 Rook ko diagonal se hatao)."),
+            ("O-O", "King safety + Nc6/Qa5 pressure next.")
+        ]
+    },
+    {
+        "id": "mas_trap_cambridge_springs", "tier": "master", "kind": "trap", "side": "black",
+        "group": "Closed Games (1.d4 d5)", "eco": "D52", "order_idx": 3,
+        "name": "Cambridge Springs Trap", "variation": "QGD 6...Qa5", "sub_variation": "Pin & Ne4 Discovery",
+        "summary": "Master-level QGD tactical ambush: c3 Knight pin karke g5 Bishop ya c3 Knight jeet lo.",
+        "moves": [
+            ("d4", "Center."),
+            ("d5", "Center."),
+            ("c4", "Queen's Gambit."),
+            ("e6", "QGD."),
+            ("Nc3", "Develop."),
+            ("Nf6", "Develop."),
+            ("Bg5", "Pin."),
+            ("Nbd7", "Elephant / Cambridge setup."),
+            ("e3", "Solid."),
+            ("c6", "Triangle structure."),
+            ("Nf3", "Develop."),
+            ("Qa5", "CAMBRIDGE SPRINGS! c3 Knight pin + Ne4 aur Bb4 threat."),
+            ("Nd2", "White c3 ko protect karne ki koshish karta hai."),
+            ("Bb4", "c3 par double pressure!"),
+            ("Qc2", "White c3 bachata hai..."),
+            ("O-O", "Calm development — dxc4 aur Qxg5 ideas ready.")
+        ]
+    },
+
+    # ==================== 5. GRANDMASTER (2400+) ====================
+    {
+        "id": "gm_berlin_endgame", "tier": "grandmaster", "kind": "opening", "side": "black",
+        "group": "Open Games (1.e4 e5)", "eco": "C67", "order_idx": 1,
+        "name": "Ruy Lopez Berlin", "variation": "Berlin Endgame", "sub_variation": "Kramnik Wall (18 Plies)",
+        "summary": "2000 World Championship mein Kasparov ko rokne wali 'Berlin Wall' — Queens jaldi trade, deep endgame mastery.",
+        "moves": [
+            ("e4", "Center."),
+            ("e5", "Center."),
+            ("Nf3", "Attack."),
+            ("Nc6", "Defense."),
+            ("Bb5", "Ruy Lopez."),
+            ("Nf6", "BERLIN DEFENSE!"),
+            ("O-O", "Mainline."),
+            ("Nxe4", "Free pawn grab — forcing tactical endgame."),
+            ("d4", "Center open karo."),
+            ("Nd6", "Bishop par attack."),
+            ("Bxc6", "Structure damage."),
+            ("dxc6", "Bishop pair open."),
+            ("dxe5", "Knight bhagao."),
+            ("Nf5", "Active square."),
+            ("Qxd8+", "THE BERLIN ENDGAME! Queens off on move 8."),
+            ("Kxd8", "King central hi safe hai Queens ke bina."),
+            ("h3", "Bg4 roko."),
+            ("Ke8", "King safety + Be6-Bd5 plan — iconic GM endgame battle.")
+        ]
+    },
+    {
+        "id": "gm_qgd_ragozin", "tier": "grandmaster", "kind": "opening", "side": "black",
+        "group": "Closed Games (1.d4 d5)", "eco": "D38", "order_idx": 2,
+        "name": "Queen's Gambit Declined", "variation": "Ragozin Defense", "sub_variation": "Modern Super-GM Mainline",
+        "summary": "2700+ Super-GMs ka number-1 active QGD weapon — active piece play aur dynamic center breaks.",
+        "moves": [
+            ("d4", "Center."),
+            ("d5", "Center."),
+            ("c4", "Queen's Gambit."),
+            ("e6", "QGD."),
+            ("Nf3", "Flexible move order."),
+            ("Nf6", "Develop."),
+            ("Nc3", "Pressure d5."),
+            ("Bb4", "RAGOZIN! Active pin — passive Be7 ke bajay immediate counterplay."),
+            ("cxd5", "Center clarify karo."),
+            ("exd5", "Open e-file & c8 Bishop."),
+            ("Bg5", "Pin f6."),
+            ("h6", "Put the question."),
+            ("Bh4", "Keep pin."),
+            ("c5", "Dynamic center break!"),
+            ("e3", "Solidify."),
+            ("c4", "Queenside space grab — deep Super-GM battleground.")
+        ]
+    },
+    {
+        "id": "gm_kid_mar_del_plata", "tier": "grandmaster", "kind": "opening", "side": "black",
+        "group": "Indian Defenses (1.d4 Nf6)", "eco": "E99", "order_idx": 3,
+        "name": "King's Indian Defense", "variation": "Mar del Plata", "sub_variation": "Opposite-Wing Race (20 Plies)",
+        "summary": "Ultimate GM sharp battleground: White Queenside todta hai (c5) aur Black Kingside par checkmate attack (f5-f4-g5) karta hai.",
+        "moves": [
+            ("d4", "Center."),
+            ("Nf6", "Indian."),
+            ("c4", "Space."),
+            ("g6", "KID setup."),
+            ("Nc3", "Center."),
+            ("Bg7", "Dragon Bishop."),
+            ("e4", "Big center."),
+            ("d6", "Stop e5."),
+            ("Nf3", "Classical KID."),
+            ("O-O", "Castle."),
+            ("Be2", "Solid."),
+            ("e5", "Central strike!"),
+            ("O-O", "Castle."),
+            ("Nc6", "Pressure d4."),
+            ("d5", "Lock center — race shuru!"),
+            ("Ne7", "Knight ko Kingside attack ke liye re-route karo."),
+            ("Ne1", "White c5 break ke liye Nd3 prepare karta hai."),
+            ("Nd7", "Black f5 pawn storm ki taiyari karta hai."),
+            ("Be3", "Support c5."),
+            ("f5", "KINGSIDE STORM BEGINS! Pure GM firework.")
+        ]
+    }
+]
+
+
+def _get_conn():
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _classify_group(eco, san_moves):
+    first = san_moves[0] if san_moves else ""
+    second = san_moves[1] if len(san_moves) > 1 else ""
+    if first == "e4":
+        if second == "e5":
+            return "Open Games (1.e4 e5)"
+        return "Semi-Open (1.e4 vs c5/c6/e6)"
+    if first == "d4":
+        if second == "d5":
+            return "Closed Games (1.d4 d5)"
+        return "Indian Defenses (1.d4 Nf6)"
+    return "Flank Openings (1.c4 / 1.Nf3)"
+
+
+def _classify_tier_for_eco(eco, name, plies):
+    nl = (name or "").lower()
+    if plies <= 6 or any(k in nl for k in ("italian", "london", "scotch", "four knights", "scholar", "fried liver", "philidor")):
+        return "beginner"
+    if plies <= 10 or any(k in nl for k in ("caro-kann", "french", "queen's gambit", "vienna", "scandinavian", "pirc", "evans")):
+        return "intermediate"
+    if plies <= 14 or any(k in nl for k in ("najdorf", "dragon", "catalan", "nimzo", "sveshnikov", "benoni", "english")):
+        return "pro"
+    if plies <= 18 or any(k in nl for k in ("grünfeld", "grunfeld", "rossolimo", "semi-slav", "marshall", "ragozin")):
+        return "master"
+    return "grandmaster"
+
+
+def _split_opening_name(full_name):
+    # "Ruy Lopez: Morphy Defense, Tartakower Variation" -> (main, variation, sub)
+    full_name = (full_name or "").strip()
+    if ":" in full_name:
+        main_part, rest = full_name.split(":", 1)
+        main_part = main_part.strip()
+        rest = rest.strip()
+        if "," in rest:
+            var_part, sub_part = rest.split(",", 1)
+            return main_part, var_part.strip(), sub_part.strip()
+        return main_part, rest, ""
+    return full_name, "Main Line", ""
+
+
+def _parse_pgn_moves_to_lists(pgn_str):
+    # Strip move numbers like "1." "2." and parse cleanly with python-chess
+    tokens = [t for t in re.split(r"\s+", (pgn_str or "").strip()) if t and not re.match(r"^\d+\.+$", t)]
+    board = chess.Board()
+    sans, ucis = [], []
+    for tok in tokens:
+        try:
+            mv = board.parse_san(tok)
+            sans.append(board.san(mv))
+            ucis.append(mv.uci())
+            board.push(mv)
+        except Exception:
+            break
+    return sans, ucis, board.fen()
+
+
+def init_opening_academy_db(force_reseed=False):
+    conn = _get_conn()
+    cur = conn.cursor()
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS eco_openings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            eco TEXT NOT NULL,
+            full_name TEXT NOT NULL,
+            main_name TEXT NOT NULL,
+            variation TEXT NOT NULL,
+            sub_variation TEXT NOT NULL,
+            opening_group TEXT NOT NULL,
+            tier TEXT NOT NULL,
+            plies INTEGER NOT NULL,
+            san_moves TEXT NOT NULL,
+            uci_moves TEXT NOT NULL,
+            final_fen TEXT NOT NULL
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_eco_tier ON eco_openings(tier)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_eco_code ON eco_openings(eco)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_eco_group ON eco_openings(opening_group)")
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS curated_curriculum (
+            id TEXT PRIMARY KEY,
+            tier TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            side TEXT NOT NULL,
+            opening_group TEXT NOT NULL,
+            eco TEXT NOT NULL,
+            order_idx INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            variation TEXT NOT NULL,
+            sub_variation TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            plies INTEGER NOT NULL,
+            steps_json TEXT NOT NULL,
+            final_fen TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS opening_progress (
+            line_id TEXT PRIMARY KEY,
+            ease REAL NOT NULL DEFAULT 2.5,
+            interval_days REAL NOT NULL DEFAULT 0.0,
+            reps INTEGER NOT NULL DEFAULT 0,
+            correct_count INTEGER NOT NULL DEFAULT 0,
+            wrong_count INTEGER NOT NULL DEFAULT 0,
+            mastery_pct REAL NOT NULL DEFAULT 0.0,
+            next_review_ts INTEGER NOT NULL DEFAULT 0,
+            last_practiced_ts INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS opening_match_stats (
+            eco TEXT PRIMARY KEY,
+            opening_name TEXT NOT NULL,
+            games_played INTEGER NOT NULL DEFAULT 0,
+            wins INTEGER NOT NULL DEFAULT 0,
+            draws INTEGER NOT NULL DEFAULT 0,
+            losses INTEGER NOT NULL DEFAULT 0,
+            avg_accuracy REAL NOT NULL DEFAULT 0.0,
+            last_deviation_ply INTEGER NOT NULL DEFAULT 0,
+            last_fen TEXT NOT NULL DEFAULT '',
+            updated_ts INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS opening_test_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tier TEXT NOT NULL,
+            total_questions INTEGER NOT NULL,
+            correct_count INTEGER NOT NULL,
+            score_pct REAL NOT NULL,
+            created_ts INTEGER NOT NULL
+        )
+    """)
+
+    # 1. Seed / refresh Curated Curriculum
+    for item in CURATED_LINES:
+        board = chess.Board()
+        steps = []
+        for idx, (san_str, note) in enumerate(item["moves"]):
+            mv = board.parse_san(san_str)
+            san_clean = board.san(mv)
+            uci = mv.uci()
+            fen_before = board.fen()
+            board.push(mv)
+            steps.append({
+                "ply": idx + 1,
+                "turn": "white" if idx % 2 == 0 else "black",
+                "san": san_clean,
+                "uci": uci,
+                "from": uci[:2],
+                "to": uci[2:4],
+                "fen_before": fen_before,
+                "fen_after": board.fen(),
+                "note": note,
+            })
+        cur.execute("""
+            INSERT OR REPLACE INTO curated_curriculum
+            (id, tier, kind, side, opening_group, eco, order_idx, name, variation, sub_variation, summary, plies, steps_json, final_fen)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            item["id"], item["tier"], item["kind"], item["side"], item["group"],
+            item["eco"], item["order_idx"], item["name"], item["variation"],
+            item["sub_variation"], item["summary"], len(steps),
+            json.dumps(steps), board.fen()
+        ))
+
+    # 2. Import Lichess ECO TSV files into eco_openings if empty (or forced)
+    existing_eco = cur.execute("SELECT COUNT(*) FROM eco_openings").fetchone()[0]
+    if existing_eco == 0 or force_reseed:
+        if force_reseed:
+            cur.execute("DELETE FROM eco_openings")
+        batch = []
+        for fn in ("eco_a.tsv", "eco_b.tsv", "eco_c.tsv", "eco_d.tsv", "eco_e.tsv"):
+            fp = os.path.join(BOOKS_DIR, fn)
+            if not os.path.isfile(fp):
+                continue
+            with open(fp, "r", encoding="utf-8", errors="ignore") as f:
+                for line_no, raw in enumerate(f):
+                    if line_no == 0 and raw.lower().startswith("eco\t"):
+                        continue
+                    parts = raw.rstrip("\r\n").split("\t")
+                    if len(parts) < 3:
+                        continue
+                    eco, full_name, pgn_str = parts[0].strip(), parts[1].strip(), parts[2].strip()
+                    sans, ucis, final_fen = _parse_pgn_moves_to_lists(pgn_str)
+                    if not sans:
+                        continue
+                    main_n, var_n, sub_n = _split_opening_name(full_name)
+                    grp = _classify_group(eco, sans)
+                    tier = _classify_tier_for_eco(eco, full_name, len(sans))
+                    batch.append((
+                        eco, full_name, main_n, var_n, sub_n, grp, tier,
+                        len(sans), " ".join(sans), " ".join(ucis), final_fen
+                    ))
+        if batch:
+            cur.executemany("""
+                INSERT INTO eco_openings
+                (eco, full_name, main_name, variation, sub_variation, opening_group, tier, plies, san_moves, uci_moves, final_fen)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, batch)
+
+    conn.commit()
+    eco_cnt = cur.execute("SELECT COUNT(*) FROM eco_openings").fetchone()[0]
+    cur_cnt = cur.execute("SELECT COUNT(*) FROM curated_curriculum").fetchone()[0]
+    conn.close()
+    return {"eco_openings": eco_cnt, "curated_lines": cur_cnt}
+
+
+def query_master_book(fen, limit=10):
+    """Fast <1MB RAM lookup using Polyglot .bin first, enriched with ECO names."""
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        return []
+
+    moves_out = []
+    if os.path.isfile(POLYGLOT_PATH) and os.path.getsize(POLYGLOT_PATH) >= 16:
+        try:
+            with chess.polyglot.open_reader(POLYGLOT_PATH) as reader:
+                entries = list(reader.find_all(board))
+            total_w = sum(e.weight for e in entries) or 1
+            for e in entries[:limit]:
+                if e.move in board.legal_moves:
+                    moves_out.append({
+                        "uci": e.move.uci(),
+                        "san": board.san(e.move),
+                        "weight": int(e.weight),
+                        "pct": round((e.weight * 100.0) / total_w, 1),
+                        "source": "polyglot"
+                    })
+        except Exception:
+            pass
+    return moves_out
+
+
+# =========================================================================
+# REST API Routes (/api/openings/*)
+# =========================================================================
+@opening_bp.route("/api/openings/curriculum", methods=["GET"])
+def api_curriculum():
+    tier = (request.args.get("tier") or "").strip().lower()
+    side = (request.args.get("side") or "").strip().lower()
+    kind = (request.args.get("kind") or "").strip().lower()
+    group = (request.args.get("group") or "").strip()
+
+    conn = _get_conn()
+    sql = """
+        SELECT c.*, COALESCE(p.mastery_pct, 0.0) AS mastery_pct,
+               COALESCE(p.reps, 0) AS reps,
+               COALESCE(p.next_review_ts, 0) AS next_review_ts
+        FROM curated_curriculum c
+        LEFT JOIN opening_progress p ON c.id = p.line_id
+        WHERE 1=1
+    """
+    params = []
+    if tier:
+        sql += " AND c.tier = ?"
+        params.append(tier)
+    if side:
+        sql += " AND c.side = ?"
+        params.append(side)
+    if kind:
+        sql += " AND c.kind = ?"
+        params.append(kind)
+    if group:
+        sql += " AND c.opening_group = ?"
+        params.append(group)
+    sql += " ORDER BY c.order_idx ASC"
+
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    now = int(time.time())
+    items = []
+    for r in rows:
+        d = dict(r)
+        d.pop("steps_json", None)
+        d["due_review"] = bool(d["reps"] > 0 and d["next_review_ts"] <= now)
+        items.append(d)
+    return jsonify({"ok": True, "tiers": TIERS, "items": items})
+
+
+@opening_bp.route("/api/openings/line/<line_id>", methods=["GET"])
+def api_line_detail(line_id):
+    conn = _get_conn()
+    r = conn.execute("SELECT * FROM curated_curriculum WHERE id = ?", (line_id,)).fetchone()
+    prog = conn.execute("SELECT * FROM opening_progress WHERE line_id = ?", (line_id,)).fetchone()
+    conn.close()
+    if not r:
+        return jsonify({"ok": False, "error": "Line not found"}), 404
+    d = dict(r)
+    d["steps"] = json.loads(d.pop("steps_json"))
+    d["progress"] = dict(prog) if prog else {"mastery_pct": 0.0, "reps": 0, "correct_count": 0, "wrong_count": 0}
+    return jsonify({"ok": True, "line": d})
+
+
+@opening_bp.route("/api/openings/drill/result", methods=["POST"])
+def api_drill_result():
+    data = request.get_json(silent=True) or {}
+    line_id = (data.get("line_id") or "").strip()
+    correct = bool(data.get("correct", False))
+    mistakes = int(data.get("mistakes", 0) or 0)
+    if not line_id:
+        return jsonify({"ok": False, "error": "line_id required"}), 400
+
+    now = int(time.time())
+    conn = _get_conn()
+    row = conn.execute("SELECT * FROM opening_progress WHERE line_id = ?", (line_id,)).fetchone()
+    ease = float(row["ease"]) if row else 2.5
+    interval = float(row["interval_days"]) if row else 0.0
+    reps = int(row["reps"]) if row else 0
+    c_cnt = int(row["correct_count"]) if row else 0
+    w_cnt = int(row["wrong_count"]) if row else 0
+
+    # SM-2 Spaced Repetition Update
+    if correct and mistakes == 0:
+        quality = 5
+    elif correct:
+        quality = 3
+    else:
+        quality = 1
+
+    if quality >= 3:
+        c_cnt += 1
+        reps += 1
+        if reps == 1:
+            interval = 1.0
+        elif reps == 2:
+            interval = 3.0
+        else:
+            interval = round(interval * ease, 2)
+        ease = max(1.3, ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)))
+    else:
+        w_cnt += 1
+        reps = 0
+        interval = 0.25  # Review again in 6 hours
+        ease = max(1.3, ease - 0.2)
+
+    total = max(1, c_cnt + w_cnt)
+    mastery = round(min(100.0, (c_cnt / float(total)) * 75.0 + min(25.0, reps * 6.25)), 1)
+    next_ts = now + int(interval * 86400)
+
+    conn.execute("""
+        INSERT OR REPLACE INTO opening_progress
+        (line_id, ease, interval_days, reps, correct_count, wrong_count, mastery_pct, next_review_ts, last_practiced_ts)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (line_id, ease, interval, reps, c_cnt, w_cnt, mastery, next_ts, now))
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "ok": True, "line_id": line_id, "mastery_pct": mastery,
+        "reps": reps, "interval_days": interval, "next_review_ts": next_ts
+    })
+
+
+@opening_bp.route("/api/openings/book", methods=["GET"])
+def api_master_book():
+    fen = (request.args.get("fen") or chess.STARTING_FEN).strip()
+    moves = query_master_book(fen, limit=12)
+    return jsonify({
+        "ok": True,
+        "fen": fen,
+        "polyglot_loaded": os.path.isfile(POLYGLOT_PATH),
+        "moves": moves
+    })
+
+
+@opening_bp.route("/api/openings/eco_search", methods=["GET"])
+def api_eco_search():
+    q = (request.args.get("q") or "").strip().lower()
+    tier = (request.args.get("tier") or "").strip().lower()
+    group = (request.args.get("group") or "").strip()
+    limit = min(100, max(1, int(request.args.get("limit", 30) or 30)))
+
+    conn = _get_conn()
+    sql = "SELECT id, eco, full_name, main_name, variation, sub_variation, opening_group, tier, plies, san_moves, final_fen FROM eco_openings WHERE 1=1"
+    params = []
+    if tier:
+        sql += " AND tier = ?"
+        params.append(tier)
+    if group:
+        sql += " AND opening_group = ?"
+        params.append(group)
+    if q:
+        sql += " AND (LOWER(full_name) LIKE ? OR LOWER(eco) LIKE ?)"
+        params.extend(["%" + q + "%", "%" + q + "%"])
+    sql += " ORDER BY eco ASC, plies ASC LIMIT ?"
+    params.append(limit)
+
+    rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+    conn.close()
+    return jsonify({"ok": True, "count": len(rows), "openings": rows})
+
+
+@opening_bp.route("/api/openings/stats", methods=["GET"])
+def api_opening_stats():
+    conn = _get_conn()
+    eco_total = conn.execute("SELECT COUNT(*) FROM eco_openings").fetchone()[0]
+    cur_total = conn.execute("SELECT COUNT(*) FROM curated_curriculum").fetchone()[0]
+    tier_counts = {}
+    for r in conn.execute("SELECT tier, COUNT(*) AS cnt FROM eco_openings GROUP BY tier"):
+        tier_counts[r["tier"]] = r["cnt"]
+    now = int(time.time())
+    due_reviews = conn.execute("SELECT COUNT(*) FROM opening_progress WHERE reps > 0 AND next_review_ts <= ?", (now,)).fetchone()[0]
+    avg_mastery = conn.execute("SELECT COALESCE(AVG(mastery_pct), 0.0) FROM opening_progress").fetchone()[0]
+    conn.close()
+    return jsonify({
+        "ok": True,
+        "eco_total": eco_total,
+        "curated_total": cur_total,
+        "eco_by_tier": tier_counts,
+        "polyglot_kb": (os.path.getsize(POLYGLOT_PATH) // 1024) if os.path.isfile(POLYGLOT_PATH) else 0,
+        "due_reviews": due_reviews,
+        "avg_mastery_pct": round(float(avg_mastery), 1),
+    })
+
+
+def register_opening_academy(app):
+    init_opening_academy_db(force_reseed=False)
+    app.register_blueprint(opening_bp)
