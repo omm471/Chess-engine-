@@ -1,0 +1,176 @@
+{
+  "pieces": [
+    {
+      "id": "chesscom_neo_wood",
+      "label": "Chess.com Neo Wood"
+    },
+    {
+      "id": "chesscom_glass",
+      "label": "Chess.com Glass"
+    },
+    {
+      "id": "chesscom_gothic",
+      "label": "Chess.com Gothic"
+    },
+    {
+      "id": "chesscom_wood",
+      "label": "Chess.com Wood"
+    },
+    {
+      "id": "chesscom_classic",
+      "label": "Chess.com Classic"
+    },
+    {
+      "id": "chesscom_3d_wood",
+      "label": "Chess.com 3D Wood"
+    },
+    {
+      "id": "chesscom_3d_staunton",
+      "label": "Chess.com 3D Staunton"
+    },
+    {
+      "id": "chesscom_icy_sea",
+      "label": "Chess.com Icy Sea"
+    },
+    {
+      "id": "chesscom_club",
+      "label": "Chess.com Club"
+    },
+    {
+      "id": "chesscom_tournament",
+      "label": "Chess.com Tournament"
+    },
+    {
+      "id": "chesscom_marble",
+      "label": "Chess.com Marble"
+    },
+    {
+      "id": "chesscom_bases",
+      "label": "Chess.com Bases"
+    },
+    {
+      "id": "chesscom_alpha",
+      "label": "Chess.com Alpha"
+    },
+    {
+      "id": "chesscom_modern",
+      "label": "Chess.com Modern"
+    },
+    {
+      "id": "chesscom_condal",
+      "label": "Chess.com Condal"
+    },
+    {
+      "id": "chesscom_cases",
+      "label": "Chess.com Cases"
+    },
+    {
+      "id": "chesscom_book",
+      "label": "Chess.com Book"
+    },
+    {
+      "id": "chesscom_3d_chesskid",
+      "label": "Chess.com 3D Chesskid"
+    },
+    {
+      "id": "chesscom_3d_plastic",
+      "label": "Chess.com 3D Plastic"
+    },
+    {
+      "id": "chesscom_8_bit",
+      "label": "Chess.com 8 Bit"
+    }
+  ],
+  "boards": [
+    {
+      "id": "chesscom_brown",
+      "file": "chesscom_brown.png",
+      "label": "Chess.com Brown"
+    },
+    {
+      "id": "chesscom_icy_sea",
+      "file": "chesscom_icy_sea.png",
+      "label": "Chess.com Icy Sea"
+    },
+    {
+      "id": "chesscom_walnut",
+      "file": "chesscom_walnut.png",
+      "label": "Chess.com Walnut"
+    },
+    {
+      "id": "chesscom_marble",
+      "file": "chesscom_marble.png",
+      "label": "Chess.com Marble"
+    },
+    {
+      "id": "chesscom_tournament",
+      "file": "chesscom_tournament.png",
+      "label": "Chess.com Tournament"
+    },
+    {
+      "id": "chesscom_glass",
+      "file": "chesscom_glass.png",
+      "label": "Chess.com Glass"
+    },
+    {
+      "id": "chesscom_stone",
+      "file": "chesscom_stone.png",
+      "label": "Chess.com Stone"
+    },
+    {
+      "id": "chesscom_dark_wood",
+      "file": "chesscom_dark_wood.png",
+      "label": "Chess.com Dark Wood"
+    },
+    {
+      "id": "chesscom_blue",
+      "file": "chesscom_blue.png",
+      "label": "Chess.com Blue"
+    },
+    {
+      "id": "chesscom_purple",
+      "file": "chesscom_purple.png",
+      "label": "Chess.com Purple"
+    },
+    {
+      "id": "chesscom_red",
+      "file": "chesscom_red.png",
+      "label": "Chess.com Red"
+    },
+    {
+      "id": "chesscom_tan",
+      "file": "chesscom_tan.png",
+      "label": "Chess.com Tan"
+    },
+    {
+      "id": "chesscom_sand",
+      "file": "chesscom_sand.png",
+      "label": "Chess.com Sand"
+    },
+    {
+      "id": "chesscom_4fs27",
+      "file": "chesscom_4fs27.png",
+      "label": "Chess.com 4Fs27"
+    },
+    {
+      "id": "chesscom_6m5lc",
+      "file": "chesscom_6m5lc.png",
+      "label": "Chess.com 6M5Lc"
+    },
+    {
+      "id": "chesscom_8_bit",
+      "file": "chesscom_8_bit.png",
+      "label": "Chess.com 8 Bit"
+    },
+    {
+      "id": "chesscom_9rdwe",
+      "file": "chesscom_9rdwe.png",
+      "label": "Chess.com 9Rdwe"
+    },
+    {
+      "id": "chesscom_bases",
+      "file": "chesscom_bases.png",
+      "label": "Chess.com Bases"
+    }
+  ]
+}

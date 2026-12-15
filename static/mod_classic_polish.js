@@ -396,11 +396,21 @@
   });
 })();
 
-
-// --- F. Universal Offline Piece Loader v8 (Main Board + Opening Explorer) ---
+// --- F. Official Chess.com Pieces & Boards + Distinct Offline Styles (v9) ---
 (function () {
-  if (window.__jcPieceLoaderV8) return;
-  window.__jcPieceLoaderV8 = true;
+  if (window.__jcAssetLoaderV9) return;
+  window.__jcAssetLoaderV9 = true;
+
+  var CATALOG = {"pieces": [], "boards": []};
+  fetch("/static/chesscom_assets_catalog.json?v=9")
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && Array.isArray(d.pieces)) CATALOG.pieces = d.pieces;
+      if (d && Array.isArray(d.boards)) CATALOG.boards = d.boards;
+      bindDropdowns();
+      applySelectedAssets();
+    })
+    .catch(function () {});
 
   var ALT_TO_CODE = {
     K: "wK", Q: "wQ", R: "wR", B: "wB", N: "wN", P: "wP",
@@ -418,109 +428,183 @@
     return "";
   }
 
-  function styleToFolder(val) {
+  function styleToFolderAndExt(val) {
     var s = (val || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    if (!s || /blindfold/i.test(s) || s === "classic_offline" || s === "offline_classic" || s === "classic") {
+      return null;
+    }
+    if (s.indexOf("chesscom_") === 0) {
+      return { folder: s, ext: ".png" };
+    }
     var map = {
-      classic_neo: "classic_neo", neo: "classic_neo",
-      chessis: "chessis", cburnett: "cburnett", merida: "merida",
-      "3d_staunton": "3d_staunton", staunton: "3d_staunton",
-      alpha: "alpha", chessnut: "chessnut", companion: "companion",
-      alfonso: "cardinal", chesscases: "cardinal", cute: "cardinal"
+      classic_neo: "classic_neo",
+      chessis: "chessis",
+      cburnett: "cburnett",
+      merida: "merida",
+      "3d_staunton": "3d_staunton",
+      alfonso: "alfonso",
+      alpha: "alpha",
+      chesscases: "chesscases",
+      chessnut: "chessnut",
+      companion: "companion",
+      cute: "cute",
+      fantasy: "fantasy",
+      kosal: "kosal",
+      leipzig: "leipzig",
+      pirat: "pirat",
+      regular: "regular"
     };
-    return map[s] || "classic_neo";
+    return { folder: map[s] || "chesscom_neo", ext: ".svg" };
   }
 
-  function findPieceSelect() {
+  function findDropdowns() {
+    var pieceSel = null, boardSel = null;
     var sels = document.querySelectorAll("select");
     for (var i = 0; i < sels.length; i++) {
-      for (var j = 0; j < sels[i].options.length; j++) {
-        var t = (sels[i].options[j].textContent || "").trim();
-        if (t === "Merida" || t === "Chessis" || t === "Classic (Offline)") return sels[i];
+      var opts = Array.prototype.map.call(sels[i].options, function (o) { return (o.textContent || "").trim(); });
+      if (opts.indexOf("Merida") !== -1 || opts.indexOf("Chessis") !== -1 || opts.indexOf("Classic (Offline)") !== -1) {
+        pieceSel = sels[i];
+      } else if (opts.indexOf("Classic Green") !== -1 || opts.some(function (t) { return /Walnut|Icy Sea|Tournament|Green/i.test(t); })) {
+        boardSel = sels[i];
       }
     }
-    return null;
+    return { pieceSel: pieceSel, boardSel: boardSel };
   }
 
-  function getActiveOfflineFolder() {
-    var sel = findPieceSelect();
-    var val = sel ? sel.value : (localStorage.getItem("jc_last_piece_style") || "");
-    if (!val || /blindfold/i.test(val)) return null;
-    if (/classic_offline|offline_classic|^classic$/i.test(val)) return null;
-    return styleToFolder(val);
+  function bindDropdowns() {
+    var dd = findDropdowns();
+
+    // 1. Add Official Chess.com Piece Sets optgroup to Piece Style dropdown
+    if (dd.pieceSel && CATALOG.pieces.length > 0 && !dd.pieceSel.querySelector('optgroup[data-jc="chesscom"]')) {
+      var prev = dd.pieceSel.value;
+      var grp = document.createElement("optgroup");
+      grp.label = "★ Chess.com Official (Offline)";
+      grp.setAttribute("data-jc", "chesscom");
+      CATALOG.pieces.forEach(function (item) {
+        var opt = document.createElement("option");
+        opt.value = item.id;
+        opt.textContent = item.label;
+        grp.appendChild(opt);
+      });
+      dd.pieceSel.insertBefore(grp, dd.pieceSel.firstChild);
+      var savedP = localStorage.getItem("jc_last_piece_style");
+      if (savedP && dd.pieceSel.querySelector('option[value="' + savedP + '"]')) {
+        dd.pieceSel.value = savedP;
+      } else if (prev) {
+        dd.pieceSel.value = prev;
+      }
+    }
+
+    if (dd.pieceSel && !dd.pieceSel.__jcBoundV9) {
+      dd.pieceSel.__jcBoundV9 = true;
+      dd.pieceSel.addEventListener("change", function () {
+        localStorage.setItem("jc_last_piece_style", dd.pieceSel.value);
+        setTimeout(applySelectedAssets, 50);
+      });
+    }
+
+    // 2. Add Official Chess.com Board Textures optgroup to Board Theme dropdown
+    if (dd.boardSel && CATALOG.boards.length > 0 && !dd.boardSel.querySelector('optgroup[data-jc="chesscom-boards"]')) {
+      var prevB = dd.boardSel.value;
+      var bgrp = document.createElement("optgroup");
+      bgrp.label = "★ Chess.com Boards (Offline)";
+      bgrp.setAttribute("data-jc", "chesscom-boards");
+      CATALOG.boards.forEach(function (item) {
+        var opt = document.createElement("option");
+        opt.value = item.id;
+        opt.textContent = item.label;
+        bgrp.appendChild(opt);
+      });
+      dd.boardSel.insertBefore(bgrp, dd.boardSel.firstChild);
+      var savedB = localStorage.getItem("jc_last_board_style");
+      if (savedB && dd.boardSel.querySelector('option[value="' + savedB + '"]')) {
+        dd.boardSel.value = savedB;
+      } else if (prevB) {
+        dd.boardSel.value = prevB;
+      }
+    }
+
+    if (dd.boardSel && !dd.boardSel.__jcBoardBoundV9) {
+      dd.boardSel.__jcBoardBoundV9 = true;
+      dd.boardSel.addEventListener("change", function () {
+        localStorage.setItem("jc_last_board_style", dd.boardSel.value);
+        setTimeout(applySelectedBoardTexture, 50);
+      });
+    }
   }
 
-  function repairAllVisiblePieces(forceNeo) {
-    var folder = forceNeo ? "classic_neo" : getActiveOfflineFolder();
-    if (!folder) return;
+  function applySelectedBoardTexture() {
+    var dd = findDropdowns();
+    var bVal = dd.boardSel ? dd.boardSel.value : (localStorage.getItem("jc_last_board_style") || "");
+    var styleTag = document.getElementById("jc-chesscom-board-tex");
+    if (!bVal || bVal.indexOf("chesscom_") !== 0) {
+      if (styleTag) styleTag.remove();
+      return;
+    }
+    var texUrl = "/static/boards/" + bVal + ".png";
+    if (!styleTag) {
+      styleTag = document.createElement("style");
+      styleTag.id = "jc-chesscom-board-tex";
+      document.head.appendChild(styleTag);
+    }
+    styleTag.textContent =
+      '#myBoard .board-b72b1 {' +
+      '  background-image: url("' + texUrl + '") !important;' +
+      '  background-size: 100% 100% !important;' +
+      '  background-repeat: no-repeat !important;' +
+      '}' +
+      '#myBoard .white-1e1d7, #myBoard .black-3c85d {' +
+      '  background-color: transparent !important;' +
+      '}';
+  }
+
+  function applySelectedAssets() {
+    applySelectedBoardTexture();
+    var dd = findDropdowns();
+    var val = dd.pieceSel ? dd.pieceSel.value : (localStorage.getItem("jc_last_piece_style") || "");
+    var spec = styleToFolderAndExt(val);
+    if (!spec) return;
+
     var imgs = document.querySelectorAll("img");
     for (var i = 0; i < imgs.length; i++) {
       var img = imgs[i];
       var code = getPieceCodeFromImg(img);
       if (!code) continue;
       var src = img.getAttribute("src") || "";
-      if (src.indexOf("data:image/") === 0 && !forceNeo) continue;
-      var target = "/static/pieces/" + folder + "/" + code + ".svg";
-      // Replace if broken OR if user selected Neo Classic / non-classic offline folder
-      var isBroken = img.complete && img.naturalWidth === 0;
-      if (forceNeo || isBroken || (src.indexOf("/static/pieces/" + folder + "/") === -1 && src.indexOf("data:image/") !== 0)) {
-        if (src !== target) img.setAttribute("src", target);
+      if (src.indexOf("data:image/") === 0 && spec.folder !== "classic_neo" && spec.folder.indexOf("chesscom_") !== 0) {
+        continue;
+      }
+      var target = "/static/pieces/" + spec.folder + "/" + code + spec.ext;
+      if (src !== target) {
+        img.setAttribute("src", target);
       }
     }
   }
 
-  // Catch ANY broken piece image immediately (Main Board + Opening Explorer)
+  // Fallback ONLY if an online asset ever fails to load
   window.addEventListener("error", function (e) {
     var img = e.target;
-    if (!img || img.tagName !== "IMG" || img.dataset.jcFixedV8) return;
+    if (!img || img.tagName !== "IMG" || img.dataset.jcFixedV9) return;
     var code = getPieceCodeFromImg(img);
     if (!code) return;
-    var folder = getActiveOfflineFolder() || "classic_neo";
-    img.dataset.jcFixedV8 = "1";
-    img.setAttribute("src", "/static/pieces/" + folder + "/" + code + ".svg");
+    img.dataset.jcFixedV9 = "1";
+    img.setAttribute("src", "/static/pieces/chesscom_neo/" + code + ".png");
   }, true);
-
-  function bindPieceDropdownCleanly() {
-    var sel = findPieceSelect();
-    if (!sel) return;
-    var prevVal = sel.value;
-    if (!sel.querySelector('option[value="classic_neo"]')) {
-      var opt = document.createElement("option");
-      opt.value = "classic_neo";
-      opt.textContent = "Neo Classic (Offline)";
-      sel.appendChild(opt);
-      // Restore previous real selection so browser doesn't falsely show Neo
-      if (prevVal) sel.value = prevVal;
-    }
-    if (!sel.__jcV8Bound) {
-      sel.__jcV8Bound = true;
-      var saved = localStorage.getItem("jc_last_piece_style");
-      if (saved === "classic_neo") sel.value = "classic_neo";
-      sel.addEventListener("change", function () {
-        localStorage.setItem("jc_last_piece_style", sel.value);
-        localStorage.setItem("jc_use_neo_offline", sel.value === "classic_neo" ? "1" : "0");
-        setTimeout(function () { repairAllVisiblePieces(sel.value === "classic_neo"); }, 60);
-      });
-    }
-  }
 
   document.addEventListener("click", function (e) {
     var btn = e.target && e.target.closest("button");
     if (!btn) return;
     if (/Save & Apply/i.test((btn.textContent || "").trim())) {
-      var sel = findPieceSelect();
-      if (sel) {
-        localStorage.setItem("jc_last_piece_style", sel.value);
-        localStorage.setItem("jc_use_neo_offline", sel.value === "classic_neo" ? "1" : "0");
-        setTimeout(function () { repairAllVisiblePieces(sel.value === "classic_neo"); }, 100);
-        setTimeout(function () { repairAllVisiblePieces(sel.value === "classic_neo"); }, 350);
-      }
+      var dd = findDropdowns();
+      if (dd.pieceSel) localStorage.setItem("jc_last_piece_style", dd.pieceSel.value);
+      if (dd.boardSel) localStorage.setItem("jc_last_board_style", dd.boardSel.value);
+      setTimeout(applySelectedAssets, 90);
+      setTimeout(applySelectedAssets, 320);
     }
   }, true);
 
   setInterval(function () {
-    bindPieceDropdownCleanly();
-    var sel = findPieceSelect();
-    var isNeo = (sel && sel.value === "classic_neo") || localStorage.getItem("jc_last_piece_style") === "classic_neo";
-    repairAllVisiblePieces(isNeo);
+    bindDropdowns();
+    applySelectedAssets();
   }, 450);
 })();
