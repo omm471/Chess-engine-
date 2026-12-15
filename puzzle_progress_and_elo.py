@@ -1,7 +1,24 @@
 # -*- coding: utf-8 -*-
+"""
+Johnny Chess - Puzzle progress, counters and Glicko-2 puzzle rating (v7 / Phase 1)
+Python 3.7+ stdlib + sqlite3 only.
+
+IMPORTANT: this module only ever writes PUZZLE rating (user_puzzle_tracker.db and the
+legacy puzzle_elo columns). It never touches the Main Game Elo store.
+"""
 import os, json, sqlite3, threading, time
-from adaptive_chess_algorithm import get_play_mode, record_adaptive_puzzle, get_adaptive_summary
-from flask import request, jsonify
+from adaptive_chess_algorithm import (
+    get_play_mode, record_adaptive_puzzle, get_adaptive_summary,
+    recommend_next_puzzle_plan, rate_puzzle_attempt, is_in_review_queue,
+    expand_rd, PROVISIONAL_RD, RD_DEFAULT, RD_MIN, RD_MAX, VOL_DEFAULT, TAU_DEFAULT,
+    GLICKO_DEFAULT_RATING,
+)
+
+try:
+    from flask import request, jsonify
+except ImportError:  # allows py_compile / unit tests without Flask installed
+    request = None
+    jsonify = None
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BUNDLE_DIR = os.path.join(BASE_DIR, "puzzles_bundle")
@@ -17,8 +34,10 @@ TRACK_META = [
     ("grandmaster",  "Grandmaster",  "2400-3200+", 2400, 4000),
 ]
 
-_LOCK = threading.Lock()
-_LAST_PUZZLE = {"id": None, "rating": None, "mode": "rated", "track": None, "band": None}
+_LOCK = threading.RLock()
+_READY = {"path": None}
+_LAST_PUZZLE = {"id": None, "rating": None, "mode": "rated", "track": None, "band": None,
+                "themes": "", "loaded_ts": 0}
 _FOLDER_TOTALS = None
 
 
@@ -69,48 +88,69 @@ def _sync_legacy_elo(new_elo, streak):
                 pass
 
 
+def _add_col(cur, table, col, decl):
+    cur.execute("PRAGMA table_info(%s)" % table)
+    if col in [c[1] for c in cur.fetchall()]:
+        return False
+    cur.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, decl))
+    return True
+
+
 def _init_db():
-    conn = sqlite3.connect(TRACKER_DB)
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS solved_puzzles (
-                puzzle_id TEXT PRIMARY KEY,
-                track TEXT NOT NULL,
-                rating INTEGER NOT NULL,
-                band INTEGER NOT NULL DEFAULT 1200,
-                solved_at INTEGER NOT NULL
-            )
-        """)
-        cur.execute("PRAGMA table_info(solved_puzzles)")
-        if "band" not in [c[1] for c in cur.fetchall()]:
-            cur.execute("ALTER TABLE solved_puzzles ADD COLUMN band INTEGER NOT NULL DEFAULT 1200")
-            cur.execute("UPDATE solved_puzzles SET band = MAX(400, MIN(2900, (rating / 100) * 100))")
+    if _READY["path"] == TRACKER_DB and os.path.isfile(TRACKER_DB):
+        return
+    with _LOCK:
+        conn = sqlite3.connect(TRACKER_DB, timeout=10)
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS solved_puzzles (
+                    puzzle_id TEXT PRIMARY KEY,
+                    track TEXT NOT NULL,
+                    rating INTEGER NOT NULL,
+                    band INTEGER NOT NULL DEFAULT 1200,
+                    solved_at INTEGER NOT NULL
+                )
+            """)
+            if _add_col(cur, "solved_puzzles", "band", "INTEGER NOT NULL DEFAULT 1200"):
+                cur.execute("UPDATE solved_puzzles SET band = MAX(400, MIN(2900, (rating / 100) * 100))")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_solved_band ON solved_puzzles(band)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_solved_track ON solved_puzzles(track)")
 
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS user_rating_state (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                elo INTEGER NOT NULL DEFAULT 1200,
-                best_elo INTEGER NOT NULL DEFAULT 1200,
-                rated_count INTEGER NOT NULL DEFAULT 0,
-                solved_attempts INTEGER NOT NULL DEFAULT 0,
-                failed_attempts INTEGER NOT NULL DEFAULT 0,
-                streak INTEGER NOT NULL DEFAULT 0,
-                last_delta INTEGER NOT NULL DEFAULT 0,
-                points INTEGER NOT NULL DEFAULT 0
-            )
-        """)
-        cur.execute("PRAGMA table_info(user_rating_state)")
-        rcols = [c[1] for c in cur.fetchall()]
-        if "last_delta" not in rcols:
-            cur.execute("ALTER TABLE user_rating_state ADD COLUMN last_delta INTEGER NOT NULL DEFAULT 0")
-        if "points" not in rcols:
-            cur.execute("ALTER TABLE user_rating_state ADD COLUMN points INTEGER NOT NULL DEFAULT 0")
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS user_rating_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    elo INTEGER NOT NULL DEFAULT 1200,
+                    best_elo INTEGER NOT NULL DEFAULT 1200,
+                    rated_count INTEGER NOT NULL DEFAULT 0,
+                    solved_attempts INTEGER NOT NULL DEFAULT 0,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    streak INTEGER NOT NULL DEFAULT 0,
+                    last_delta INTEGER NOT NULL DEFAULT 0,
+                    points INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+            _add_col(cur, "user_rating_state", "last_delta", "INTEGER NOT NULL DEFAULT 0")
+            _add_col(cur, "user_rating_state", "points", "INTEGER NOT NULL DEFAULT 0")
 
-        cur.execute("INSERT OR IGNORE INTO user_rating_state (id, elo, best_elo, points) VALUES (1, 1200, 1200, 0)")
-        conn.commit()
-    finally:
-        conn.close()
+            # ---- Glicko-2 migration (existing Elo history is preserved) ----
+            added_rd = _add_col(cur, "user_rating_state", "rd", "REAL NOT NULL DEFAULT 250.0")
+            _add_col(cur, "user_rating_state", "volatility", "REAL NOT NULL DEFAULT 0.06")
+            _add_col(cur, "user_rating_state", "tau", "REAL NOT NULL DEFAULT 0.5")
+            _add_col(cur, "user_rating_state", "last_rated_ts", "INTEGER NOT NULL DEFAULT 0")
+            _add_col(cur, "user_rating_state", "rating_f", "REAL NOT NULL DEFAULT 1200.0")
+
+            cur.execute("INSERT OR IGNORE INTO user_rating_state (id, elo, best_elo, points) VALUES (1, 1200, 1200, 0)")
+            if added_rd:
+                # Experienced users start with a tighter RD than brand-new players
+                cur.execute("""UPDATE user_rating_state SET
+                               rating_f = elo * 1.0,
+                               rd = MAX(60.0, MIN(250.0, 250.0 - 4.0 * rated_count)),
+                               last_rated_ts = ?""", (int(time.time()),))
+            conn.commit()
+        finally:
+            conn.close()
+        _READY["path"] = TRACKER_DB
 
 
 def _count_db_rows(db_path):
@@ -207,6 +247,9 @@ def get_folder_totals(force_refresh=False):
         return _FOLDER_TOTALS
 
 
+# --------------------------------------------------------------------------
+# Rating helpers (kept for backward compatibility with older callers)
+# --------------------------------------------------------------------------
 def get_k_factor(user_elo, rated_count):
     if rated_count < 30:
         return 40
@@ -216,28 +259,35 @@ def get_k_factor(user_elo, rated_count):
 
 
 def compute_dynamic_elo(user_elo, puzzle_elo, solved, rated_count=30, hint_count=0):
-    k = get_k_factor(user_elo, rated_count)
-    expected = 1.0 / (1.0 + (10.0 ** ((puzzle_elo - user_elo) / 400.0)))
-    score = 1.0 if solved else 0.0
-    delta = int(round(k * (score - expected)))
-    if solved:
-        if hint_count >= 3:
-            delta = 0  # Full arrow reveal = practice only, no free Elo inflation
-        elif hint_count == 2:
-            delta = max(1, delta // 4)
-        elif hint_count == 1:
-            delta = max(2, delta // 2)
-        else:
-            delta = max(3, delta)
-    else:
-        delta = min(-3, delta)
-    new_elo = max(400, int(user_elo + delta))
-    return new_elo, delta, k
+    """Backward-compatible wrapper, now powered by Glicko-2. Returns (new_elo, delta, k)."""
+    rd = max(60.0, min(250.0, 250.0 - 4.0 * int(rated_count or 0)))
+    res = rate_puzzle_attempt(user_elo, rd, VOL_DEFAULT, solved, int(hint_count or 0),
+                              puzzle_elo, TAU_DEFAULT, 0)
+    new_elo = max(400, int(round(res["rating"])))
+    return new_elo, res["delta"], get_k_factor(user_elo, rated_count)
 
 
-def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manual=False, themes='', time_sec=0):
+def _read_rating_row(cur):
+    cur.execute("""SELECT elo, best_elo, rated_count, solved_attempts, failed_attempts, streak,
+                          last_delta, points, rating_f, rd, volatility, tau, last_rated_ts
+                   FROM user_rating_state WHERE id=1""")
+    return cur.fetchone()
+
+
+def _effective_rd(rd, vol, last_ts, now=None):
+    now = int(now if now is not None else time.time())
+    idle = max(0.0, (now - int(last_ts)) / 86400.0) if last_ts else 0.0
+    return expand_rd(rd, vol, idle)
+
+
+# --------------------------------------------------------------------------
+# Recording
+# --------------------------------------------------------------------------
+def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manual=False,
+                        themes='', time_sec=0, rated_manual=False):
     _init_db()
     if get_play_mode() == "guest":
+        # GUEST: absolutely no writes. Everything below is read-only.
         return {
             "ok": True,
             "guest_mode": True,
@@ -251,6 +301,8 @@ def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manua
         p_rating = int(puzzle_rating)
     except Exception:
         p_rating = int(_LAST_PUZZLE.get("rating") or 1200)
+    hc = max(0, min(3, int(hint_count or 0)))
+    solved = bool(solved)
     track = rating_to_track(p_rating)
     band = rating_to_band(p_rating)
     pid = str(puzzle_id or ("p_%d_%d" % (p_rating, int(time.time()))))
@@ -260,8 +312,11 @@ def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manua
     _LAST_PUZZLE["track"] = track
     _LAST_PUZZLE["band"] = band
 
+    was_in_review = is_in_review_queue(pid)
+    now = int(time.time())
+
     with _LOCK:
-        conn = sqlite3.connect(TRACKER_DB)
+        conn = sqlite3.connect(TRACKER_DB, timeout=10)
         try:
             cur = conn.cursor()
             already_solved = False
@@ -271,24 +326,35 @@ def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manua
                 if not already_solved:
                     cur.execute(
                         "INSERT INTO solved_puzzles (puzzle_id, track, rating, band, solved_at) VALUES (?, ?, ?, ?, ?)",
-                        (pid, track, p_rating, band, int(time.time()))
+                        (pid, track, p_rating, band, now)
                     )
 
-            cur.execute("SELECT elo, best_elo, rated_count, solved_attempts, failed_attempts, streak, points FROM user_rating_state WHERE id=1")
-            elo, best_elo, rated_cnt, s_att, f_att, streak, pts = cur.fetchone()
+            (elo, best_elo, rated_cnt, s_att, f_att, streak, _ld, pts,
+             rating_f, rd, vol, tau, last_ts) = _read_rating_row(cur)
+            old_elo = elo
 
-            if is_manual or already_solved:
-                new_elo, delta, k = elo, 0, get_k_factor(elo, rated_cnt)
-            else:
-                new_elo, delta, k = compute_dynamic_elo(elo, p_rating, solved, rated_cnt, int(hint_count or 0))
-                rated_cnt += 1
-                best_elo = max(best_elo, new_elo)
+            # Rated only when: auto mode (or opted-in manual), a first-time attempt,
+            # and not a spaced-review replay (prevents Elo farming).
+            rated_flag = (not is_manual or bool(rated_manual)) and (not already_solved) and (not was_in_review)
+            delta, unrated, score, k_equiv = 0, False, None, get_k_factor(elo, rated_cnt)
+            if rated_flag:
+                res = rate_puzzle_attempt(rating_f, rd, vol, solved, hc, p_rating, tau, last_ts, now)
+                unrated = res["unrated"]
+                score = res["score"]
+                delta = res["delta"]
+                if not unrated:
+                    rating_f, rd, vol = res["rating"], res["rd"], res["vol"]
+                    last_ts = now
+                    rated_cnt += 1
+                    elo = int(round(rating_f))
+                    best_elo = max(best_elo, elo)
+            new_elo = elo
 
             pts_gain = 0
             if solved and not already_solved:
                 s_att += 1
                 streak += 1
-                base_pts = 15 if int(hint_count or 0) == 0 else (8 if int(hint_count or 0) == 1 else 3)
+                base_pts = 15 if hc == 0 else (8 if hc == 1 else 3)
                 pts_gain = base_pts + min(25, streak * 2)
                 pts += pts_gain
             elif not solved:
@@ -297,21 +363,37 @@ def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manua
 
             cur.execute("""
                 UPDATE user_rating_state
-                SET elo=?, best_elo=?, rated_count=?, solved_attempts=?, failed_attempts=?, streak=?, last_delta=?, points=?
+                SET elo=?, best_elo=?, rated_count=?, solved_attempts=?, failed_attempts=?, streak=?,
+                    last_delta=?, points=?, rating_f=?, rd=?, volatility=?, last_rated_ts=?
                 WHERE id=1
-            """, (new_elo, best_elo, rated_cnt, s_att, f_att, streak, delta, pts))
+            """, (new_elo, best_elo, rated_cnt, s_att, f_att, streak, delta, pts,
+                  rating_f, rd, vol, last_ts))
             conn.commit()
         finally:
             conn.close()
 
-    if not is_manual and not already_solved:
+    if rated_flag and not unrated:
         _sync_legacy_elo(new_elo, streak)
 
-    if not is_manual and not already_solved:
+    # Brain learns from every serious attempt, except a pure replay of an already-solved puzzle.
+    algo_res = {}
+    if not (already_solved and solved and not was_in_review):
         try:
-            record_adaptive_puzzle(pid, p_rating, elo, new_elo, themes, solved, hint_count, time_sec)
+            if not themes and _LAST_PUZZLE.get("id") == pid:
+                themes = _LAST_PUZZLE.get("themes") or ''
+            algo_res = record_adaptive_puzzle(pid, p_rating, old_elo, new_elo, themes, solved, hc,
+                                              time_sec, rated=rated_flag, manual=bool(is_manual),
+                                              track=track, band=band, score=score)
         except Exception:
-            pass
+            algo_res = {}
+
+    unrated_reason = None
+    if not rated_flag:
+        unrated_reason = ("manual_practice" if is_manual and not rated_manual else
+                          "already_solved" if already_solved else
+                          "review_attempt" if was_in_review else None)
+    elif unrated:
+        unrated_reason = "hint3_reveal"
 
     return {
         "ok": True,
@@ -320,20 +402,29 @@ def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manua
         "track": track,
         "band": band,
         "puzzle_rating": p_rating,
-        "solved": bool(solved),
+        "solved": solved,
         "already_solved": already_solved,
-        "hint_count": int(hint_count or 0),
-        "old_elo": elo,
+        "hint_count": hc,
+        "old_elo": old_elo,
         "new_elo": new_elo,
+        "rating": round(rating_f, 1),
+        "rd": round(_effective_rd(rd, vol, last_ts, now), 1),
+        "volatility": round(vol, 5),
         "delta": delta,
+        "score": score,
+        "rated": bool(rated_flag and not unrated),
+        "unrated_reason": unrated_reason,
         "points": pts,
         "points_gain": pts_gain,
-        "k_factor": k,
         "streak": streak,
+        "algo": algo_res,
         "stats": get_progress_stats(active_rating=p_rating)
     }
 
 
+# --------------------------------------------------------------------------
+# Stats (counters + Glicko state + brain summary)
+# --------------------------------------------------------------------------
 def get_progress_stats(active_track=None, active_band=None, active_rating=None):
     _init_db()
     totals = get_folder_totals()
@@ -341,7 +432,7 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
     b_counts = totals.get("bands", {})
     total_all = int(totals.get("total", 0))
 
-    conn = sqlite3.connect(TRACKER_DB)
+    conn = sqlite3.connect(TRACKER_DB, timeout=10)
     try:
         cur = conn.cursor()
         cur.execute("SELECT track, COUNT(*) FROM solved_puzzles GROUP BY track")
@@ -350,12 +441,16 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
         solved_by_band = {str(row[0]): int(row[1]) for row in cur.fetchall()}
         cur.execute("SELECT COUNT(*) FROM solved_puzzles")
         total_solved = int(cur.fetchone()[0])
-        cur.execute("SELECT elo, best_elo, rated_count, solved_attempts, failed_attempts, streak, last_delta, points FROM user_rating_state WHERE id=1")
-        elo, best_elo, rated_cnt, s_att, f_att, streak, last_delta, pts = cur.fetchone()
+        (elo, best_elo, rated_cnt, s_att, f_att, streak, last_delta, pts,
+         rating_f, rd, vol, tau, last_ts) = _read_rating_row(cur)
     finally:
         conn.close()
 
+    now = int(time.time())
+    rd_eff = _effective_rd(rd, vol, last_ts, now)   # read-only idle expansion
+
     tracks_list = []
+    flat_bands = []
     for key, label, rng, lo, hi in TRACK_META:
         tot = int(t_counts.get(key, 0))
         sol = int(solved_by_track.get(key, 0))
@@ -365,14 +460,16 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
             bs = str(bv)
             btot = int(b_counts.get(bs, 0))
             bsol = int(solved_by_band.get(bs, 0))
+            entry = {
+                "band": bv,
+                "label": "%d Elo" % bv,
+                "solved": bsol,
+                "total": btot,
+                "pct": round((bsol * 100.0 / btot), 4) if btot > 0 else 0.0
+            }
+            flat_bands.append(entry)
             if btot > 0 or bsol > 0:
-                sub_bands.append({
-                    "band": bv,
-                    "label": "%d Elo" % bv,
-                    "solved": bsol,
-                    "total": btot,
-                    "pct": round((bsol * 100.0 / btot), 4) if btot > 0 else 0.0
-                })
+                sub_bands.append(entry)
         tracks_list.append({
             "key": key,
             "label": label,
@@ -383,7 +480,6 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
             "bands": sub_bands
         })
 
-    # Determine real current puzzle rating from UI query param -> last fetched puzzle -> user elo
     cur_p_rating = None
     for cand in (active_rating, active_band, _LAST_PUZZLE.get("rating"), elo):
         if cand is not None:
@@ -403,9 +499,12 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
     act_band_tot = int(b_counts.get(str(act_band_val), 0))
     act_band_sol = int(solved_by_band.get(str(act_band_val), 0))
 
-    k_now = get_k_factor(elo, rated_cnt)
-    _, win_delta, _ = compute_dynamic_elo(elo, cur_p_rating, True, rated_cnt, 0)
-    _, loss_delta, _ = compute_dynamic_elo(elo, cur_p_rating, False, rated_cnt, 0)
+    pv_win = rate_puzzle_attempt(rating_f, rd_eff, vol, True, 0, cur_p_rating, tau, 0, now)
+    pv_loss = rate_puzzle_attempt(rating_f, rd_eff, vol, False, 0, cur_p_rating, tau, 0, now)
+    win_delta, loss_delta = pv_win["delta"], pv_loss["delta"]
+    k_now = int(abs(win_delta) + abs(loss_delta))   # win gain + loss cost ~ effective K
+
+    algo = get_adaptive_summary(elo, rd=round(rd_eff, 1))
 
     return {
         "ok": True,
@@ -414,6 +513,10 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
         "total_puzzles": total_all,
         "total_pct": round((total_solved * 100.0 / total_all), 5) if total_all > 0 else 0.0,
         "elo": elo,
+        "rating": round(rating_f, 1),
+        "rd": round(rd_eff, 1),
+        "volatility": round(vol, 5),
+        "provisional": bool(rd_eff >= PROVISIONAL_RD),
         "best_elo": best_elo,
         "points": pts if pts > 0 else (total_solved * 15),
         "last_delta": last_delta,
@@ -441,9 +544,25 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
             "pct": round((act_band_sol * 100.0 / act_band_tot), 4) if act_band_tot > 0 else 0.0
         },
         "tracks": tracks_list,
-        "play_mode": get_play_mode(),
-        "algo": get_adaptive_summary(elo)
+        "bands": flat_bands,
+        "play_mode": algo.get("mode", get_play_mode()),
+        "tilt_or_flow_state": algo.get("tilt_or_flow_state", "normal"),
+        "due_reviews_count": algo.get("due_reviews_count", 0),
+        "weak_topics": algo.get("weak_topics", []),
+        "strong_topics": algo.get("strong_topics", []),
+        "next_recommendation_reason": algo.get("next_recommendation_reason", ""),
+        "algo": algo
     }
+
+
+# --------------------------------------------------------------------------
+# Flask hooks
+# --------------------------------------------------------------------------
+def _to_int(v, default=0):
+    try:
+        return int(v)
+    except Exception:
+        return default
 
 
 def register_progress_and_elo_hooks(app):
@@ -466,10 +585,42 @@ def register_progress_and_elo_hooks(app):
         if not rating:
             return jsonify({"ok": False, "error": "Missing puzzle rating"}), 400
         solved = bool(data.get("solved", False))
-        hint_count = int(data.get("hint_count", 1 if data.get("hint_used") else 0))
+        hint_count = _to_int(data.get("hint_count", 1 if data.get("hint_used") else 0))
         mode = str(data.get("mode", "rated")).lower()
-        is_manual = mode in ("manual", "practice", "track") or bool(data.get("unrated", False))
-        return jsonify(record_puzzle_event(pid, rating, solved, hint_count, is_manual, themes=data.get('themes', ''), time_sec=data.get('time_sec', 0)))
+        rated_manual = (mode == "manual_rated") or bool(data.get("rated_manual", False))
+        is_manual = mode in ("manual", "practice", "track", "manual_rated") or bool(data.get("unrated", False))
+        themes = data.get("themes", "")
+        time_sec = _to_int(data.get("time_sec", 0))
+        if str(pid) == str(_LAST_PUZZLE.get("id")):
+            if not themes:
+                themes = _LAST_PUZZLE.get("themes", "")
+            if time_sec <= 0 and _LAST_PUZZLE.get("loaded_ts"):
+                gap = int(time.time()) - int(_LAST_PUZZLE["loaded_ts"])
+                if 0 < gap <= 600:
+                    time_sec = gap
+        return jsonify(record_puzzle_event(pid, rating, solved, hint_count, is_manual,
+                                           themes=themes, time_sec=time_sec,
+                                           rated_manual=rated_manual))
+
+    @app.route("/api/algo/plan", methods=["GET"])
+    def api_algo_plan():
+        _init_db()
+        conn = sqlite3.connect(TRACKER_DB, timeout=10)
+        try:
+            row = _read_rating_row(conn.cursor())
+        finally:
+            conn.close()
+        rating_f, rd, vol, last_ts = row[8], row[9], row[10], row[12]
+        manual = None
+        m_track = request.args.get("manual_track")
+        m_band = request.args.get("manual_band")
+        m_theme = request.args.get("manual_theme")
+        if m_track or m_band or m_theme:
+            manual = {"track": m_track, "band": m_band, "theme": m_theme,
+                      "rated": request.args.get("manual_rated") == "1"}
+        plan = recommend_next_puzzle_plan(rating_f, rd=round(_effective_rd(rd, vol, last_ts), 1),
+                                          manual=manual)
+        return jsonify({"ok": True, "plan": plan})
 
     @app.after_request
     def _capture_loaded_puzzle_meta(response):
@@ -488,7 +639,12 @@ def register_progress_and_elo_hooks(app):
                 pid = puz.get("id") or puz.get("puzzle_id")
                 prat = puz.get("rating") or puz.get("elo")
                 if pid:
+                    if str(pid) != str(_LAST_PUZZLE.get("id")):
+                        _LAST_PUZZLE["loaded_ts"] = int(time.time())
                     _LAST_PUZZLE["id"] = str(pid)
+                th = puz.get("themes")
+                if th:
+                    _LAST_PUZZLE["themes"] = " ".join(th) if isinstance(th, (list, tuple)) else str(th)
                 if prat and str(prat).isdigit():
                     _LAST_PUZZLE["rating"] = int(prat)
                     _LAST_PUZZLE["track"] = rating_to_track(int(prat))
