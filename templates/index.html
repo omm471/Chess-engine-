@@ -2202,7 +2202,7 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV13 = (function () {
       return false;
     }
     if (idx === -1) {
-      var ply = (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) ? Math.max(0, gameHistory.length - 1) : 0;
+      var hL = (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) ? gameHistory.length : 0; var hasS = hL > 0 && !(gameHistory[0] && (gameHistory[0].san || gameHistory[0].move)); var ply = Math.max(0, hL - (hasS ? 2 : 1));
       var exp = sp.steps[Math.min(ply, sp.steps.length - 1)];
       setTimeout(function () {
         doUndo();
@@ -3246,7 +3246,7 @@ window.__jcNativeBridgeV7 = window.__jcNativeBridgeV13 = (function () {
 </script>
 
   <script src="/static/mod_classic_polish.js?v=17"></script>
-  <script src="/static/opening_academy_ui.js?v=13"></script>
+  <script src="/static/opening_academy_ui.js?v=14"></script>
 
 
 

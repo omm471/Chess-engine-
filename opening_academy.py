@@ -1086,108 +1086,101 @@ def api_identify_opening():
 
 
 # --- V7 BOOK-GUIDED OPENING SPARRING STATE & BOT HOOK ---
-_ACTIVE_SPAR = {
-    "active": False,
-    "name": "",
-    "eco": "",
-    "side": "white",
-    "steps": [],       # list of {fen_before, uci, san, ply, turn}
-    "fen_map": {},     # normalized 4-field FEN -> step dict
-}
+_ACTIVE_SPAR = {"active": False, "name": "", "eco": "", "side": "white", "steps": [], "fen_map": {}}
+_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
-def _norm_fen4(fen):
-    parts = (fen or "").strip().split()
-    return " ".join(parts[:3]) if len(parts) >= 3 else (fen or "").strip()
+def _norm_fen3(fen):
+    p = (fen or "").strip().split()
+    return " ".join(p[:3]) if len(p) >= 3 else (fen or "").strip()
 
 @opening_bp.route("/api/openings/spar/set", methods=["POST"])
 def api_spar_set():
     data = request.get_json(silent=True) or {}
     steps = data.get("steps") or []
     if not steps:
-        _ACTIVE_SPAR["active"] = False
-        _ACTIVE_SPAR["steps"] = []
-        _ACTIVE_SPAR["fen_map"] = {}
+        _ACTIVE_SPAR.update({"active": False, "steps": [], "fen_map": {}})
         return jsonify({"ok": True, "active": False})
-
-    fmap = {}
-    for st in steps:
-        fb = _norm_fen4(st.get("fen_before") or "")
+    fmap, prev = {}, _START_FEN
+    for idx, st in enumerate(steps):
+        fb = _norm_fen3(st.get("fen_before") or prev)
         if fb and st.get("uci"):
-            fmap[fb] = st
-    _ACTIVE_SPAR["active"] = True
-    _ACTIVE_SPAR["name"] = str(data.get("name") or "Opening")
-    _ACTIVE_SPAR["eco"] = str(data.get("eco") or "")
-    _ACTIVE_SPAR["side"] = str(data.get("side") or "white")
-    _ACTIVE_SPAR["steps"] = steps
-    _ACTIVE_SPAR["fen_map"] = fmap
+            c = dict(st); c["ply"] = st.get("ply") or (idx + 1)
+            fmap[fb] = c
+        if st.get("fen_after"):
+            prev = st["fen_after"]
+    _ACTIVE_SPAR.update({"active": True, "name": str(data.get("name") or "Opening"), "eco": str(data.get("eco") or ""), "side": str(data.get("side") or "white"), "steps": steps, "fen_map": fmap})
+    print(f"[SPAR ARMED] {_ACTIVE_SPAR['name']} ({len(fmap)} positions)")
     return jsonify({"ok": True, "active": True, "plies": len(steps)})
 
 @opening_bp.route("/api/openings/spar/clear", methods=["POST"])
 def api_spar_clear():
-    _ACTIVE_SPAR["active"] = False
-    _ACTIVE_SPAR["steps"] = []
-    _ACTIVE_SPAR["fen_map"] = {}
+    _ACTIVE_SPAR.update({"active": False, "steps": [], "fen_map": {}})
     return jsonify({"ok": True, "active": False})
 
 def _attach_spar_bot_hook(app):
     @app.after_request
     def _override_bot_move_for_opening_spar(response):
         try:
-            if not _ACTIVE_SPAR.get("active"):
+            if not _ACTIVE_SPAR.get("active") or request.method != "POST" or response.status_code != 200 or not response.is_json:
                 return response
             path = (request.path or "").lower()
-            if request.method != "POST" or response.status_code != 200 or not response.is_json:
-                return response
             if not any(k in path for k in ("bot-move", "ai_move", "bot_move", "engine_move")):
                 return response
-
             req_data = request.get_json(silent=True)
             if not isinstance(req_data, dict):
                 req_data = {}
             fen = req_data.get("fen") or request.form.get("fen")
             if not fen or not isinstance(fen, str):
                 return response
-
-            key = _norm_fen4(fen)
-            step = _ACTIVE_SPAR["fen_map"].get(key)
+            step = _ACTIVE_SPAR["fen_map"].get(_norm_fen3(fen))
             if not step:
                 return response
-
             res_data = response.get_json(silent=True)
             if not isinstance(res_data, dict):
                 return response
-
             board = chess.Board(fen)
             book_mv = chess.Move.from_uci(step["uci"])
             if book_mv not in board.legal_moves:
                 return response
+            uci_new, san_new = book_mv.uci(), board.san(book_mv)
+            b_new = board.copy(); b_new.push(book_mv); fen_new = b_new.fen()
 
-            uci_new = book_mv.uci()
-            san_new = board.san(book_mv)
-            board.push(book_mv)
+            orig_uci, orig_san, orig_fen = None, None, None
+            def _scan(d):
+                nonlocal orig_uci, orig_san, orig_fen
+                for v in d.values():
+                    if isinstance(v, dict): _scan(v)
+                    elif isinstance(v, str) and len(v) in (4, 5) and not orig_uci:
+                        try:
+                            m = chess.Move.from_uci(v)
+                            if m in board.legal_moves:
+                                orig_uci, orig_san = v, board.san(m)
+                                bt = board.copy(); bt.push(m); orig_fen = bt.fen()
+                        except Exception:
+                            pass
+            _scan(res_data)
 
-            for k in ("move", "bot_move", "best_move", "uci", "move_uci"):
-                if k in res_data:
-                    res_data[k] = uci_new
-            if "san" in res_data:
-                res_data["san"] = san_new
-            if "move_san" in res_data:
-                res_data["move_san"] = san_new
-            if "from" in res_data:
-                res_data["from"] = uci_new[:2]
-            if "to" in res_data:
-                res_data["to"] = uci_new[2:4]
-            if "fen" in res_data:
-                res_data["fen"] = board.fen()
-            if "source" in res_data:
-                res_data["source"] = "opening_academy_spar"
-
+            def _patch(d):
+                for k, v in list(d.items()):
+                    if isinstance(v, dict): _patch(v)
+                    elif isinstance(v, str):
+                        if (orig_uci and v == orig_uci) or k in ("move", "bot_move", "best_move", "bestmove", "uci", "move_uci", "engine_move"):
+                            d[k] = uci_new
+                        elif (orig_san and v == orig_san) or k in ("san", "move_san", "bot_san"):
+                            d[k] = san_new
+                        elif (orig_fen and v == orig_fen) or k in ("fen", "new_fen", "fen_after"):
+                            d[k] = fen_new
+                        elif k == "from" and len(v) == 2 and v[0] in "abcdefgh" and v[1] in "12345678":
+                            d[k] = uci_new[:2]
+                        elif k == "to" and len(v) == 2 and v[0] in "abcdefgh" and v[1] in "12345678":
+                            d[k] = uci_new[2:4]
+            _patch(res_data)
             if step.get("ply", 0) >= len(_ACTIVE_SPAR["steps"]):
                 _ACTIVE_SPAR["active"] = False
-
+            print(f"[SPAR OVERRIDE] {path}: {orig_uci} -> {uci_new} ({san_new})")
             response.set_data(json.dumps(res_data))
-        except Exception:
-            pass
+        except Exception as ex:
+            print("[SPAR HOOK ERR]", ex)
         return response
 
 
