@@ -893,6 +893,12 @@
         if (rm && !rEl.dataset.jcTrueEloDone) {
           var shownAfter = parseInt(rm[1], 10);
           var oldDelta = parseInt(rm[2], 10);
+          if (oldDelta !== -8) {
+            rEl.dataset.jcTrueEloDone = "1";
+            info.playerElo = shownAfter;
+            localStorage.setItem("jc_main_player_elo", String(shownAfter));
+            break;
+          }
           var beforeElo = shownAfter - oldDelta;
           var trueDelta = computeRealEloDelta(beforeElo, info.oppElo, score);
           var trueAfter = Math.max(400, beforeElo + trueDelta);
@@ -934,7 +940,7 @@
     }
   }
 
-  // --- PART 3 (V16): VERIFIED TIER-SWITCH AUTO-MATCH ENGINE ---
+  // --- PART 3 (V17): BULLETPROOF TIER-SWITCH AUTO-MATCH ENGINE ---
   var TIER_SPECS = [
     { name: "Rookies",  lo: 400,  hi: 1000 },
     { name: "Club",     lo: 1050, hi: 1600 },
@@ -949,6 +955,53 @@
     if (playerElo <= 1900) return TIER_SPECS[2];
     if (playerElo <= 2200) return TIER_SPECS[3];
     return TIER_SPECS[4];
+  }
+
+  function fireRealClick(el) {
+    if (!el) return;
+    try { el.click(); } catch (e) {}
+    try {
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+    } catch (e) {}
+  }
+
+  function clickTierTabInSetup(setupModal, tabName) {
+    var want = tabName.toLowerCase();
+    var all = setupModal.querySelectorAll("button, div, span, li, a");
+    var matches = [];
+
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el.offsetParent) continue;
+      var spaced = getSpacedText(el).toLowerCase();
+      // Match ANY element starting with "rookies"/"club"/etc. (no hyphen regex that fails on en-dash!)
+      if (spaced.indexOf(want) === 0 && spaced.length <= 32) {
+        // Avoid matching the whole tab-bar container that includes multiple tier names
+        var otherCount = 0;
+        for (var k = 0; k < TIER_SPECS.length; k++) {
+          var tn = TIER_SPECS[k].name.toLowerCase();
+          if (tn !== want && spaced.indexOf(tn) !== -1) otherCount++;
+        }
+        if (otherCount === 0) {
+          matches.push(el);
+        }
+      }
+    }
+
+    if (matches.length === 0) return false;
+
+    // Sort smallest/tightest first, then click the element AND its clickable parent tab container
+    matches.sort(function (a, b) { return a.innerHTML.length - b.innerHTML.length; });
+    var target = matches[0];
+    var clickable = target.closest("button, [onclick], [role='button']") || target;
+    fireRealClick(clickable);
+    if (clickable.parentElement && clickable.parentElement !== setupModal) {
+      var pText = getSpacedText(clickable.parentElement).toLowerCase();
+      if (pText.indexOf(want) === 0 && pText.length <= 32) {
+        fireRealClick(clickable.parentElement);
+      }
+    }
+    return true;
   }
 
   function findBotCardsInSetup(setupModal) {
@@ -978,35 +1031,12 @@
     });
   }
 
-  function clickTierTabInSetup(setupModal, tabName) {
-    // Strictly prefer real <button> elements first so onclick handler always fires
-    var btns = setupModal.querySelectorAll("button");
-    for (var i = 0; i < btns.length; i++) {
-      var spaced = getSpacedText(btns[i]);
-      if (spaced.toLowerCase().indexOf(tabName.toLowerCase()) === 0 && /\d{3,4}\s*-\s*\d{3,4}/.test(spaced)) {
-        btns[i].click();
-        return true;
-      }
-    }
-    // Fallback to clickable div / closest button
-    var divs = setupModal.querySelectorAll("div");
-    for (var j = 0; j < divs.length; j++) {
-      var ds = getSpacedText(divs[j]);
-      if (ds.toLowerCase().indexOf(tabName.toLowerCase()) === 0 && /\d{3,4}\s*-\s*\d{3,4}/.test(ds) && ds.length < 30) {
-        var target = divs[j].closest("button") || divs[j];
-        target.click();
-        return true;
-      }
-    }
-    return false;
-  }
-
   function clickPlayButtonInModal(setupModal, toastText) {
     var btns = setupModal.querySelectorAll("button");
     for (var b = 0; b < btns.length; b++) {
       var bt = (btns[b].textContent || "").trim();
       if (/^(Play|Start Match|Start Game)$/i.test(bt)) {
-        btns[b].click();
+        fireRealClick(btns[b]);
         if (toastText) showToast(toastText);
         return true;
       }
@@ -1014,7 +1044,22 @@
     return false;
   }
 
-  function runV16RatingAutoMatch(playerElo) {
+  function readAuthoritativePlayerElo(modal) {
+    // 1. Live board White Player badge (e.g. "White Player 657 ELO") is updated directly by the app
+    var nodes = document.querySelectorAll("div, span");
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].children.length > 5) continue;
+      var tx = getSpacedText(nodes[i]);
+      if (tx.length > 75) continue;
+      var mw = tx.match(/White\s+Player\s+(\d{3,4})\s*ELO/i);
+      if (mw) return parseInt(mw[1], 10);
+    }
+    // 2. Fallback to Checkmate modal Rating text
+    var info = readLiveMatchInfo(modal);
+    return info.playerElo;
+  }
+
+  function runV17RatingAutoMatch(playerElo) {
     var tier = getTargetTierSpec(playerElo);
     var modalWait = 0;
 
@@ -1022,13 +1067,13 @@
       modalWait++;
       var setupModal = getSetupModal();
       if (!setupModal) {
-        if (modalWait > 30) clearInterval(poller);
+        if (modalWait > 35) clearInterval(poller);
         return;
       }
       clearInterval(poller);
 
       setupModal.style.opacity = "0";
-      setTimeout(function () { if (setupModal) setupModal.style.opacity = ""; }, 1200);
+      setTimeout(function () { if (setupModal) setupModal.style.opacity = ""; }, 1600);
 
       // 1. Ensure Rated Match mode
       var sels = setupModal.querySelectorAll("select");
@@ -1044,7 +1089,7 @@
         }
       }
 
-      // 2. Click target Tier Tab & VERIFY cards actually belong to that tier before picking!
+      // 2. Switch to exact Tier Tab & STRICTLY verify cards belong to that tier (NEVER pick wrong tier!)
       clickTierTabInSetup(setupModal, tier.name);
       var tabRetries = 0;
       var tabWait = setInterval(function () {
@@ -1054,34 +1099,38 @@
           return c.elo >= tier.lo && c.elo <= tier.hi;
         });
 
-        if (inTargetTier.length === 0 && tabRetries < 8) {
-          clickTierTabInSetup(setupModal, tier.name);
+        if (inTargetTier.length === 0) {
+          if (tabRetries < 14) {
+            clickTierTabInSetup(setupModal, tier.name);
+            return;
+          }
+          // Safety stop: never start a wrong-tier bot if tab couldn't switch
+          clearInterval(tabWait);
+          setupModal.style.opacity = "";
           return;
         }
+
         clearInterval(tabWait);
 
-        var pool = inTargetTier.length > 0 ? inTargetTier : cards;
+        // Pick lowest bot in target tier with bot.elo >= playerElo (e.g. 657 -> Youssef 850!)
         var chosen = null;
-        if (pool.length > 0) {
-          for (var c = 0; c < pool.length; c++) {
-            if (pool[c].elo >= playerElo) {
-              chosen = pool[c];
-              break;
-            }
+        for (var c = 0; c < inTargetTier.length; c++) {
+          if (inTargetTier[c].elo >= playerElo) {
+            chosen = inTargetTier[c];
+            break;
           }
-          if (!chosen) chosen = pool[pool.length - 1];
-          var clickTarget = chosen.el.closest("button") || chosen.el;
-          clickTarget.click();
         }
+        if (!chosen) chosen = inTargetTier[inTargetTier.length - 1];
+
+        var clickTarget = chosen.el.closest("button, [onclick]") || chosen.el;
+        fireRealClick(clickTarget);
 
         setTimeout(function () {
-          var toast = chosen
-            ? ("🎯 Auto-Match (" + playerElo + " ELO): " + chosen.name + " (" + chosen.elo + " ELO)")
-            : ("⚡ Auto-Match Started (" + playerElo + " ELO)");
+          var toast = "🎯 Auto-Match (" + playerElo + " ELO): " + chosen.name + " (" + chosen.elo + " ELO)";
           clickPlayButtonInModal(setupModal, toast);
           setupModal.style.opacity = "";
-        }, 110);
-      }, 80);
+        }, 120);
+      }, 85);
     }, 55);
   }
 
@@ -1100,8 +1149,8 @@
 
       if (!isAuto) return;
 
-      var info = readLiveMatchInfo(modal);
-      runV16RatingAutoMatch(info.playerElo);
+      var realElo = readAuthoritativePlayerElo(modal);
+      runV17RatingAutoMatch(realElo);
     }
   }, true);
 
