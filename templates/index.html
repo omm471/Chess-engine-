@@ -2673,5 +2673,189 @@
 
 
   <script src="/static/opening_exam_ui.js?v=2"></script>
+<!-- JOHNNY_WIN7_VIDEO_UI_FIX -->
+<style id="jc-win7-video-ui-fix">
+  /* 1. Unclip Desktop Tactics HUD (PUZZLE ELO / GLICKO-2 / POINTS / TIMER) above MOVE HISTORY */
+  .jc-hud-unclip {
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    height: auto !important;
+    min-height: fit-content !important;
+    max-height: none !important;
+    overflow: visible !important;
+    position: relative !important;
+    z-index: 6 !important;
+    margin-bottom: 6px !important;
+    box-sizing: border-box !important;
+  }
+  .jc-hud-parent-unclip {
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .jc-move-hist-flex {
+    flex: 1 1 0 !important;
+    min-height: 90px !important;
+    overflow-y: auto !important;
+  }
+
+  /* 2. Lift & center the 3 top-right Tactics buttons (Scroll / Gear / Exit) */
+  .jc-tac-topbar-align {
+    display: flex !important;
+    align-items: center !important;
+    padding-top: 2px !important;
+    padding-bottom: 6px !important;
+  }
+  .jc-tac-btn-grp-lift {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    transform: translateY(-3px) !important;
+  }
+  .jc-tac-btn-grp-lift button {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    line-height: 1 !important;
+    vertical-align: middle !important;
+  }
+</style>
+<script id="jc-win7-video-ui-fix-js">
+(function () {
+  function fixHudAndTopBar() {
+    /* A. Find the PUZZLE ELO / GLICKO-2 / POINTS / TIMER HUD bar and prevent clipping */
+    var hud = document.getElementById("j-prog-bar") || document.getElementById("j-hud-bar") || document.getElementById("jc-v6-hud");
+    if (!hud) {
+      var divs = document.querySelectorAll("div");
+      for (var i = 0; i < divs.length; i++) {
+        var el = divs[i];
+        var txt = el.textContent || "";
+        if (
+          txt.indexOf("PUZZLE ELO") !== -1 &&
+          txt.indexOf("GLICKO-2") !== -1 &&
+          txt.indexOf("TIMER") !== -1 &&
+          txt.indexOf("MOVE HISTORY") === -1
+        ) {
+          hud = el;
+        }
+      }
+    }
+    if (hud) {
+      hud.classList.add("jc-hud-unclip");
+      var p = hud.parentElement;
+      for (var d = 0; d < 3 && p && p !== document.body; d++) {
+        var ptxt = p.textContent || "";
+        if (ptxt.indexOf("MOVE HISTORY") === -1) {
+          var cs = window.getComputedStyle(p);
+          if (cs && (cs.overflow === "hidden" || cs.overflowY === "hidden" || p.offsetHeight < 150)) {
+            p.classList.add("jc-hud-parent-unclip");
+          }
+        } else {
+          /* Make the sibling MOVE HISTORY section flex-shrink cleanly */
+          var kids = p.children || [];
+          for (var c = 0; c < kids.length; c++) {
+            var ch = kids[c];
+            if (ch !== hud && (ch.textContent || "").indexOf("MOVE HISTORY") !== -1) {
+              ch.classList.add("jc-move-hist-flex");
+            }
+          }
+          break;
+        }
+        p = p.parentElement;
+      }
+    }
+
+    /* B. Lift & vertically center the 3 top-right Tactics buttons (Scroll / Gear / Close) */
+    var gearBtn = document.getElementById("jc-tac-filter-btn") || document.getElementById("jc-tac-gear-btn");
+    if (!gearBtn) {
+      var btns = document.querySelectorAll("button");
+      for (var j = 0; j < btns.length; j++) {
+        var t = (btns[j].textContent || "").replace(/\s+/g, "").trim();
+        if (t === "\u2699" || t === "\u2699\ufe0f") {
+          gearBtn = btns[j];
+          break;
+        }
+      }
+    }
+    if (gearBtn && gearBtn.parentElement) {
+      var grp = gearBtn.parentElement;
+      grp.classList.add("jc-tac-btn-grp-lift");
+      if (grp.parentElement) {
+        grp.parentElement.classList.add("jc-tac-topbar-align");
+      }
+    }
+  }
+
+  function fixOpeningAcademyTabs() {
+    /* C. Reorder Opening Academy filter tabs: All 3,865 ECO -> All Popular -> White -> Black -> Traps -> Due */
+    var btns = document.querySelectorAll("button");
+    var ecoBtn = null;
+    var popBtn = null;
+    for (var i = 0; i < btns.length; i++) {
+      var txt = (btns[i].textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (txt.indexOf("3,865") !== -1 || txt.indexOf("3865") !== -1 || txt.indexOf("all eco") !== -1) {
+        ecoBtn = btns[i];
+      } else if (txt.indexOf("all popular") !== -1) {
+        popBtn = btns[i];
+      }
+    }
+    if (!ecoBtn || !popBtn || ecoBtn.parentElement !== popBtn.parentElement) return;
+    var bar = ecoBtn.parentElement;
+    if (bar.getAttribute("data-jc-oa-ordered") !== "1") {
+      bar.setAttribute("data-jc-oa-ordered", "1");
+      var kids = Array.prototype.slice.call(bar.children);
+      function tabRank(el) {
+        var s = (el.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+        if (s.indexOf("3,865") !== -1 || s.indexOf("3865") !== -1 || s.indexOf("all eco") !== -1) return 1;
+        if (s.indexOf("popular") !== -1) return 2;
+        if (s === "white") return 3;
+        if (s === "black") return 4;
+        if (s.indexOf("trap") !== -1) return 5;
+        if (s.indexOf("due") !== -1) return 6;
+        return 7;
+      }
+      kids.sort(function (a, b) { return tabRank(a) - tabRank(b); });
+      for (var k = 0; k < kids.length; k++) {
+        bar.appendChild(kids[k]);
+      }
+      /* Default to All 3,865 ECO once when Opening Academy opens */
+      if (!window._jcOaDefaultEcoApplied) {
+        var popActive = (popBtn.className || "").toLowerCase().indexOf("active") !== -1;
+        var ecoActive = (ecoBtn.className || "").toLowerCase().indexOf("active") !== -1;
+        if (popActive && !ecoActive) {
+          window._jcOaDefaultEcoApplied = true;
+          setTimeout(function () {
+            try { ecoBtn.click(); } catch (e) {}
+          }, 50);
+        }
+      }
+    }
+  }
+
+  var _tmr = null;
+  function scheduleUiFix() {
+    if (_tmr) return;
+    _tmr = setTimeout(function () {
+      _tmr = null;
+      try { fixHudAndTopBar(); } catch (e) {}
+      try { fixOpeningAcademyTabs(); } catch (e) {}
+    }, 100);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", scheduleUiFix);
+  } else {
+    scheduleUiFix();
+  }
+  if (typeof MutationObserver !== "undefined") {
+    var obs = new MutationObserver(scheduleUiFix);
+    obs.observe(document.documentElement || document.body, { childList: true, subtree: true });
+  }
+  window.addEventListener("resize", scheduleUiFix);
+})();
+</script>
+<!-- END_JOHNNY_WIN7_VIDEO_UI_FIX -->
 </body>
 </html>

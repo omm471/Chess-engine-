@@ -16,7 +16,6 @@ on:
       - 'static/**'
       - 'opening_books/**'
       - 'Chessis_Master_Bundle/**'
-      - 'starter_pack.db'
       - '.github/workflows/build_win32_exe.yml'
 
 jobs:
@@ -252,9 +251,6 @@ jobs:
           if (Test-Path "chessthemes.zip") {
             $argsList += @("--add-data", "chessthemes.zip;.")
           }
-          if (Test-Path "starter_pack.db") {
-            $argsList += @("--add-data", "starter_pack.db;.")
-          }
           if (Test-Path "massive_book.bin") {
             $argsList += @("--add-data", "massive_book.bin;.")
           }
@@ -276,7 +272,7 @@ jobs:
           if (Test-Path "opening_books") {
             Copy-Item -Path "opening_books" -Destination "dist\JohnnyChess\opening_books" -Recurse -Force
           }
-          foreach ($f in @("starter_pack.db", "eco_openings_full.json", "chessthemes.zip", "massive_book.bin", "opening_book.bin", "johnny_chess.ico")) {
+          foreach ($f in @("eco_openings_full.json", "chessthemes.zip", "massive_book.bin", "opening_book.bin", "johnny_chess.ico")) {
             if (Test-Path $f) {
               Copy-Item -Path $f -Destination "dist\JohnnyChess\" -Force
             }
