@@ -1,4 +1,4 @@
-name: Build Johnny Chess Portable Zip (Win7 32-bit 1GB RAM)
+name: Build Johnny Chess Dual Setup (Win7 32-bit 1GB RAM)
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ on:
       - '.github/workflows/build_win32_exe.yml'
 
 jobs:
-  build-win32-portable:
+  build-win32-dual-setup:
     runs-on: windows-2022
 
     steps:
@@ -186,7 +186,7 @@ jobs:
           Set-Content -Path "make_icon.py" -Value $lines -Encoding ASCII
           & $PY make_icon.py
 
-      - name: Build Unified 32-bit JohnnyChess.exe Portable Folder (All Modules + Offline Assets)
+      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -279,30 +279,80 @@ jobs:
               Copy-Item -Path $f -Destination "dist\JohnnyChess\" -Force
             }
           }
+          Write-Host "Verified bundled engines in dist\JohnnyChess\engines:"
+          Get-ChildItem -Path "dist\JohnnyChess\engines"
 
-          $ffBat = @(
-            '@echo off',
-            'cd /d "%~dp0"',
-            'start "" "%~dp0JohnnyChess.exe" --firefox'
+      - name: Build NSIS Dual-Shortcut Windows Installer (JohnnyChess_Dual_Setup.exe)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y --no-progress
+          }
+          if (-not (Test-Path $makensis)) {
+            $makensis = (Get-Command makensis.exe).Source
+          }
+
+          $nsiLines = @(
+            '!include "MUI2.nsh"',
+            '',
+            'Name "Johnny Chess"',
+            'OutFile "JohnnyChess_Dual_Setup.exe"',
+            'InstallDir "$LOCALAPPDATA\JohnnyChess"',
+            'InstallDirRegKey HKCU "Software\JohnnyChess" "Install_Dir"',
+            'RequestExecutionLevel user',
+            'SetCompressor /SOLID lzma',
+            '',
+            '!define MUI_ICON "johnny_chess.ico"',
+            '!define MUI_UNICON "johnny_chess.ico"',
+            '!define MUI_ABORTWARNING',
+            '!define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess.exe"',
+            '!define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess (Pure Native App)"',
+            '',
+            '!insertmacro MUI_PAGE_WELCOME',
+            '!insertmacro MUI_PAGE_DIRECTORY',
+            '!insertmacro MUI_PAGE_INSTFILES',
+            '!insertmacro MUI_PAGE_FINISH',
+            '',
+            '!insertmacro MUI_UNPAGE_CONFIRM',
+            '!insertmacro MUI_UNPAGE_INSTFILES',
+            '',
+            '!insertmacro MUI_LANGUAGE "English"',
+            '',
+            'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit)" SEC_CORE',
+            '  SetOutPath "$INSTDIR"',
+            '  File /r "dist\JohnnyChess\*.*"',
+            '  WriteRegStr HKCU "Software\JohnnyChess" "Install_Dir" "$INSTDIR"',
+            '  WriteUninstaller "$INSTDIR\Uninstall.exe"',
+            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Offline PC Chess)"',
+            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "UninstallString" "$INSTDIR\Uninstall.exe"',
+            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayIcon" "$INSTDIR\johnny_chess.ico"',
+            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "Publisher" "Johnny Chess"',
+            '  CreateShortcut "$DESKTOP\Johnny Chess.lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateShortcut "$DESKTOP\Johnny Chess (Firefox Web).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateDirectory "$SMPROGRAMS\Johnny Chess"',
+            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Pure Native).lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Firefox Web).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox" "$INSTDIR\johnny_chess.ico" 0',
+            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Uninstall Johnny Chess.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\johnny_chess.ico" 0',
+            'SectionEnd',
+            '',
+            'Section "Uninstall"',
+            '  Delete "$DESKTOP\Johnny Chess.lnk"',
+            '  Delete "$DESKTOP\Johnny Chess (Firefox Web).lnk"',
+            '  RMDir /r "$SMPROGRAMS\Johnny Chess"',
+            '  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess"',
+            '  DeleteRegKey HKCU "Software\JohnnyChess"',
+            '  RMDir /r "$INSTDIR"',
+            'SectionEnd'
           )
-          Set-Content -Path "dist\JohnnyChess\JohnnyChess_Firefox.bat" -Value $ffBat -Encoding ASCII
+          Set-Content -Path "installer.nsi" -Value $nsiLines -Encoding ASCII
+          & $makensis installer.nsi
+          Get-Item "JohnnyChess_Dual_Setup.exe" | Select-Object Name, Length
 
-          $readmeLines = @(
-            'JOHNNY CHESS - PORTABLE WINDOWS 7 (32-BIT) EDITION',
-            '==================================================',
-            '1. Extract this entire JohnnyChess folder (keep all DLLs and subfolders together with JohnnyChess.exe).',
-            '2. (Optional) Place JohnnyChess_59Lakh_Puzzles_Bundle.tar inside this JohnnyChess folder next to JohnnyChess.exe (or on D:\).',
-            '   It will auto-extract automatically on launch.',
-            '3. Double-click JohnnyChess.exe for Pure Native Window, or JohnnyChess_Firefox.bat to open in Firefox.'
-          )
-          Set-Content -Path "dist\JohnnyChess\README_HOW_TO_RUN.txt" -Value $readmeLines -Encoding ASCII
-
-          Write-Host "Portable folder contents verified:"
-          Get-ChildItem -Path "dist\JohnnyChess" | Select-Object Name, Length
-
-      - name: Upload JohnnyChess_Win32_Portable.zip Artifact
+      - name: Upload JohnnyChess_Dual_Setup.exe Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JohnnyChess_Win32_Portable
-          path: dist/JohnnyChess
+          name: JohnnyChess_Dual_Setup_Win32
+          path: JohnnyChess_Dual_Setup.exe
           retention-days: 30
