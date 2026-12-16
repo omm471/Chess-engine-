@@ -1,0 +1,137 @@
+name: Build Johnny Chess Android APK (Latest Stockfish ARM64 + Python 3.12 + Offline .tar.gz)
+
+on:
+  workflow_dispatch:
+    inputs:
+      stockfish_ref:
+        description: 'Official Stockfish Git ref (master = Latest dev NNUE, or tag like sf_17 / sf_16.1)'
+        required: true
+        default: 'master'
+        type: string
+  push:
+    branches: [ main ]
+    paths:
+      - 'android_app/**'
+      - '.github/workflows/build_android_apk.yml'
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Python 3.12 (for Chaquopy Build)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Gradle 8.5
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+
+      - name: Compile Latest Official Stockfish ARM64 (libstockfish.so + Embedded NNUE)
+        env:
+          SF_REF: ${{ github.event.inputs.stockfish_ref || 'master' }}
+        run: |
+          set -e
+          NDK_DIR=$(ls -d "${ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            echo "Installing Android NDK..."
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;25.2.9519653"
+            NDK_DIR="${ANDROID_HOME}/ndk/25.2.9519653"
+          fi
+          echo "Using NDK: $NDK_DIR"
+          NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$NDK_BIN:$PATH"
+
+          REF="${SF_REF:-master}"
+          rm -rf /tmp/sf_src.tar.gz /tmp/sf_extract
+          if [ "$REF" = "master" ]; then
+            SF_URL="https://github.com/official-stockfish/Stockfish/archive/refs/heads/master.tar.gz"
+          else
+            SF_URL="https://github.com/official-stockfish/Stockfish/archive/refs/tags/${REF}.tar.gz"
+          fi
+          echo "Downloading Stockfish from: $SF_URL"
+          curl -L --fail --retry 3 -o /tmp/sf_src.tar.gz "$SF_URL"
+          mkdir -p /tmp/sf_extract
+          tar -xzf /tmp/sf_src.tar.gz -C /tmp/sf_extract
+          SRC_DIR=$(find /tmp/sf_extract -maxdepth 2 -type d -name "src" | head -n 1)
+
+          cd "$SRC_DIR"
+          if grep -q "nn-" evaluate.h 2>/dev/null || grep -q "net:" Makefile 2>/dev/null; then
+            echo "Downloading latest NNUE network files..."
+            make net
+          fi
+          sed -i 's/-flto[^ ]*//g' Makefile
+
+          echo "Compiling Stockfish ARM64 (ARCH=armv8, NDK clang++)..."
+          make -j$(nproc) build ARCH=armv8 COMP=ndk CXX=aarch64-linux-android24-clang++ EXTRACXXFLAGS="-include cstdint"
+          llvm-strip stockfish || true
+
+          mkdir -p "$GITHUB_WORKSPACE/android_app/app/src/main/jniLibs/arm64-v8a"
+          cp -f stockfish "$GITHUB_WORKSPACE/android_app/app/src/main/jniLibs/arm64-v8a/libstockfish.so"
+          ls -lh "$GITHUB_WORKSPACE/android_app/app/src/main/jniLibs/arm64-v8a/libstockfish.so"
+
+      - name: Pack Johnny Chess Python Workspace into assets/jc_code.zip
+        run: |
+          python3 - << 'PYEOF'
+          import os, zipfile, hashlib
+
+          out_dir = os.path.join("android_app", "app", "src", "main", "assets")
+          os.makedirs(out_dir, exist_ok=True)
+          zip_path = os.path.join(out_dir, "jc_code.zip")
+
+          skip_dirs = {
+              ".git", ".github", "android_app", "engines", "dist", "build",
+              "__pycache__", "puzzle_chunks", "puzzles_chunks", "chunks", "venv"
+          }
+          skip_exts = {".tar", ".gz", ".tgz", ".db", ".exe", ".zip", ".apk", ".pyc", ".pyo"}
+          h = hashlib.sha256()
+          count = 0
+
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for root, dirs, files in os.walk("."):
+                  dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".")]
+                  for fn in sorted(files):
+                      if fn.startswith("test_") or ".bak" in fn:
+                          continue
+                      ext = os.path.splitext(fn)[1].lower()
+                      if ext in skip_exts and fn != "chessthemes.zip":
+                          continue
+                      full = os.path.join(root, fn)
+                      rel = os.path.relpath(full, ".").replace("\\", "/")
+                      zf.write(full, rel)
+                      h.update(rel.encode("utf-8"))
+                      h.update(str(os.path.getsize(full)).encode("utf-8"))
+                      count += 1
+
+          ver_hash = h.hexdigest()[:12]
+          with open(os.path.join(out_dir, "jc_code_ver.txt"), "w", encoding="utf-8") as vf:
+              vf.write(ver_hash)
+          print(f"[OK] Packed {count} workspace files into jc_code.zip (ver={ver_hash})")
+          PYEOF
+          ls -lh android_app/app/src/main/assets/
+
+      - name: Build Android Base APK via Gradle + Chaquopy (Python 3.12)
+        run: |
+          export CHAQUO_BUILD_PYTHON=$(which python3)
+          echo "Chaquopy build python: $CHAQUO_BUILD_PYTHON"
+          cd android_app
+          gradle assembleDebug --no-daemon --stacktrace
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload JohnnyChess_Android_APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JohnnyChess_Android_APK
+          path: android_app/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
