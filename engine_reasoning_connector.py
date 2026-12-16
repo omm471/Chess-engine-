@@ -335,3 +335,173 @@ def analyze_tactic_reasoning(fen, played_uci=None, theme_hint="", depth=12, time
                     eng.quit()
                 except Exception:
                     pass
+
+
+def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", depth=10, time_limit=0.20):
+    """Real-time Coach: explains WHY the user's tried move fails (opponent's exact refutation)
+    and WHY the best move works (tactical/defensive motif + eval). 1GB RAM / Win7 Py3.7 safe."""
+    try:
+        board = chess.Board(fen_before)
+    except Exception as e:
+        return {"ok": False, "error": "Invalid FEN: " + str(e)}
+
+    mover = board.turn
+    opp = not mover
+    mover_lbl = "White" if mover == chess.WHITE else "Black"
+    opp_lbl = "Black" if mover == chess.WHITE else "White"
+    p_names = {
+        chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
+        chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king",
+    }
+
+    tried_mv = None
+    tried_san = ""
+    if tried_uci and len(str(tried_uci).strip()) >= 4:
+        try:
+            cand = chess.Move.from_uci(str(tried_uci).strip()[:5])
+            if cand in board.legal_moves:
+                tried_mv = cand
+                tried_san = board.san(cand)
+        except Exception:
+            tried_mv = None
+
+    best_mv = None
+    best_san = ""
+    if best_uci and len(str(best_uci).strip()) >= 4:
+        try:
+            cand_b = chess.Move.from_uci(str(best_uci).strip()[:5])
+            if cand_b in board.legal_moves:
+                best_mv = cand_b
+                best_san = board.san(cand_b)
+        except Exception:
+            best_mv = None
+
+    sf_path = _find_sf_binary()
+    why_wrong = ""
+    why_best = ""
+    ref_uci = ""
+    ref_san = ""
+    ref_pv = ""
+
+    with _LOCK:
+        eng = None
+        try:
+            if sf_path:
+                kw = {}
+                if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+                    kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+                eng = chess.engine.SimpleEngine.popen_uci(sf_path, **kw)
+                try:
+                    eng.configure({"Hash": 16, "Threads": 1})
+                except Exception:
+                    pass
+
+            # A. Explain WHY the user's tried move fails
+            if tried_mv is not None:
+                b_tr = board.copy(stack=False)
+                b_tr.push(tried_mv)
+                if b_tr.is_checkmate():
+                    why_wrong = "%s actually delivers checkmate!" % tried_san
+                elif eng is not None and not b_tr.is_game_over():
+                    inf = eng.analyse(b_tr, chess.engine.Limit(time=time_limit, depth=depth))
+                    if isinstance(inf, list):
+                        inf = inf[0]
+                    pv = inf.get("pv") or []
+                    sc = inf.get("score")
+                    ev_str = _format_white_score(sc) if sc else ""
+                    opp_cp = _score_to_cp(sc, opp) if sc else 0
+                    if pv:
+                        rmv = pv[0]
+                        ref_uci = rmv.uci()
+                        ref_san = b_tr.san(rmv)
+                        tmp = b_tr.copy(stack=False)
+                        pv_s = []
+                        for m in pv[:4]:
+                            if m in tmp.legal_moves:
+                                pv_s.append(tmp.san(m))
+                                tmp.push(m)
+                            else:
+                                break
+                        ref_pv = " ".join(pv_s)
+
+                        b_ref = b_tr.copy(stack=False)
+                        b_ref.push(rmv)
+                        cap_pc = b_tr.piece_at(rmv.to_square)
+                        motif_txt = ""
+                        if chess_classifier is not None:
+                            try:
+                                ms = chess_classifier.detect_tactical_motifs(b_tr, rmv, b_ref) or []
+                                if ms and ms[0].get("text"):
+                                    motif_txt = ms[0]["text"]
+                            except Exception:
+                                pass
+
+                        if b_ref.is_checkmate():
+                            why_wrong = "After %s, %s plays %s — immediate checkmate!" % (tried_san, opp_lbl, ref_san)
+                        elif sc and sc.pov(opp).is_mate() and (sc.pov(opp).mate() or 0) > 0:
+                            m_in = abs(sc.pov(opp).mate())
+                            why_wrong = "After %s, %s forces checkmate in %d starting with %s (%s)." % (tried_san, opp_lbl, m_in, ref_san, ref_pv)
+                        elif cap_pc is not None and cap_pc.piece_type != chess.PAWN:
+                            why_wrong = "After %s, %s replies %s (%s), winning your %s (%s)." % (tried_san, opp_lbl, ref_san, ev_str, p_names.get(cap_pc.piece_type, "piece"), ref_pv)
+                        elif motif_txt:
+                            why_wrong = "After %s, %s punishes with %s (%s) — %s" % (tried_san, opp_lbl, ref_san, ev_str, motif_txt)
+                        elif opp_cp >= 150:
+                            why_wrong = "After %s, %s replies %s (%s) and takes a winning attack (%s)." % (tried_san, opp_lbl, ref_san, ev_str, ref_pv)
+                        else:
+                            why_wrong = "After %s, %s answers %s (%s), letting %s equalize or escape (%s)." % (tried_san, opp_lbl, ref_san, ev_str, opp_lbl, ref_pv)
+                if not why_wrong:
+                    why_wrong = "%s gives %s counterplay or misses the strongest tactical continuation." % (tried_san, opp_lbl)
+
+            # B. Explain WHY the best move works
+            if best_mv is not None:
+                b_bs = board.copy(stack=False)
+                b_bs.push(best_mv)
+                best_ev = ""
+                if eng is not None and not b_bs.is_game_over():
+                    inf_b = eng.analyse(b_bs, chess.engine.Limit(time=0.14, depth=depth))
+                    if isinstance(inf_b, list):
+                        inf_b = inf_b[0]
+                    if inf_b.get("score"):
+                        best_ev = _format_white_score(inf_b["score"])
+
+                b_motif = ""
+                if chess_classifier is not None:
+                    try:
+                        bms = chess_classifier.detect_tactical_motifs(board, best_mv, b_bs) or []
+                        useful = [m["text"] for m in bms if m.get("id") not in ("check",) and m.get("text")]
+                        if useful:
+                            b_motif = " ".join(useful[:2])
+                    except Exception:
+                        pass
+
+                ev_tag = (" (%s)" % best_ev) if best_ev else ""
+                if b_bs.is_checkmate():
+                    why_best = "%s delivers checkmate immediately!" % best_san
+                elif b_motif:
+                    why_best = "%s%s works because: %s" % (best_san, ev_tag, b_motif)
+                elif board.is_capture(best_mv):
+                    cp_p = board.piece_at(best_mv.to_square)
+                    vn = p_names.get(cp_p.piece_type, "piece") if cp_p else "pawn"
+                    why_best = "%s%s cleanly captures the %s and keeps %s in full control." % (best_san, ev_tag, vn, mover_lbl)
+                else:
+                    why_best = "%s%s defends key threats and keeps %s's pieces active." % (best_san, ev_tag, mover_lbl)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        finally:
+            if eng:
+                try:
+                    eng.quit()
+                except Exception:
+                    pass
+
+    return {
+        "ok": True,
+        "tried_san": tried_san,
+        "why_tried_wrong": why_wrong,
+        "best_san": best_san,
+        "why_best_right": why_best,
+        "refutation_uci": ref_uci,
+        "refutation_san": ref_san,
+        "refutation_pv": ref_pv,
+    }
+

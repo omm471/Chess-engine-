@@ -114,6 +114,17 @@ def run():
             folders2 = brain.get_game_blunder_folders()
             check("Game Blunder mark_solved updates fixed count", folders2[0]["solved"] == 1, "solved=%d" % folders2[0]["solved"])
 
+
+        # Verify real-time wrong-move refutation + best-move coach explanation
+        import engine_reasoning_connector as erc
+        ex_res = erc.explain_blunder_attempt(
+            "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 3",
+            tried_uci="f3e5", best_uci="c2c3"
+        )
+        check("explain_blunder_attempt explains why tried move fails + why best works",
+              ex_res.get("ok") is True and bool(ex_res.get("why_tried_wrong")) and bool(ex_res.get("why_best_right")),
+              ex_res.get("why_tried_wrong", "")[:60])
+
         print("\n== 2. Full Guest Mode Zero-Write Audit (Brain + Tracker + Opening Academy) ==")
         brain.set_play_mode("guest")
         client = app.test_client()

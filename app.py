@@ -3481,7 +3481,9 @@ def _detect_missed_concept_detail(fen_before, best_uci, played_uci, out_move):
                     if mtxt and (not reason or len(reason) < 20):
                         reason = mtxt
                     break
-            if concept == "Missed Best Move" and "forced checkmate" in reason.lower():
+            if concept == "Missed Best Move" and ("allows checkmate" in reason.lower() or "allows a forced checkmate" in reason.lower()):
+                concept = "Allowed Checkmate (Defense)"
+            elif concept == "Missed Best Move" and "forced checkmate" in reason.lower():
                 concept = "Missed Forced Mate"
             elif concept == "Missed Best Move" and "left hanging" in reason.lower():
                 concept = "Hung Piece (Blunder)"
@@ -4141,7 +4143,7 @@ except Exception as _pe:
 
 # --- JOHNNY_ENGINE_REASONING_API ---
 try:
-    from engine_reasoning_connector import analyze_tactic_reasoning as _sf_tactic_reason
+    from engine_reasoning_connector import analyze_tactic_reasoning as _sf_tactic_reason, explain_blunder_attempt as _sf_explain_attempt
     @app.route("/api/puzzles/engine_reasoning", methods=["POST"])
     def api_puzzle_engine_reasoning():
         data = request.get_json(silent=True) or {}
@@ -4150,6 +4152,19 @@ try:
         if not fen:
             return jsonify({"ok": False, "error": "Missing FEN"}), 400
         return jsonify(_sf_tactic_reason(fen, played, theme_hint=data.get("theme", "")))
+
+    @app.route("/api/algo/explain_move_attempt", methods=["POST"])
+    def api_algo_explain_move_attempt():
+        data = request.get_json(silent=True) or {}
+        fen_b = str(data.get("fen_before") or "").strip()
+        if not fen_b:
+            return jsonify({"ok": False, "error": "Missing fen_before"}), 400
+        return jsonify(_sf_explain_attempt(
+            fen_b,
+            tried_uci=str(data.get("tried_uci") or ""),
+            best_uci=str(data.get("best_uci") or ""),
+        ))
+
 except Exception as _erc_err:
     print("Engine reasoning connector warning:", _erc_err)
 # --- END_JOHNNY_ENGINE_REASONING_API ---

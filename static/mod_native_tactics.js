@@ -557,7 +557,33 @@
                 var eu = String(pzR.expectedUci);
                 var itR = pzR.blunderItem || {};
                 if (eu.length >= 4) drawTacticsArrow(eu.slice(0, 2), eu.slice(2, 4));
-                setCoachMsg("👁 Best Move: " + (itR.best_san || eu) + " (" + (itR.concept || "Tactic") + ") — " + (itR.reason || ""), "ana");
+                if (pzR.lastWrongExplain && pzR.lastWrongExplain.ok) {
+                    var ex0 = pzR.lastWrongExplain;
+                    setCoachMsg("✘ " + ex0.why_tried_wrong + " | ✅ Best " + (ex0.why_best_right || (itR.best_san || eu)), "ana");
+                    return;
+                }
+                setCoachMsg("👁 Best Move: " + (itR.best_san || eu) + " — Coach explaining...", "ana");
+                fetch("/api/algo/explain_move_attempt", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        fen_before: pzR.initialFen,
+                        tried_uci: pzR.lastWrongUci || "",
+                        best_uci: pzR.expectedUci
+                    })
+                })
+                .then(function(r) { return r.json(); })
+                .then(function(ex) {
+                    if (!window.activePuzzle || window.activePuzzle.id !== pzR.id) return;
+                    if (ex && ex.ok) {
+                        var parts = [];
+                        if (pzR.lastWrongUci && ex.why_tried_wrong) parts.push("✘ " + ex.why_tried_wrong);
+                        parts.push("✅ Best " + (ex.why_best_right || (itR.best_san || eu)));
+                        setCoachMsg(parts.join(" | "), "ana");
+                    } else {
+                        setCoachMsg("👁 Best Move: " + (itR.best_san || eu) + " (" + (itR.concept || "Tactic") + ") — " + (itR.reason || ""), "ana");
+                    }
+                }).catch(function() {});
             };
         } else {
             mid.textContent = "⏭ Skip";
@@ -872,6 +898,14 @@
                     window.showJohnnyAlgoToast("Fixed your Move " + (it.move_number || "") + " blunder (" + (it.concept || "Tactic") + ")!", "ok");
                 }
             } else {
+                var triedSanLocal = "";
+                if (window.gameHistory && window.gameHistory.length > 0) {
+                    var trRec = window.gameHistory[window.gameHistory.length - 1];
+                    if (trRec && trRec.moveObj && trRec.moveObj.san) triedSanLocal = trRec.moveObj.san;
+                }
+                pz.lastWrongUci = got4;
+                pz.lastWrongSan = triedSanLocal || got4;
+                pz.lastWrongExplain = null;
                 setTimeout(function() {
                     game.undo();
                     if (window.gameHistory && window.gameHistory.length > 1) {
@@ -880,8 +914,24 @@
                     }
                     if (typeof renderBoard === "function") renderBoard();
                     playNativeEffect("illegal");
-                    var it2 = pz.blunderItem || {};
-                    setCoachMsg("✘ Not the missed move! You played " + (it2.played_san || "a blunder") + " in the game — find the " + (it2.concept || "best move") + " or tap 💡 Hint.", "err");
+                    setCoachMsg("✘ " + pz.lastWrongSan + " isn't best — Coach checking why...", "err");
+                    fetch("/api/algo/explain_move_attempt", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            fen_before: pz.initialFen,
+                            tried_uci: got4,
+                            best_uci: pz.expectedUci
+                        })
+                    })
+                    .then(function(r) { return r.json(); })
+                    .then(function(ex) {
+                        if (!window.activePuzzle || window.activePuzzle.id !== pz.id) return;
+                        if (ex && ex.ok) {
+                            pz.lastWrongExplain = ex;
+                            setCoachMsg("✘ Why " + (ex.tried_san || pz.lastWrongSan) + " fails: " + (ex.why_tried_wrong || "Opponent has a strong reply.") + " Try again or tap 👁 Reveal.", "err");
+                        }
+                    }).catch(function() {});
                 }, 220);
             }
             return true;
