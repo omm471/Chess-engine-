@@ -5197,136 +5197,49 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 <script id="jc-real-sf-and-promo-js">
 (function () {
   var KNOWN_PROMO_IDS = ["jc-real-sf-and-promo-js"];
-  var _realSfInfo = null;
 
   /* =====================================================================
-     A. CLEAN SINGLE REAL ENGINE UI (REMOVES ALL 6 FAKE STOCKFISH CARDS)
+     A. PRESERVE ALL STOCKFISH 14-19 PRESET CARDS + UNLOCK HIGH-RAM CORES
      ===================================================================== */
-  function hideImp(el) {
-    if (el && el.style) el.style.setProperty("display", "none", "important");
-  }
+  function unlockHighRamOptions() {
+    var oldCard = document.getElementById("jc-official-sf-card");
+    if (oldCard && oldCard.parentNode) oldCard.parentNode.removeChild(oldCard);
 
-  function fetchRealEngineInfo() {
     fetch("/api/engine/real_info")
       .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (d && d.ok) {
-          _realSfInfo = d;
-          syncCleanEngineUi();
+      .then(function (info) {
+        if (!info || !info.ok || info.is_low_ram) return;
+        var sels = document.querySelectorAll("select");
+        for (var sIdx = 0; sIdx < sels.length; sIdx++) {
+          var sel = sels[sIdx];
+          var has2C = false, has6C = false, has8C = false, has128M = false, has512M = false;
+          for (var o = 0; o < sel.options.length; o++) {
+            var ot = (sel.options[o].textContent || "").trim().toLowerCase();
+            var ov = (sel.options[o].value || "").trim();
+            if (ot === "2 cores" || ov === "2") has2C = true;
+            if (ot === "6 cores" || ov === "6") has6C = true;
+            if (ot === "8 cores" || ov === "8") has8C = true;
+            if (ot === "128 mb" || ov === "128") has128M = true;
+            if (ot === "512 mb" || ov === "512") has512M = true;
+          }
+          if (has2C && !has6C) { var o6 = document.createElement("option"); o6.value = "6"; o6.textContent = "6 Cores"; sel.appendChild(o6); }
+          if (has2C && !has8C) { var o8 = document.createElement("option"); o8.value = "8"; o8.textContent = "8 Cores"; sel.appendChild(o8); }
+          if (has128M && !has512M) { var o5 = document.createElement("option"); o5.value = "512"; o5.textContent = "512 MB"; sel.appendChild(o5); }
         }
       })
       .catch(function () {});
   }
 
-  function syncCleanEngineUi() {
-    var oldCard = document.getElementById("jc-official-sf-card");
-    if (oldCard && oldCard.parentNode) oldCard.parentNode.removeChild(oldCard);
-
-    var realName = (_realSfInfo && _realSfInfo.id_name) ? _realSfInfo.id_name : "";
-    var shortName = realName ? realName.replace(/\s*\(.*?\)\s*/g, "").slice(0, 26) : "";
-    var isLowRam = _realSfInfo ? !!_realSfInfo.is_low_ram : false;
-    var isWin = _realSfInfo ? !!_realSfInfo.is_windows : false;
-
-    var all = document.querySelectorAll("div, section, button, span, p, h1, h2, h3, h4, label");
-    for (var i = 0; i < all.length; i++) {
-      var el = all[i];
-      var txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (!txt || txt.length > 260) continue;
-
-      /* 1. Hide "SELECT CHESS ENGINE" heading */
-      if (/^SELECT CHESS ENGINE$/i.test(txt)) {
-        hideImp(el);
-        continue;
-      }
-
-      /* 2. Hide all 6 fake Stockfish 19/18/17.1/16/15/14 preset cards (regardless of tag type!) */
-      if (
-        /^Stockfish\s+(19\s*\(Next-Gen|18\s*\(Ultra|17\.1\s*\(In-built|16\s*\(Pro|15\s*\(Classical|14\s*\(Sharp)/i.test(txt) &&
-        txt.indexOf("REAL-TIME HARDWARE") === -1 &&
-        txt.indexOf("Engine & Board Settings") === -1
-      ) {
-        /* Walk up to the card container (containing Select/ACTIVE) and hide it with !important */
-        var card = el;
-        while (card.parentElement && card.parentElement !== document.body) {
-          var pt = (card.parentElement.textContent || "").replace(/\s+/g, " ").trim();
-          if (pt.length <= 165 && /^Stockfish\s+(19|18|17\.1|16|15|14)\s*\(/i.test(pt)) {
-            card = card.parentElement;
-          } else {
-            break;
-          }
-        }
-        hideImp(card);
-        continue;
-      }
-
-      /* 3. Hide broken "Download Extra Engines" button & fake message */
-      if (el.tagName === "BUTTON" && /download extra engines/i.test(txt)) {
-        hideImp(el);
-        if (el.nextElementSibling && /extra engines|apt-get/i.test(el.nextElementSibling.textContent || "")) {
-          hideImp(el.nextElementSibling);
-        }
-        continue;
-      }
-
-      if (!realName) continue;
-
-      /* 4. Update "Active Engine: Stockfish 14 (Sharp) (UCI)" EVEN WHEN IT HAS CHILD SPANS! */
-      if (/^Active Engine:\s*Stockfish/i.test(txt) && txt.indexOf("Live Hardware:") === -1 && txt.length < 130) {
-        var modeTag = isWin ? "Windows 32-bit Auto" : "Real Auto-Selected";
-        var targetHtml = 'Active Engine: <strong style="color:#81b64c;">' + realName + '</strong> <span style="color:#7db3ff;">(' + modeTag + ')</span>';
-        if (el.getAttribute("data-jc-real-act") !== realName) {
-          el.setAttribute("data-jc-real-act", realName);
-          el.innerHTML = targetHtml;
-        }
-        continue;
-      }
-
-      /* 5. Update top header pill (Stockfish 19 • 2C/64MB) to ALWAYS show the real UCI engine */
-      if (el.children.length === 0 && /^Stockfish\s+1[456789](\.\d)?\s*[•·]/i.test(txt)) {
-        var rep = txt.replace(/^Stockfish\s+1[456789](\.\d)?/i, shortName);
-        if (el.textContent !== rep) el.textContent = rep;
-        continue;
-      }
-
-      /* 6. Clean up misleading "(1GB RAM SAFE)" / "Pentium PC" hints on 8GB RAM phones */
-      if (!isLowRam && el.children.length === 0) {
-        if (/REAL-TIME HARDWARE & STRENGTH \(1GB RAM SAFE\)/i.test(txt)) {
-          el.textContent = "REAL-TIME HARDWARE & STRENGTH (" + (_realSfInfo.ram_gb || 8) + " GB RAM • " + (_realSfInfo.cpu_cores || 8) + " CORES)";
-        } else if (/Recommended:\s*1 Core on Pentium PC/i.test(txt)) {
-          el.textContent = "Device has " + (_realSfInfo.cpu_cores || 8) + " CPU cores (2–4 Cores ideal on mobile)";
-        } else if (/Safe for 1GB RAM PC/i.test(txt)) {
-          el.textContent = "Device has " + (_realSfInfo.ram_gb || 8) + " GB RAM (64–256 MB smooth)";
-        }
-      }
-    }
-
-    if (_realSfInfo && !isLowRam) {
-      var sels = document.querySelectorAll("select");
-      for (var sIdx = 0; sIdx < sels.length; sIdx++) {
-        var sel = sels[sIdx];
-        var has2C = false, has6C = false, has8C = false, has128M = false, has512M = false;
-        for (var o = 0; o < sel.options.length; o++) {
-          var ot = (sel.options[o].textContent || "").trim().toLowerCase();
-          var ov = (sel.options[o].value || "").trim();
-          if (ot === "2 cores" || ov === "2") has2C = true;
-          if (ot === "6 cores" || ov === "6") has6C = true;
-          if (ot === "8 cores" || ov === "8") has8C = true;
-          if (ot === "128 mb" || ov === "128") has128M = true;
-          if (ot === "512 mb" || ov === "512") has512M = true;
-        }
-        if (has2C && !has6C) { var o6 = document.createElement("option"); o6.value = "6"; o6.textContent = "6 Cores"; sel.appendChild(o6); }
-        if (has2C && !has8C) { var o8 = document.createElement("option"); o8.value = "8"; o8.textContent = "8 Cores"; sel.appendChild(o8); }
-        if (has128M && !has512M) { var o5 = document.createElement("option"); o5.value = "512"; o5.textContent = "512 MB"; sel.appendChild(o5); }
-      }
-    }
-  }
-
   /* =====================================================================
-     B. BULLETPROOF PAWN PROMOTION CONTROLLER (EXACT + VISUAL + !IMPORTANT)
+     B. BULLETPROOF PAWN PROMOTION CONTROLLER (MOBILE + DESKTOP)
      ===================================================================== */
   var _lastPromoFrom = null;
   var _lastPromoTo = null;
   var _promoBusyUntil = 0;
+
+  function hideImp(el) {
+    if (el && el.style) el.style.setProperty("display", "none", "important");
+  }
 
   function getGameObj() {
     try { if (typeof game !== "undefined" && game) return game; } catch (e) {}
@@ -5355,7 +5268,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (/promo/.test(idLow + " " + clsLow) && n.children && n.children.length >= 4 && n.children.length <= 6) return n;
       n = n.parentElement;
     }
-    /* Visual match: vertical/horizontal floating box with 4-5 piece/cancel children (ANY z-index!) */
     n = el;
     for (var d = 0; d < 6 && n && n !== document.body; d++) {
       if (n.children && n.children.length >= 4 && n.children.length <= 6) {
@@ -5437,7 +5349,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
           hideImp(picker.parentElement);
           picker.parentElement.classList.remove("open", "show", "active");
         }
-        /* If dynamically created without an id inside #board, remove it cleanly */
         if (!picker.id && picker.closest && picker.closest("#board") && picker.parentNode) {
           picker.parentNode.removeChild(picker);
         }
@@ -5530,7 +5441,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var wantFrom = (pend && pend.from) || _lastPromoFrom || null;
       var wantTo = (pend && pend.to) || _lastPromoTo || null;
 
-      /* Match picker horizontal column on #board to exact destination square (a8..h8 or a1..h1) */
       if (picker.getBoundingClientRect) {
         try {
           var bEl = document.getElementById("board");
@@ -5616,22 +5526,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   document.addEventListener("pointerdown", onPromoTap, true);
   document.addEventListener("click", onPromoTap, true);
 
-  var _sfTmr = null;
-  function scheduleSync() {
-    if (_sfTmr) return;
-    _sfTmr = setTimeout(function () {
-      _sfTmr = null;
-      try { syncCleanEngineUi(); } catch (e) {}
-    }, 100);
-  }
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { syncCleanEngineUi(); fetchRealEngineInfo(); });
+    document.addEventListener("DOMContentLoaded", unlockHighRamOptions);
   } else {
-    syncCleanEngineUi();
-    fetchRealEngineInfo();
-  }
-  if (typeof MutationObserver !== "undefined") {
-    new MutationObserver(scheduleSync).observe(document.documentElement || document.body, { childList: true, subtree: true });
+    unlockHighRamOptions();
   }
 })();
 </script>
