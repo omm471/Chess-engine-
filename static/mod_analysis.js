@@ -1,3 +1,4 @@
+/* JC_P3_PHASE3_UI */
 /* ============================================================================
    static/mod_analysis.js (v132 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
    - Full 11-Class Move Classification via Backend /classify_move & /classify_game:
@@ -412,6 +413,87 @@ window._jcGetGameEloContext = function() {
     return { wBase: wBase, bBase: bBase, wRes: wRes, bRes: bRes, result: resStr };
 };
 
+// ---- JC_P3_PHASE3_UI: Serious-mode post-match feedback context + Game Report note -------------
+window._jcSeriousLogContext = function(isFinal) {
+    var out = { log_serious: false };
+    try {
+        var gm = (typeof gameMode !== 'undefined') ? String(gameMode) : '';
+        var humanVsBot = (gm === 'pvb' || gm === 'pvb_unrated');
+        var pc = (typeof playerColor !== 'undefined') ? playerColor : null;
+        if (pc === 'w' || pc === 'white') out.player_color = 'white';
+        else if (pc === 'b' || pc === 'black') out.player_color = 'black';
+        var over = (typeof isMatchOver === 'function') ? !!isMatchOver() : false;
+        var branch = (typeof isAnalysisBranchMode !== 'undefined') && !!isAnalysisBranchMode;
+        // Only a finished human-vs-bot game is ever logged (never imports, archives, what-if lines or partial scans)
+        out.log_serious = !!(isFinal && humanVsBot && out.player_color && over && !branch);
+        if (humanVsBot && out.player_color) {
+            var ctx = window._jcGetGameEloContext();
+            var opp = (out.player_color === 'white') ? ctx.bBase : ctx.wBase;
+            if (opp) out.opponent_elo = opp;
+        }
+    } catch (e) {}
+    return out;
+};
+
+window._jcMergeSeriousContext = function(payload, isFinal) {
+    var x = window._jcSeriousLogContext(isFinal);
+    for (var k in x) {
+        if (x.hasOwnProperty(k)) payload[k] = x[k];
+    }
+    return payload;
+};
+
+window._jcAlgoMotifLabel = function(k) {
+    var map = {
+        fork: 'Forks', pin: 'Pins', skewer: 'Skewers', backRankMate: 'Back-rank mates', smotheredMate: 'Smothered mates',
+        discoveredAttack: 'Discovered attacks', deflection: 'Deflection', attraction: 'Attraction', sacrifice: 'Sacrifices',
+        hangingPiece: 'Hanging pieces', trappedPiece: 'Trapped pieces', mateIn1: 'Mate in 1', mateIn2: 'Mate in 2',
+        mateIn3: 'Mate in 3', promotion: 'Promotion', zugzwang: 'Zugzwang', xRayAttack: 'X-ray attacks'
+    };
+    return map[k] || String(k || '');
+};
+
+window._jcAlgoLogText = function(log) {
+    if (!log || typeof log !== 'object') return null;
+    if (log.skipped) {
+        if (log.skipped === 'guest_mode') return '🕊️ Guest mode: this game was not added to your weakness profile.';
+        if (log.skipped === 'already_logged') return window._jcLastAlgoText || '🧠 This game is already in your weakness profile.';
+        return '';
+    }
+    if (log.recorded === false) return '';
+    var s = log.sent || {};
+    var parts = [];
+    if (s.blunder_phase) parts.push(String(s.blunder_phase).charAt(0).toUpperCase() + String(s.blunder_phase).slice(1));
+    var motifs = (s.missed_motifs && s.missed_motifs.length) ? s.missed_motifs : [];
+    for (var i = 0; i < motifs.length; i++) parts.push(window._jcAlgoMotifLabel(motifs[i]));
+    var n = parseInt(s.blunders, 10) || 0;
+    var txt;
+    if (!parts.length && n === 0 && !(log.weak_moves > 0)) {
+        txt = '🧠 Clean game: no weak areas to log for your puzzle sessions.';
+    } else {
+        txt = '🧠 Weak areas logged for your next puzzle sessions: ' + (parts.length ? parts.join(' · ') : 'general tactics') +
+              (n > 0 ? (' (' + n + ' blunder' + (n === 1 ? '' : 's') + ')') : '') + '.';
+    }
+    window._jcLastAlgoText = txt;
+    return txt;
+};
+
+window.showAlgoLogNote = function(log) {
+    var txt = window._jcAlgoLogText(log);
+    if (txt === null) return;                      // older server: leave the report untouched
+    var host = document.getElementById('kundli-verdict-text');
+    if (!host || !host.parentNode) return;
+    var note = document.getElementById('jc-algo-log-note');
+    if (!note) {
+        note = document.createElement('div');
+        note.id = 'jc-algo-log-note';
+        note.style.cssText = 'font-size:10.5px;color:#9ecbff;line-height:1.4;margin-top:6px;padding-top:5px;border-top:1px dashed #2e2c29;text-align:left;';
+        host.parentNode.appendChild(note);
+    }
+    note.textContent = txt;
+    note.style.display = txt ? 'block' : 'none';
+};
+
 window.runFullGameClassifierSync = function(onDone) {
     if (typeof gameHistory === 'undefined' || !Array.isArray(gameHistory) || gameHistory.length <= 1) {
         if (typeof onDone === 'function') onDone(null);
@@ -448,24 +530,13 @@ window.runFullGameClassifierSync = function(onDone) {
         contentType: 'application/json',
         data: JSON.stringify((function() {
             var _c = window._jcGetGameEloContext();
-            var _gm = (typeof gameMode !== 'undefined') ? String(gameMode) : 'pvb';
-            var _isHuman = (_gm === 'pvb' || _gm === 'pvb_unrated');
-            var _pc = '';
-            if (_isHuman && !window._jcIsImportedPgn) {
-                var _rc = (typeof playerColor !== 'undefined' && playerColor) ? String(playerColor).toLowerCase() : 'w';
-                _pc = (_rc.charAt(0) === 'b') ? 'black' : 'white';
-            }
-            return {
+            return window._jcMergeSeriousContext({
                 moves: movesPayload,
                 player_elo: _jcGetPlayerElo(),
                 white_elo: _c.wBase,
                 black_elo: _c.bBase,
-                result: _c.result,
-                player_color: _pc,
-                opponent_name: (_pc === 'black') ? (typeof getWhiteDisplayName === 'function' ? getWhiteDisplayName() : 'White') : (typeof getBlackDisplayName === 'function' ? getBlackDisplayName() : 'Black'),
-                opening_name: (document.getElementById('opening-bar') ? document.getElementById('opening-bar').innerText.trim() : ''),
-                log_serious: (_pc ? 1 : 0)
-            };
+                result: _c.result
+            }, true);
         })()),
         success: function(resp) {
             if (!resp || resp.status !== 'ok' || !Array.isArray(resp.moves)) return;
@@ -486,9 +557,7 @@ window.runFullGameClassifierSync = function(onDone) {
             if (resp.summary) {
                 window.applyKundliClassifierSummary(resp.summary);
             }
-            if (resp.algo_log && typeof window.renderAlgoGameFeedbackNote === 'function') {
-                window.renderAlgoGameFeedbackNote(resp.algo_log);
-            }
+            try { window.showAlgoLogNote(resp.algo_log); } catch (e) {}
             window.renderBoardMoveBadge();
             window.updateCoachReasoningBanner();
             window.syncMoveHistoryBadges();
@@ -1245,7 +1314,6 @@ window.loadAndAnalyzePastedPGN = function() {
         var _wM = rawPgn.match(/\[WhiteElo\s+"(\d+)"\]/i);
         var _bM = rawPgn.match(/\[BlackElo\s+"(\d+)"\]/i);
         var _rM = rawPgn.match(/\[Result\s+"([^"]+)"\]/i);
-        window._jcIsImportedPgn = true;
         window._jcPgnMeta = {
             white_elo: _wM ? parseInt(_wM[1], 10) : null,
             black_elo: _bM ? parseInt(_bM[1], 10) : null,
@@ -1498,7 +1566,7 @@ window._jcRunLivePartialClassifierSync = function(maxPly, scanToken) {
         contentType: 'application/json',
         data: JSON.stringify((function() {
             var _c = window._jcGetGameEloContext();
-            return { moves: movesPayload, player_elo: _jcGetPlayerElo(), white_elo: _c.wBase, black_elo: _c.bBase, result: _c.result, log_serious: 0 };
+            return window._jcMergeSeriousContext({ moves: movesPayload, player_elo: _jcGetPlayerElo(), white_elo: _c.wBase, black_elo: _c.bBase, result: _c.result }, false);
         })()),
         success: function(resp) {
             window._jcLiveServerSyncBusy = false;
@@ -1866,53 +1934,4 @@ window.analyzeCurrentPuzzlePosition = function() {
     isAnalysisBranchMode = true;
     if (typeof safeText === 'function') safeText('status', 'Analysis Free Play Mode — Move pieces freely or tap Hint.');
     if (typeof openDeepReport === 'function') openDeepReport();
-};
-
-window.renderAlgoGameFeedbackNote = function(algoLog) {
-    if (!algoLog || typeof algoLog !== 'object') return;
-    if (!algoLog.skipped && algoLog.ok) {
-        window._jcLastAlgoLog = algoLog;
-    } else if (algoLog.skipped === 'already_logged' && window._jcLastAlgoLog) {
-        algoLog = window._jcLastAlgoLog;
-    }
-    var modal = document.getElementById('kundli-modal');
-    if (!modal) return;
-    var host = modal.querySelector('.modal-content') || modal;
-    var el = document.getElementById('jc-algo-game-feedback');
-    if (!el) {
-        el = document.createElement('div');
-        el.id = 'jc-algo-game-feedback';
-        el.style.cssText = 'margin-top:8px;padding:8px 10px;border-radius:6px;font-size:11.5px;line-height:1.4;border:1px solid #354a30;background:#1a2218;color:#d6f5bc;text-align:left;';
-        var verdict = document.getElementById('kundli-verdict-text');
-        if (verdict && verdict.parentNode && verdict.parentNode.parentNode) {
-            verdict.parentNode.parentNode.insertBefore(el, verdict.parentNode.nextSibling);
-        } else {
-            host.appendChild(el);
-        }
-    }
-    if (algoLog.skipped === 'guest_mode' || algoLog.guest_mode) {
-        el.style.display = 'block';
-        el.style.borderColor = '#6b5a34';
-        el.style.background = '#231f16';
-        el.style.color = '#f0d799';
-        el.innerHTML = '<b>🕊️ Guest Mode:</b> Game analysis not logged to Adaptive Coach Brain.';
-        return;
-    }
-    if (algoLog.skipped) {
-        el.style.display = 'none';
-        return;
-    }
-    el.style.display = 'block';
-    el.style.borderColor = '#3c6e38';
-    el.style.background = '#1a2419';
-    el.style.color = '#d6f5bc';
-    var sent = algoLog.sent || {};
-    var bl = (sent.blunders !== undefined) ? sent.blunders : ((algoLog.blunders !== undefined) ? algoLog.blunders : 0);
-    var ph = sent.blunder_phase || algoLog.blunder_phase || '';
-    var motifs = Array.isArray(algoLog.boosted_themes) ? algoLog.boosted_themes : (Array.isArray(sent.missed_motifs) ? sent.missed_motifs : []);
-    var mTxt = motifs.length ? (' • Boosted next puzzles: <b>' + motifs.join(', ') + '</b>') : '';
-    var pTxt = ph ? (' • Focus phase: <b>' + ph + '</b>') : '';
-    var gbCnt = Number(algoLog.blunder_puzzles_saved || 0);
-    var gbTxt = gbCnt > 0 ? (' • Saved <b>' + gbCnt + '</b> position(s) to <b>Game Blunders</b> folder') : '';
-    el.innerHTML = '<b>🧠 Coach Brain Synced:</b> Logged ' + bl + ' blunder(s)' + pTxt + mTxt + gbTxt + '.';
 };
