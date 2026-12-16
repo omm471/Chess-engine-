@@ -549,6 +549,16 @@
         if (tacticsState.freeAnalysis) {
             mid.textContent = "⇄ Flip";
             mid.onclick = function() { if (typeof flipBoardUI === "function") flipBoardUI(); };
+        } else if (window.activePuzzle && window.activePuzzle.isGameBlunder) {
+            mid.textContent = "👁 Reveal";
+            mid.onclick = function() {
+                var pzR = window.activePuzzle;
+                if (!pzR || !pzR.expectedUci) return;
+                var eu = String(pzR.expectedUci);
+                var itR = pzR.blunderItem || {};
+                if (eu.length >= 4) drawTacticsArrow(eu.slice(0, 2), eu.slice(2, 4));
+                setCoachMsg("👁 Best Move: " + (itR.best_san || eu) + " (" + (itR.concept || "Tactic") + ") — " + (itR.reason || ""), "ana");
+            };
         } else {
             mid.textContent = "⏭ Skip";
             mid.onclick = function() { window.skipNativePuzzle(); };
@@ -634,6 +644,8 @@
         var evalChk = document.getElementById("setting-tactics-eval-bar"); if (evalChk) evalChk.checked = isTacticsEvalEnabled();
         var dEval = document.getElementById("jc-drawer-eval-chk"); if (dEval) dEval.checked = isTacticsEvalEnabled();
         var dAna = document.getElementById("jc-drawer-analysis-chk"); if (dAna) dAna.checked = !!tacticsState.freeAnalysis;
+        var nxtB = document.getElementById("jc-tac-next-btn");
+        if (nxtB) nxtB.textContent = "Next →";
         updateHintButtonLabel();
         updateMidButton();
     }
@@ -842,10 +854,18 @@
                 var it = pz.blunderItem || {};
                 it.solved = true;
                 setCoachMsg("✅ Fixed! You found " + (it.best_san || pz.expectedUci) + " (" + (it.concept || "Best Move") + ")! " + (it.reason || ""), "win");
+                var nxtBtn = document.getElementById("jc-tac-next-btn");
+                if (nxtBtn) {
+                    var hasMore = Array.isArray(pz.blunderSiblings) && ((pz.blunderIdx || 0) + 1 < pz.blunderSiblings.length);
+                    nxtBtn.textContent = hasMore ? "Next Blunder →" : "All Fixed! ✓";
+                }
+                if (typeof window.invalidateGameBlunderCache === "function") window.invalidateGameBlunderCache();
                 if (it.id) {
                     fetch("/api/algo/game_blunders/solve", {
                         method: "POST", headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ id: it.id })
+                    }).then(function() {
+                        if (typeof window.invalidateGameBlunderCache === "function") window.invalidateGameBlunderCache();
                     }).catch(function() {});
                 }
                 if (typeof window.showJohnnyAlgoToast === "function") {

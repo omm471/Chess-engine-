@@ -2157,7 +2157,7 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis47"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=1301"></script>
+    <script src="/static/mod_native_tactics.js?v=1302"></script>
     <script src="/static/mod_move_timing.js?v=2"></script>
 
 <!-- JOHNNY_V3_RESTORED_UI_ADDON -->
@@ -2342,7 +2342,9 @@
 (function() {
   if (window.__johnnyV6Suite) return;
   window.__johnnyV6Suite = true;
-  var _timerSec = 0, _timerPaused = false, _lastSeenPid = "", _latestStats = null, _activeTab = "prog", _blunderData = null;
+  var _timerSec = 0, _timerPaused = false, _lastSeenPid = "", _latestStats = null, _activeTab = "prog", _blunderData = null, _blunderFilter = "all";
+  window.invalidateGameBlunderCache = function() { _blunderData = null; };
+  window.setBlunderFilter = function(f) { _blunderFilter = f || "all"; renderModalBody(); };
 
   function fmtNum(n) { try { return Number(n || 0).toLocaleString(); } catch (e) { return String(n || 0); } }
   function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r; }
@@ -2401,7 +2403,7 @@
     anchor.parentNode.insertBefore(box, anchor.nextSibling);
     box.querySelector('[data-jmode="serious"]').onclick = function() { window.setJohnnyPlayMode("serious"); };
     box.querySelector('[data-jmode="guest"]').onclick = function() { window.setJohnnyPlayMode("guest"); };
-    box.querySelector("#j-menu-progress-btn").onclick = function() { document.getElementById("j-prog-backdrop").style.display = "flex"; window.refreshJohnnyProgressStats(); };
+    box.querySelector("#j-menu-progress-btn").onclick = function() { _blunderData = null; document.getElementById("j-prog-backdrop").style.display = "flex"; window.refreshJohnnyProgressStats(); };
   }
 
   function mountClassicPuzzleHUD(stats) {
@@ -2424,7 +2426,7 @@
     if (exBar) { exBar.innerHTML = html; return; }
     var target = document.getElementById("jc-tac-top-header"); if (!target || !target.parentNode) return;
     exBar = document.createElement("div"); exBar.id = "j-inline-puzzle-counter"; exBar.innerHTML = html;
-    exBar.onclick = function() { document.getElementById("j-prog-backdrop").style.display = "flex"; window.refreshJohnnyProgressStats(); };
+    exBar.onclick = function() { _blunderData = null; document.getElementById("j-prog-backdrop").style.display = "flex"; window.refreshJohnnyProgressStats(); };
     target.parentNode.insertBefore(exBar, target.nextSibling);
   }
 
@@ -2446,12 +2448,25 @@
         bodyEl.innerHTML = '<div class="j-card-box" style="color:#9aa2ae;text-align:center;line-height:1.5;"><strong>No Game Blunders Saved Yet</strong><br>Play a match in <b>Serious Mode</b> and open <b>Full Game Report</b>.<br>Every blunder, missed fork, pin, skewer, or mate from that game will automatically appear here inside its own Game Folder with Date &amp; Time!</div>';
         return;
       }
-      var gHtml = '<div style="font-size:11px;color:#9aa2ae;margin-bottom:8px;">Your actual played games (' + folders.length + ') — tap any blunder to replay &amp; fix YOUR exact position on the board:</div>';
+      var chipStyle = function(k) { return _blunderFilter === k ? "background:#2e6b43;color:#eefbf2;border:1px solid #4fa36b;" : "background:#1a1d24;color:#9aa2ae;border:1px solid #2e3440;"; };
+      var gHtml =
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;">' +
+          '<span style="font-size:11px;color:#9aa2ae;">' + folders.length + ' game(s) • ' + (_blunderData.total_solved || 0) + '/' + (_blunderData.total_blunders || 0) + ' fixed</span>' +
+          '<div style="display:flex;gap:4px;">' +
+            '<button type="button" onclick="window.setBlunderFilter(\'all\')" style="border-radius:99px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;' + chipStyle("all") + '">All</button>' +
+            '<button type="button" onclick="window.setBlunderFilter(\'todo\')" style="border-radius:99px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;' + chipStyle("todo") + '">To Do</button>' +
+            '<button type="button" onclick="window.setBlunderFilter(\'fixed\')" style="border-radius:99px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;' + chipStyle("fixed") + '">Fixed</button>' +
+          '</div>' +
+        '</div>';
       folders.forEach(function(f, fi) {
         var allDone = (f.total > 0 && f.solved >= f.total);
         var badgeCol = allDone ? "#7ee39b" : "#ffb78a";
         var rowsHtml = "";
+        var shownCount = 0;
         (f.items || []).forEach(function(it, ii) {
+          if (_blunderFilter === "todo" && it.solved) return;
+          if (_blunderFilter === "fixed" && !it.solved) return;
+          shownCount++;
           var sevCol = it.severity === "blunder" ? "#e05252" : (it.severity === "miss" ? "#ee6b5b" : "#e6912c");
           var doneMark = it.solved ? '<span style="color:#7ee39b;font-weight:700;font-size:10px;margin-left:5px;">✓ Fixed</span>' : '';
           rowsHtml +=
@@ -2464,6 +2479,7 @@
               '<div style="margin-top:2px;font-size:10.5px;color:#a6aeb9;line-height:1.35;">' + escHtml(it.reason) + '</div>' +
             '</div>';
         });
+        if (shownCount === 0) return;
         gHtml +=
           '<details class="j-card-box"' + (fi === 0 ? ' open' : '') + ' style="padding:9px 10px;">' +
             '<summary style="list-style:none;cursor:pointer;">' +

@@ -47,7 +47,8 @@ def run():
         a = src.index("# SERIOUS-MODE POST-MATCH FEEDBACK")
         a = src.rfind("# ====", 0, a)
         b = src.index("@app.route('/classify_game'")
-        ns = {"chess": chess, "chess_classifier": clf, "app": app}
+        from datetime import datetime as _dt
+        ns = {"chess": chess, "chess_classifier": clf, "app": app, "datetime": _dt}
         from flask import request as flask_request
         ns["request"] = flask_request
         exec(src[a:b], ns)
@@ -102,6 +103,16 @@ def run():
         rc = real_app_mod.app.test_client()
         http_r = rc.post("/classify_game", json={"moves": real_moves, "player_elo": 1200, "white_elo": 1200, "black_elo": 1500, "result": "0-1", "player_color": "white", "log_serious": 0})
         check("real HTTP POST /classify_game returns 200 OK", http_r.status_code == 200 and (http_r.get_json() or {}).get("status") == "ok", "status=%s" % http_r.status_code)
+
+
+        # Verify Game Blunders folder save & solve persistence
+        folders = brain.get_game_blunder_folders()
+        check("Game Blunders folder created for Serious game", len(folders) >= 1 and folders[0]["total"] >= 1, "folders=%d" % len(folders))
+        if folders and folders[0]["items"]:
+            bid = folders[0]["items"][0]["id"]
+            brain.mark_game_blunder_solved(bid)
+            folders2 = brain.get_game_blunder_folders()
+            check("Game Blunder mark_solved updates fixed count", folders2[0]["solved"] == 1, "solved=%d" % folders2[0]["solved"])
 
         print("\n== 2. Full Guest Mode Zero-Write Audit (Brain + Tracker + Opening Academy) ==")
         brain.set_play_mode("guest")
