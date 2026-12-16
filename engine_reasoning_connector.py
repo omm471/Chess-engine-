@@ -3,18 +3,41 @@ import os, threading, subprocess
 import chess
 import chess.engine
 
+try:
+    import chess_classifier
+except Exception:
+    chess_classifier = None
+
 _LOCK = threading.Lock()
 _CACHE = {}
 
+PIECE_VAL = {
+    chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3,
+    chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0,
+}
+
 THEME_DESC = {
-    "backRankMate": "Back-Rank Mate — the enemy King is trapped behind its own pawns on the back rank with no escape square.",
-    "smotheredMate": "Smothered Mate — the King is boxed in completely by its own pieces while a Knight delivers mate.",
-    "mateIn1": "Forced Mate in 1 — every escape square around the enemy King is controlled.",
-    "mateIn2": "Forced Mate in 2 — a forcing sequence that leaves no defensive resource.",
-    "endgame": "Winning Endgame Technique — precise king/piece activity converts the position decisively.",
-    "fork": "Double Attack (Fork) — attacking two high-value targets simultaneously wins material.",
-    "pin": "Tactical Pin — immobilizing a key defender collapses the opponent's defense.",
-    "sacrifice": "Decisive Tactical Sacrifice — giving up material to tear open the King or force checkmate.",
+    "backRankMate": "Back-Rank Mate: enemy King is trapped behind its own pawns on the back rank.",
+    "smotheredMate": "Smothered Mate: enemy King is boxed in by its own pieces while the Knight mates.",
+    "mateIn1": "Forced Mate in 1: every escape square around the enemy King is covered.",
+    "mateIn2": "Forced Mate in 2: a forcing sequence leaving zero defensive resources.",
+    "mateIn3": "Forced Mate in 3: accurate forcing checks seal the mating net.",
+    "fork": "Double Attack (Fork): hitting two valuable targets at once wins material.",
+    "pin": "Tactical Pin: freezing a key defender collapses the opponent's setup.",
+    "skewer": "Skewer: attacking a high-value piece to win the target behind it.",
+    "discoveredAttack": "Discovered Attack: moving one piece unleashes a hidden line behind it.",
+    "sacrifice": "Tactical Sacrifice: giving up material to rip open the King or win more back.",
+    "deflection": "Deflection: pulling a key defender away from its critical duty.",
+    "attraction": "Decoy / Attraction: luring the King or piece onto a vulnerable square.",
+    "trappedPiece": "Trapped Piece: cutting off all safe retreat squares wins the piece.",
+    "hangingPiece": "Hanging Piece: punishing an undefended piece cleanly.",
+    "advancedPawn": "Passed Pawn Power: pushing the advanced pawn ties down the defense and threatens promotion.",
+    "promotion": "Promotion Threat: queening the passed pawn decides the game.",
+    "quietMove": "Quiet Killer Move: a calm move creating an unstoppable threat without giving a free check.",
+    "intermezzo": "In-Between Move (Zwischenzug): inserting a forcing threat before recapturing.",
+    "endgame": "Endgame Technique: active King, passed pawns, and opposition convert cleanly.",
+    "kingsideAttack": "Kingside Attack: coordinating pieces directly against the castled King.",
+    "queensideAttack": "Queenside Pressure: dominating open lines and targets on the queenside.",
 }
 
 
@@ -23,6 +46,7 @@ def _find_sf_binary():
     candidates = [
         os.path.join(base, "engines", "stockfish.exe"),
         os.path.join(base, "engines", "stockfish"),
+        "/data/data/com.termux/files/usr/bin/stockfish",
         "/usr/games/stockfish",
         "/usr/bin/stockfish",
     ]
@@ -49,13 +73,43 @@ def _format_white_score(score_obj):
     return ("%+.2f" % cp)
 
 
+def _material_diff(board, color):
+    my_m, op_m = 0, 0
+    for sq, p in board.piece_map().items():
+        v = PIECE_VAL.get(p.piece_type, 0)
+        if p.color == color:
+            my_m += v
+        else:
+            op_m += v
+    return my_m - op_m
+
+
+def _has_advanced_passed_pawn(board, color):
+    opp = not color
+    for sq in board.pieces(chess.PAWN, color):
+        f = chess.square_file(sq)
+        r = chess.square_rank(sq)
+        if (color == chess.WHITE and r < 4) or (color == chess.BLACK and r > 3):
+            continue
+        blocked = False
+        for osq in board.pieces(chess.PAWN, opp):
+            of = chess.square_file(osq)
+            orank = chess.square_rank(osq)
+            if abs(of - f) <= 1:
+                if (color == chess.WHITE and orank > r) or (color == chess.BLACK and orank < r):
+                    blocked = True
+                    break
+        if not blocked:
+            return chess.square_name(sq)
+    return None
+
+
 def _describe_checkmate(board, theme_hint=""):
     winner = "White" if board.turn == chess.BLACK else "Black"
     loser = "Black" if winner == "White" else "White"
     loser_color = board.turn
     king_sq = board.king(loser_color)
 
-    # Check if theme hint matches a known explanation
     for k, desc in THEME_DESC.items():
         if theme_hint and k.lower() in theme_hint.lower():
             return {
@@ -67,7 +121,6 @@ def _describe_checkmate(board, theme_hint=""):
                 "summary": "%s wins by Checkmate! %s" % (winner, desc),
             }
 
-    # Geometric check for Back-Rank Mate
     if king_sq is not None:
         rank = chess.square_rank(king_sq)
         back_rank = 7 if loser_color == chess.BLACK else 0
@@ -78,7 +131,7 @@ def _describe_checkmate(board, theme_hint=""):
                 "eval": "+M0" if winner == "White" else "-M0",
                 "motif": "Back-Rank Checkmate",
                 "pv_line": "Game Over — %s wins by Checkmate (#)" % winner,
-                "summary": "%s delivers a clean Back-Rank Checkmate! %s's King is trapped on the back rank with all escape squares covered." % (winner, loser),
+                "summary": "%s delivers a clean Back-Rank Checkmate! %s's King is trapped behind its own pawns." % (winner, loser),
             }
 
     return {
@@ -87,8 +140,84 @@ def _describe_checkmate(board, theme_hint=""):
         "eval": "+M0" if winner == "White" else "-M0",
         "motif": "Forced Checkmate",
         "pv_line": "Game Over — %s wins by Checkmate (#)" % winner,
-        "summary": "%s wins by Forced Checkmate! %s's King is under check with zero legal escape or blocking moves." % (winner, loser),
+        "summary": "%s wins by Forced Checkmate! %s's King has zero legal escape or blocking moves." % (winner, loser),
     }
+
+
+def _build_coach_explanation(board, best_pv, white_eval_str, side_cp, gap_cp, alt_text, theme_hint):
+    turn_color = board.turn
+    opp_color = not turn_color
+    turn_lbl = "White" if turn_color == chess.WHITE else "Black"
+    opp_lbl = "Black" if turn_color == chess.WHITE else "White"
+    best_move = best_pv[0]
+    best_san = board.san(best_move)
+
+    # Winning side is usually the opponent of side-to-move right after the player solved the puzzle
+    winning_color = opp_color if side_cp <= -120 else turn_color
+    win_lbl = "White" if winning_color == chess.WHITE else "Black"
+    lose_lbl = "Black" if winning_color == chess.WHITE else "White"
+
+    mat_diff = _material_diff(board, winning_color)
+    passed_sq = _has_advanced_passed_pawn(board, winning_color)
+    non_pawns = sum(1 for p in board.piece_map().values() if p.piece_type not in (chess.PAWN, chess.KING))
+    is_endgame = non_pawns <= 6
+    th_low = (theme_hint or "").lower()
+
+    # Check if PV contains promotion or mate
+    pv_has_promo = any(mv.promotion is not None for mv in best_pv[:6])
+    pv_has_mate = ("M" in white_eval_str)
+
+    # Pick concrete Coach Title + tactical reason
+    motif = "Coach Breakdown"
+    plan_bits = []
+
+    if pv_has_mate:
+        motif = "Forced Mating Net"
+        plan_bits.append("%s has a forced checkmate sequence (%s)." % (win_lbl, white_eval_str))
+    elif pv_has_promo or passed_sq:
+        motif = "Passed Pawn Promotion"
+        if passed_sq:
+            plan_bits.append("%s's passed pawn on %s is unstoppable and forces %s onto defense (%s)." % (win_lbl, passed_sq, lose_lbl, white_eval_str))
+        else:
+            plan_bits.append("%s promotes a pawn in the main line to seal the win (%s)." % (win_lbl, white_eval_str))
+    elif mat_diff >= 5:
+        motif = "Winning Material Edge"
+        plan_bits.append("%s emerged +%d points ahead in material (%s) — trade pieces cleanly and avoid counterplay." % (win_lbl, mat_diff, white_eval_str))
+    elif mat_diff >= 2:
+        motif = "Material & Initiative"
+        plan_bits.append("%s won a clean material edge (+%d, eval %s); keep pieces active to convert." % (win_lbl, mat_diff, white_eval_str))
+    elif is_endgame or "endgame" in th_low:
+        motif = "Endgame Conversion"
+        plan_bits.append("%s dominates the endgame (%s) with superior King and piece activity." % (win_lbl, white_eval_str))
+    elif side_cp <= -150:
+        motif = "Tactical Breakthrough"
+        plan_bits.append("%s seized a crushing positional & tactical edge (%s) with active piece threats." % (win_lbl, white_eval_str))
+    else:
+        motif = "Accurate Continuation"
+        plan_bits.append("%s should play %s (%s) to keep control." % (turn_lbl, best_san, white_eval_str))
+
+    # Add classifier motif on the next best move if relevant
+    if chess_classifier is not None and side_cp > -150:
+        try:
+            motifs = chess_classifier.detect_tactical_motifs(board, best_move)
+            if motifs and motifs[0].get("text"):
+                plan_bits.append(motifs[0]["text"])
+        except Exception:
+            pass
+
+    # Add best defense note for losing side (only when winning side is the opponent of side-to-move)
+    if side_cp <= -150:
+        plan_bits.append("%s's toughest try is %s." % (turn_lbl, best_san))
+    elif alt_text:
+        plan_bits.append(alt_text.strip())
+
+    # Add specific theme insight (skip generic 'advantage'/'crushing' noise)
+    for k, desc in THEME_DESC.items():
+        if k.lower() in th_low:
+            plan_bits.append(desc)
+            break
+
+    return motif, " ".join(plan_bits).strip()
 
 
 def analyze_tactic_reasoning(fen, played_uci=None, theme_hint="", depth=12, time_limit=0.22):
@@ -101,7 +230,6 @@ def analyze_tactic_reasoning(fen, played_uci=None, theme_hint="", depth=12, time
     except Exception as e:
         return {"ok": False, "error": "Invalid FEN: " + str(e)}
 
-    # Handle finished positions immediately so Stockfish NEVER says "No PV returned"
     if board.is_checkmate():
         res = _describe_checkmate(board, theme_hint)
         _CACHE[cache_key] = res
@@ -159,8 +287,6 @@ def analyze_tactic_reasoning(fen, played_uci=None, theme_hint="", depth=12, time
             best_san = board.san(best_move)
             white_eval_str = _format_white_score(best_info["score"])
             side_cp = _score_to_cp(best_info["score"], board.turn)
-            turn_lbl = "White" if board.turn == chess.WHITE else "Black"
-            opp_lbl = "Black" if board.turn == chess.WHITE else "White"
 
             tmp = board.copy()
             pv_sans = []
@@ -180,22 +306,11 @@ def analyze_tactic_reasoning(fen, played_uci=None, theme_hint="", depth=12, time
                 alt_side_cp = _score_to_cp(infos[1]["score"], board.turn)
                 gap_cp = max(0, side_cp - alt_side_cp)
                 if gap_cp >= 40:
-                    alt_text = " 2nd best %s (%s) drops %.1f pawns." % (alt_san, alt_white_str, gap_cp / 100.0)
+                    alt_text = "2nd best %s (%s) drops %.1f pawns." % (alt_san, alt_white_str, gap_cp / 100.0)
 
-            theme_note = ""
-            for k, desc in THEME_DESC.items():
-                if theme_hint and k.lower() in theme_hint.lower():
-                    theme_note = " " + desc
-                    break
-
-            if side_cp <= -150:
-                motif = "Decisive Advantage"
-                summary = "%s holds a decisive advantage (%s). Best try for %s is %s.%s" % (
-                    opp_lbl, white_eval_str, turn_lbl, best_san, theme_note
-                )
-            else:
-                motif = "Strong Continuation"
-                summary = "%s to play %s (%s).%s%s" % (turn_lbl, best_san, white_eval_str, alt_text, theme_note)
+            motif, summary = _build_coach_explanation(
+                board, best_pv, white_eval_str, side_cp, gap_cp, alt_text, theme_hint
+            )
 
             res = {
                 "ok": True,
@@ -206,7 +321,7 @@ def analyze_tactic_reasoning(fen, played_uci=None, theme_hint="", depth=12, time
                 "gap_pawns": round(gap_cp / 100.0, 2),
                 "motif": motif,
                 "pv_line": " ".join(pv_sans),
-                "summary": summary.strip(),
+                "summary": summary,
             }
             if len(_CACHE) > 200:
                 _CACHE.clear()

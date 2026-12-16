@@ -1029,7 +1029,8 @@
                 } else if (res.level >= 3 && res.from_sq && res.to_sq) {
                     drawTacticsArrow(res.from_sq, res.to_sq);
                 }
-                setCoachMsg("💡 " + (res.hint || "Look for a forcing move."), "");
+                var _cTip = (res.level === 1) ? "Coach: Spot the idea first." : (res.level === 2 ? "Coach: Highlighted piece — partial rating credit." : "Coach: Exact move shown — queued for Spaced Review.");
+                setCoachMsg("💡 " + (res.hint || "Look for a forcing move.") + " • " + _cTip, "");
             })
             .catch(function() {
                 setCoachMsg("Could not fetch hint.", "err");
@@ -1305,7 +1306,9 @@
             tacticsState.mode = "rated"; tacticsState.theme = "";
             if (!tacticsState.track && !tacticsState.band) tacticsState.manualRated = false;
         } else {
+            if (tacticsState.setupTimerId) { clearTimeout(tacticsState.setupTimerId); tacticsState.setupTimerId = null; }
             tacticsState.mode = val; tacticsState.track = ""; tacticsState.band = ""; tacticsState.theme = "";
+            tacticsState.sessionStack = []; tacticsState.sessionIdx = -1;
         }
         syncBadges();
         var d = document.getElementById("jc-tac-filter-drawer"); if (d) d.classList.remove("open");
