@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Johnny Chess: Save & practice Blunder, Mistake, Miss & Inaccuracy puzzles from user's own played games (Python 3.7+ safe)."""
 import os
+import re
 import sqlite3
 import hashlib
 import datetime
@@ -22,6 +23,15 @@ def _conn():
     c = sqlite3.connect(DB_PATH)
     c.row_factory = sqlite3.Row
     return c
+
+
+def _extract_best_from_text(txt):
+    if not txt:
+        return ""
+    m = re.search(r"Best\s+(?:was|move(?:\s+was)?)\s+([O0]-[O0](?:-[O0])?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)", str(txt))
+    if m:
+        return m.group(1).strip().rstrip(".,;:")
+    return ""
 
 
 def init_db():
@@ -50,6 +60,12 @@ def init_db():
             )"""
         )
         c.execute("CREATE INDEX IF NOT EXISTS idx_mgp_sig ON my_game_puzzles(game_sig)")
+        # Backfill missing best_san from explanation for existing rows
+        rows = c.execute("SELECT id, explanation FROM my_game_puzzles WHERE (best_san IS NULL OR best_san='') AND explanation != ''").fetchall()
+        for r in rows:
+            bs = _extract_best_from_text(r["explanation"])
+            if bs:
+                c.execute("UPDATE my_game_puzzles SET best_san=? WHERE id=?", (bs, r["id"]))
         c.commit()
     finally:
         c.close()
@@ -154,12 +170,17 @@ def save_from_classify_result(req_data, resp_data):
             if not fen:
                 continue
 
-            played_san = str(mv.get("san") or mv.get("move") or rmv.get("san") or rmv.get("move") or "")
-            played_uci = str(mv.get("uci") or rmv.get("uci") or "")
-            best_san = str(mv.get("best_san") or mv.get("best_move") or mv.get("best") or "")
-            best_uci = str(mv.get("best_uci") or mv.get("best_move_uci") or "")
-            motif = str(mv.get("motif") or mv.get("theme") or mv.get("concept") or "")
-            expl = str(mv.get("reason") or mv.get("explanation") or mv.get("comment") or mv.get("coach_note") or "")
+            played_san = str(
+                mv.get("san") or mv.get("move_san") or mv.get("played_san") or mv.get("move")
+                or rmv.get("san") or rmv.get("move_san") or rmv.get("move") or ""
+            ).strip()
+            played_uci = str(mv.get("uci") or rmv.get("uci") or "").strip()
+            expl = str(mv.get("reason") or mv.get("explanation") or mv.get("comment") or mv.get("coach_note") or "").strip()
+            best_san = str(mv.get("best_san") or mv.get("best_move") or mv.get("best") or "").strip()
+            if not best_san:
+                best_san = _extract_best_from_text(expl)
+            best_uci = str(mv.get("best_uci") or mv.get("best_move_uci") or "").strip()
+            motif = str(mv.get("motif") or mv.get("theme") or mv.get("concept") or "").strip()
             move_num = int(mv.get("move_number") or mv.get("move_no") or (i // 2) + 1)
 
             cur = c.execute(
@@ -223,6 +244,7 @@ def get_folders():
         cat = r["category"] or "Blunder"
         if cat in f["counts"]:
             f["counts"][cat] += 1
+        bs = r["best_san"] or _extract_best_from_text(r["explanation"])
         f["items"].append({
             "id": r["id"],
             "opponent": r["opponent"],
@@ -232,7 +254,7 @@ def get_folders():
             "fen": r["fen"],
             "played_san": r["played_san"],
             "played_uci": r["played_uci"],
-            "best_san": r["best_san"],
+            "best_san": bs,
             "best_uci": r["best_uci"],
             "motif": r["motif"],
             "explanation": r["explanation"],
