@@ -4456,42 +4456,79 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   function jumpToManualBandOrTheme(opts) {
+    opts = opts || {};
     var bd = document.getElementById("j-prog-backdrop");
     if (bd) bd.style.display = "none";
-    if (typeof window.toggleSidebarDrawer === "function") {
-      try { window.toggleSidebarDrawer(false); } catch (e) {}
-    }
+    try { if (typeof window.toggleSidebarDrawer === "function") window.toggleSidebarDrawer(false); } catch (e) {}
+    try { if (typeof window.closeSidebar === "function") window.closeSidebar(); } catch (e) {}
+    try {
+      var sb = document.getElementById("sidebar-drawer");
+      if (sb) sb.classList.remove("open", "active");
+      var sbOv = document.getElementById("sidebar-overlay") || document.querySelector(".sidebar-overlay");
+      if (sbOv) { sbOv.classList.remove("open", "active"); sbOv.style.display = "none"; }
+    } catch (e) {}
+
+    /* Suppress enterNativeTacticsMode's old-filter auto-fetch so ONLY ONE clean fetch runs! */
+    window._jcSuppressNextPuzzleFetch = true;
     if (!document.body.classList.contains("jc-tactics-active") && typeof window.enterNativeTacticsMode === "function") {
-      window.enterNativeTacticsMode();
+      try { window.enterNativeTacticsMode(); } catch (e) {}
     }
+
     setTimeout(function () {
-      if (opts.band) {
+      try {
+        var mSel = document.getElementById("jc-tac-mode-select");
+        var tSel = document.getElementById("jc-tac-tier-select") || document.getElementById("jc-tac-track-select");
         var bSel = document.getElementById("jc-tac-band-select");
-        if (bSel) {
-          bSel.value = String(opts.band);
-          if (typeof window.onNativeTacticsManualChange === "function") window.onNativeTacticsManualChange();
+
+        if (opts.band) {
+          /* Clear old theme without firing a fetch, then select exact band and fetch ONCE */
+          if (mSel) {
+            mSel.value = "rated";
+            if (typeof window.onNativeTacticsFilterChange === "function") window.onNativeTacticsFilterChange();
+          }
+          if (tSel) tSel.value = "";
+          if (bSel) bSel.value = String(opts.band);
+          window._jcSuppressNextPuzzleFetch = false;
+          if (typeof window.onNativeTacticsManualChange === "function") {
+            window.onNativeTacticsManualChange();
+          } else if (typeof window.fetchNextNativePuzzle === "function") {
+            window.fetchNextNativePuzzle(false);
+          }
           return;
         }
-      }
-      if (opts.theme) {
-        var mSel = document.getElementById("jc-tac-mode-select");
-        if (mSel) {
-          var targetVal = "theme:" + opts.theme;
-          var found = false;
-          for (var i = 0; i < mSel.options.length; i++) {
-            if (mSel.options[i].value === targetVal) { found = true; break; }
+
+        if (opts.theme) {
+          /* Clear old tier/band without firing a fetch, then select exact theme and fetch ONCE */
+          if (tSel) tSel.value = "";
+          if (bSel) bSel.value = "";
+          if (typeof window.onNativeTacticsManualChange === "function") window.onNativeTacticsManualChange();
+
+          if (mSel) {
+            var targetVal = "theme:" + opts.theme;
+            var found = false;
+            for (var i = 0; i < mSel.options.length; i++) {
+              if (mSel.options[i].value === targetVal) { found = true; break; }
+            }
+            if (!found) {
+              var opt = document.createElement("option");
+              opt.value = targetVal;
+              opt.textContent = "Practice: " + opts.theme;
+              mSel.appendChild(opt);
+            }
+            mSel.value = targetVal;
           }
-          if (!found) {
-            var opt = document.createElement("option");
-            opt.value = targetVal;
-            opt.textContent = "Practice: " + opts.theme;
-            mSel.appendChild(opt);
+          window._jcSuppressNextPuzzleFetch = false;
+          if (typeof window.onNativeTacticsFilterChange === "function") {
+            window.onNativeTacticsFilterChange();
+          } else if (typeof window.fetchNextNativePuzzle === "function") {
+            window.fetchNextNativePuzzle(false);
           }
-          mSel.value = targetVal;
-          if (typeof window.onNativeTacticsFilterChange === "function") window.onNativeTacticsFilterChange();
+          return;
         }
+      } finally {
+        window._jcSuppressNextPuzzleFetch = false;
       }
-    }, 200);
+    }, 60);
   }
 
   function wireBackdropSync() {
@@ -4560,11 +4597,17 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
 
     var topicMap = [
+      ["bishop endgame", "bishopEndgame"], ["rook endgame", "rookEndgame"],
+      ["queen endgame", "queenEndgame"], ["pawn endgame", "pawnEndgame"],
+      ["knight endgame", "knightEndgame"], ["mate in 4", "mateIn4"],
+      ["mate in 3", "mateIn3"], ["mate in 2", "mateIn2"], ["mate in 1", "mateIn1"],
+      ["back-rank", "backRankMate"], ["back rank", "backRankMate"], ["smothered", "smotheredMate"],
       ["trapped", "trappedPiece"], ["defensive", "defensiveMove"], ["opening", "opening"],
-      ["fork", "fork"], ["pin", "pin"], ["skewer", "skewer"], ["mate in 1", "mateIn1"],
-      ["mate in 2", "mateIn2"], ["back-rank", "backRankMate"], ["sacrifice", "sacrifice"],
-      ["discovered", "discoveredAttack"], ["deflection", "deflection"],
-      ["hanging", "hangingPiece"], ["endgame", "endgame"], ["promotion", "promotion"], ["zugzwang", "zugzwang"]
+      ["fork", "fork"], ["pin", "pin"], ["skewer", "skewer"], ["sacrifice", "sacrifice"],
+      ["discovered", "discoveredAttack"], ["deflection", "deflection"], ["attraction", "attraction"],
+      ["hanging", "hangingPiece"], ["clearance", "clearance"], ["interference", "interference"],
+      ["x-ray", "xRayAttack"], ["quiet move", "quietMove"], ["advanced pawn", "advancedPawn"],
+      ["promotion", "promotion"], ["zugzwang", "zugzwang"], ["endgame", "endgame"]
     ];
     var cards = document.querySelectorAll("#j-prog-body .j-card-box");
     for (var c = 0; c < cards.length; c++) {
@@ -4863,5 +4906,160 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JOHNNY_PLAYOUT_AND_EXIT_FIX -->
+<!-- JOHNNY_SOLVED_REFRESH_AND_RACE_GUARD -->
+<script id="jc-solved-race-guard-js">
+(function () {
+  function escH(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  /* A. Wrap window.fetchNextNativePuzzle so suppressed boot fetches NEVER fire */
+  function wrapFetchNext() {
+    if (typeof window.fetchNextNativePuzzle !== "function" || window.fetchNextNativePuzzle._jcRaceWrapped) return;
+    var _origFetchNext = window.fetchNextNativePuzzle;
+    window.fetchNextNativePuzzle = function () {
+      if (window._jcSuppressNextPuzzleFetch) {
+        var cEl = document.getElementById("jc-tac-coach-msg");
+        if (cEl) cEl.textContent = "⏳ Loading selected puzzle...";
+        return;
+      }
+      /* Immediately clear stale solved modal wrap whenever moving to next puzzle */
+      var oldW = document.getElementById("j-sf-reason-wrap");
+      if (oldW && oldW.parentNode) oldW.parentNode.removeChild(oldW);
+      return _origFetchNext.apply(this, arguments);
+    };
+    window.fetchNextNativePuzzle._jcRaceWrapped = true;
+  }
+
+  /* B. Sequence-guard /api/puzzles/next so a slow older request NEVER overwrites a newer board */
+  if (typeof window.fetch === "function" && !window.fetch._jcNextSeqWrapped) {
+    var _origFetch = window.fetch;
+    window._jcNextFetchGen = 0;
+    window.fetch = function (input, init) {
+      var url = (typeof input === "string") ? input : (input && input.url ? String(input.url) : "");
+      if (url.indexOf("/api/puzzles/next") !== -1) {
+        var myGen = ++window._jcNextFetchGen;
+        return _origFetch.apply(this, arguments).then(function (resp) {
+          if (myGen !== window._jcNextFetchGen) {
+            /* Superseded by a newer puzzle request — drop silently */
+            return new Promise(function () {});
+          }
+          return resp;
+        });
+      }
+      return _origFetch.apply(this, arguments);
+    };
+    window.fetch._jcNextSeqWrapped = true;
+  }
+
+  /* C. Solved Popup Fresh Reasoning & "Play Out vs Stockfish" Guarantee
+        Fixes stale "Back-Rank Checkmate" sticking across multiple puzzles! */
+  function syncSolvedPopupFreshness() {
+    var pop = document.getElementById("jc-solved-popup");
+    if (!pop) return;
+    var isOpen = (pop.style.display === "flex");
+    var existing = document.getElementById("j-sf-reason-wrap");
+
+    /* Popup closed -> always wipe old reasoning wrap immediately */
+    if (!isOpen) {
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      return;
+    }
+
+    var card = pop.querySelector(".jc-modal-card");
+    if (!card) return;
+
+    var curPid = (window.activePuzzle && window.activePuzzle.id) ? String(window.activePuzzle.id) : "";
+    var curFen = "";
+    try {
+      if (typeof game !== "undefined" && game && typeof game.fen === "function") curFen = game.fen();
+    } catch (e) {}
+    var key = curPid + "|" + curFen;
+
+    /* Already built for THIS exact puzzle & FEN -> keep it */
+    if (existing && existing.getAttribute("data-jc-key") === key) return;
+
+    /* Stale wrap from previous puzzle (or untagged V6 wrap) -> remove & rebuild fresh! */
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+    var isMateNow = false;
+    try {
+      if (typeof game !== "undefined" && game && typeof game.in_checkmate === "function") {
+        isMateNow = !!game.in_checkmate();
+      }
+    } catch (e) {}
+
+    card.style.maxHeight = "88vh";
+    card.style.overflowY = "auto";
+
+    var wrap = document.createElement("div");
+    wrap.id = "j-sf-reason-wrap";
+    wrap.setAttribute("data-jc-key", key);
+    wrap.innerHTML =
+      '<div id="j-sf-reason-box"><strong>Coach &amp; Engine Reasoning:</strong> Evaluating final position...</div>' +
+      '<button id="j-convert-btn" type="button" style="display:' + (isMateNow ? 'none' : 'block') + ';">⚔️ Play Out vs Stockfish (10-15 Moves)</button>';
+    card.appendChild(wrap);
+
+    var themeHint = (window.activePuzzle && window.activePuzzle.theme) ? String(window.activePuzzle.theme) : "general";
+    if (!curFen) return;
+
+    fetch("/api/puzzles/engine_reasoning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fen: curFen, theme: themeHint })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var curWrap = document.getElementById("j-sf-reason-wrap");
+        if (!curWrap || curWrap.getAttribute("data-jc-key") !== key) return;
+        var bx = curWrap.querySelector("#j-sf-reason-box");
+        var convBtn = curWrap.querySelector("#j-convert-btn");
+        if (!bx) return;
+        if (d && d.ok) {
+          bx.innerHTML =
+            "<strong>" + escH(d.motif || "Engine Reasoning") + ":</strong> " + escH(d.summary || "") +
+            (d.pv_line ? ("<span class='pv-line'>" + escH(d.pv_line) + "</span>") : "");
+          if (convBtn) {
+            convBtn.style.display = (!isMateNow && !d.is_checkmate) ? "block" : "none";
+          }
+        } else {
+          bx.innerHTML = "<strong>Tactic Complete:</strong> Winning sequence executed cleanly.";
+          if (convBtn) convBtn.style.display = isMateNow ? "none" : "block";
+        }
+      })
+      .catch(function () {
+        var curWrap = document.getElementById("j-sf-reason-wrap");
+        if (!curWrap || curWrap.getAttribute("data-jc-key") !== key) return;
+        var bx = curWrap.querySelector("#j-sf-reason-box");
+        if (bx) bx.innerHTML = "<strong>Tactic Complete:</strong> Winning sequence executed cleanly.";
+      });
+  }
+
+  function wireSolvedObserver() {
+    wrapFetchNext();
+    var pop = document.getElementById("jc-solved-popup");
+    if (pop && !pop.getAttribute("data-jc-solved-obs")) {
+      pop.setAttribute("data-jc-solved-obs", "1");
+      new MutationObserver(syncSolvedPopupFreshness).observe(pop, { attributes: true, attributeFilter: ["style"] });
+    }
+  }
+
+  setInterval(function () {
+    wrapFetchNext();
+    wireSolvedObserver();
+    syncSolvedPopupFreshness();
+  }, 250);
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", wireSolvedObserver);
+  } else {
+    wireSolvedObserver();
+  }
+  window.addEventListener("load", wireSolvedObserver);
+})();
+</script>
+<!-- END_JOHNNY_SOLVED_REFRESH_AND_RACE_GUARD -->
 </body>
 </html>
