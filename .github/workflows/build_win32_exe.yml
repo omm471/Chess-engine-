@@ -1,4 +1,4 @@
-name: Build Johnny Chess Dual Setup (Win7 32-bit 1GB RAM)
+name: Build Johnny Chess Portable Zip (Win7 32-bit 1GB RAM)
 
 on:
   workflow_dispatch:
@@ -11,15 +11,15 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'app.py'
-      - 'desktop_app.py'
-      - 'chess_classifier.py'
+      - '*.py'
       - 'templates/**'
       - 'static/**'
+      - 'opening_books/**'
+      - 'Chessis_Master_Bundle/**'
       - '.github/workflows/build_win32_exe.yml'
 
 jobs:
-  build-win32-dual-setup:
+  build-win32-portable:
     runs-on: windows-2022
 
     steps:
@@ -38,7 +38,7 @@ jobs:
             curl
             wget
 
-      - name: Compile 32-bit Static Stockfish 15.1 from Official Source (Pentium / Win7 Safe)
+      - name: Compile 32-bit Static Stockfish from Official Source (Pentium / Win7 Safe)
         shell: msys2 {0}
         env:
           SF_TAG: ${{ github.event.inputs.stockfish_tag || 'sf_15.1' }}
@@ -60,20 +60,15 @@ jobs:
             fi
 
             cd "$SRC_DIR"
-            echo "Compiler check:"
             which g++ && g++ --version | head -n 1
 
-            # Download NNUE network file required by Stockfish 15 / 15.1 (ignored on sf_11)
             if grep -q "nn-" evaluate.h 2>/dev/null || grep -q "net:" Makefile 2>/dev/null; then
               echo "Fetching embedded NNUE network file via make net..."
               make net
             fi
 
-            # Disable LTO to prevent MinGW32 GCC 16 32-bit LTO link/miscompile issues
             sed -i 's/-flto[^ ]*//g' Makefile
 
-            # Build 32-bit static binary (x86-32 = MMX+SSE for Pentium/Win7; fallback general-32 = pure universal 32-bit)
-            # Call 'all' directly after 'make net' so Stockfish 15.1 Makefile's legacy config-sanity check doesn't abort on MSYS2 MINGW32
             echo "Compiling 32-bit static Stockfish ($TAG, ARCH=x86-32)..."
             if ! make -j$(nproc) all ARCH=x86-32 COMP=mingw CXX=g++ EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"; then
               echo "x86-32 build failed, cleaning and retrying with universal general-32..."
@@ -82,7 +77,6 @@ jobs:
             fi
 
             strip stockfish.exe || true
-            echo "Checking DLL dependencies (must be standard Windows system DLLs only):"
             objdump -p stockfish.exe | grep "DLL Name" || true
             cp -f stockfish.exe "$OLDPWD/engines/stockfish.exe"
             cd "$OLDPWD"
@@ -143,15 +137,33 @@ jobs:
           Set-Content -Path "verify_sf.py" -Value $checkLines -Encoding ASCII
           & $PY verify_sf.py
 
-      - name: Verify Python 3.7 Syntax, PyQt5 WebEngine & Classifier Self-Test
+      - name: Verify All Python 3.7 Modules, PyQt5 WebEngine & Phase 1-4 Self-Tests
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           $PY = "C:\Py37x86\python.exe"
-          & $PY -m py_compile app.py chess_classifier.py
-          if (Test-Path "desktop_app.py") { & $PY -m py_compile desktop_app.py }
+          $mods = @(
+            "app.py", "desktop_app.py", "chess_classifier.py",
+            "adaptive_chess_algorithm.py", "puzzle_progress_and_elo.py",
+            "chunked_puzzle_engine.py", "puzzle_routes.py", "puzzle_chunk_manager.py",
+            "opening_academy.py", "engine_reasoning_connector.py",
+            "custom_personality_engine.py", "polyglot_book_manager.py",
+            "gm_openings_repertoire.py", "bot_realism_guard.py",
+            "offline_pieces_resolver.py", "maia_engine.py"
+          )
+          foreach ($m in $mods) {
+            if (Test-Path $m) {
+              Write-Host "Compiling $m..."
+              & $PY -m py_compile $m
+            }
+          }
+          if (Test-Path "Chessis_Master_Bundle\chessis_engine.py") {
+            & $PY -m py_compile "Chessis_Master_Bundle\chessis_engine.py"
+          }
           & $PY -c "from PyQt5.QtWebEngineWidgets import QWebEngineView; print('PyQt5 WebEngine OK')"
           & $PY chess_classifier.py
+          if (Test-Path "test_phase2_engine.py") { & $PY test_phase2_engine.py }
+          if (Test-Path "test_phase4_e2e.py") { & $PY test_phase4_e2e.py }
 
       - name: Generate Crisp Native App Icon (johnny_chess.ico)
         shell: powershell
@@ -174,7 +186,7 @@ jobs:
           Set-Content -Path "make_icon.py" -Value $lines -Encoding ASCII
           & $PY make_icon.py
 
-      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish)
+      - name: Build Unified 32-bit JohnnyChess.exe Portable Folder (All Modules + Offline Assets)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -190,10 +202,33 @@ jobs:
             "--add-data", "templates;templates",
             "--add-data", "static;static",
             "--hidden-import", "chess_classifier",
+            "--hidden-import", "adaptive_chess_algorithm",
+            "--hidden-import", "puzzle_progress_and_elo",
+            "--hidden-import", "chunked_puzzle_engine",
+            "--hidden-import", "puzzle_routes",
+            "--hidden-import", "puzzle_chunk_manager",
+            "--hidden-import", "opening_academy",
+            "--hidden-import", "engine_reasoning_connector",
+            "--hidden-import", "custom_personality_engine",
+            "--hidden-import", "polyglot_book_manager",
+            "--hidden-import", "gm_openings_repertoire",
+            "--hidden-import", "bot_realism_guard",
+            "--hidden-import", "offline_pieces_resolver",
+            "--hidden-import", "maia_engine",
+            "--hidden-import", "desktop_app",
+            "--hidden-import", "sqlite3",
+            "--hidden-import", "tarfile",
+            "--hidden-import", "gzip",
+            "--hidden-import", "bisect",
+            "--hidden-import", "hashlib",
+            "--hidden-import", "struct",
+            "--hidden-import", "ctypes",
+            "--hidden-import", "inspect",
             "--hidden-import", "waitress",
             "--hidden-import", "chess",
             "--hidden-import", "chess.engine",
             "--hidden-import", "chess.pgn",
+            "--hidden-import", "chess.polyglot",
             "--hidden-import", "winreg",
             "--hidden-import", "PyQt5.sip",
             "--hidden-import", "PyQt5.QtCore",
@@ -203,11 +238,26 @@ jobs:
             "--hidden-import", "PyQt5.QtWebEngineCore",
             "--hidden-import", "PyQt5.QtWebEngineWidgets"
           )
+          if (Test-Path "Chessis_Master_Bundle") {
+            $argsList += @("--add-data", "Chessis_Master_Bundle;Chessis_Master_Bundle")
+          }
+          if (Test-Path "opening_books") {
+            $argsList += @("--add-data", "opening_books;opening_books")
+          }
           if (Test-Path "eco_openings_full.json") {
             $argsList += @("--add-data", "eco_openings_full.json;.")
           }
           if (Test-Path "chessthemes.zip") {
             $argsList += @("--add-data", "chessthemes.zip;.")
+          }
+          if (Test-Path "starter_pack.db") {
+            $argsList += @("--add-data", "starter_pack.db;.")
+          }
+          if (Test-Path "massive_book.bin") {
+            $argsList += @("--add-data", "massive_book.bin;.")
+          }
+          if (Test-Path "opening_book.bin") {
+            $argsList += @("--add-data", "opening_book.bin;.")
           }
           $argsList += "app.py"
           & $PY @argsList
@@ -217,87 +267,41 @@ jobs:
           if (-not (Test-Path "dist\JohnnyChess\engines\stockfish.exe")) {
             throw "CRITICAL: dist\JohnnyChess\engines\stockfish.exe missing after copy!"
           }
-          if (Test-Path "eco_openings_full.json") {
-            Copy-Item -Path "eco_openings_full.json" -Destination "dist\JohnnyChess\" -Force
+          if (Test-Path "Chessis_Master_Bundle") {
+            Copy-Item -Path "Chessis_Master_Bundle" -Destination "dist\JohnnyChess\Chessis_Master_Bundle" -Recurse -Force
           }
-          if (Test-Path "chessthemes.zip") {
-            Copy-Item -Path "chessthemes.zip" -Destination "dist\JohnnyChess\" -Force
+          if (Test-Path "opening_books") {
+            Copy-Item -Path "opening_books" -Destination "dist\JohnnyChess\opening_books" -Recurse -Force
           }
-          Copy-Item -Path "johnny_chess.ico" -Destination "dist\JohnnyChess\" -Force
-          Write-Host "Verified bundled engines in dist\JohnnyChess\engines:"
-          Get-ChildItem -Path "dist\JohnnyChess\engines"
-
-      - name: Build NSIS Dual-Shortcut Windows Installer (JohnnyChess_Dual_Setup.exe)
-        shell: powershell
-        run: |
-          $ErrorActionPreference = "Stop"
-          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
-          if (-not (Test-Path $makensis)) {
-            choco install nsis -y --no-progress
-          }
-          if (-not (Test-Path $makensis)) {
-            $makensis = (Get-Command makensis.exe).Source
+          foreach ($f in @("starter_pack.db", "eco_openings_full.json", "chessthemes.zip", "massive_book.bin", "opening_book.bin", "johnny_chess.ico")) {
+            if (Test-Path $f) {
+              Copy-Item -Path $f -Destination "dist\JohnnyChess\" -Force
+            }
           }
 
-          $nsiLines = @(
-            '!include "MUI2.nsh"',
-            '',
-            'Name "Johnny Chess"',
-            'OutFile "JohnnyChess_Dual_Setup.exe"',
-            'InstallDir "$LOCALAPPDATA\JohnnyChess"',
-            'InstallDirRegKey HKCU "Software\JohnnyChess" "Install_Dir"',
-            'RequestExecutionLevel user',
-            'SetCompressor /SOLID lzma',
-            '',
-            '!define MUI_ICON "johnny_chess.ico"',
-            '!define MUI_UNICON "johnny_chess.ico"',
-            '!define MUI_ABORTWARNING',
-            '!define MUI_FINISHPAGE_RUN "$INSTDIR\JohnnyChess.exe"',
-            '!define MUI_FINISHPAGE_RUN_TEXT "Launch Johnny Chess (Pure Native App)"',
-            '',
-            '!insertmacro MUI_PAGE_WELCOME',
-            '!insertmacro MUI_PAGE_DIRECTORY',
-            '!insertmacro MUI_PAGE_INSTFILES',
-            '!insertmacro MUI_PAGE_FINISH',
-            '',
-            '!insertmacro MUI_UNPAGE_CONFIRM',
-            '!insertmacro MUI_UNPAGE_INSTFILES',
-            '',
-            '!insertmacro MUI_LANGUAGE "English"',
-            '',
-            'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit)" SEC_CORE',
-            '  SetOutPath "$INSTDIR"',
-            '  File /r "dist\JohnnyChess\*.*"',
-            '  WriteRegStr HKCU "Software\JohnnyChess" "Install_Dir" "$INSTDIR"',
-            '  WriteUninstaller "$INSTDIR\Uninstall.exe"',
-            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Offline PC Chess)"',
-            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "UninstallString" "$INSTDIR\Uninstall.exe"',
-            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayIcon" "$INSTDIR\johnny_chess.ico"',
-            '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "Publisher" "Johnny Chess"',
-            '  CreateShortcut "$DESKTOP\Johnny Chess.lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
-            '  CreateShortcut "$DESKTOP\Johnny Chess (Firefox Web).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox" "$INSTDIR\johnny_chess.ico" 0',
-            '  CreateDirectory "$SMPROGRAMS\Johnny Chess"',
-            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Pure Native).lnk" "$INSTDIR\JohnnyChess.exe" "" "$INSTDIR\johnny_chess.ico" 0',
-            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Johnny Chess (Firefox Web).lnk" "$INSTDIR\JohnnyChess.exe" "--firefox" "$INSTDIR\johnny_chess.ico" 0',
-            '  CreateShortcut "$SMPROGRAMS\Johnny Chess\Uninstall Johnny Chess.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\johnny_chess.ico" 0',
-            'SectionEnd',
-            '',
-            'Section "Uninstall"',
-            '  Delete "$DESKTOP\Johnny Chess.lnk"',
-            '  Delete "$DESKTOP\Johnny Chess (Firefox Web).lnk"',
-            '  RMDir /r "$SMPROGRAMS\Johnny Chess"',
-            '  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess"',
-            '  DeleteRegKey HKCU "Software\JohnnyChess"',
-            '  RMDir /r "$INSTDIR"',
-            'SectionEnd'
+          $ffBat = @(
+            '@echo off',
+            'cd /d "%~dp0"',
+            'start "" "%~dp0JohnnyChess.exe" --firefox'
           )
-          Set-Content -Path "installer.nsi" -Value $nsiLines -Encoding ASCII
-          & $makensis installer.nsi
-          Get-Item "JohnnyChess_Dual_Setup.exe" | Select-Object Name, Length
+          Set-Content -Path "dist\JohnnyChess\JohnnyChess_Firefox.bat" -Value $ffBat -Encoding ASCII
 
-      - name: Upload JohnnyChess_Dual_Setup.exe Artifact
+          $readmeLines = @(
+            'JOHNNY CHESS - PORTABLE WINDOWS 7 (32-BIT) EDITION',
+            '==================================================',
+            '1. Extract this entire JohnnyChess folder (keep all DLLs and subfolders together with JohnnyChess.exe).',
+            '2. (Optional) Place JohnnyChess_59Lakh_Puzzles_Bundle.tar inside this JohnnyChess folder next to JohnnyChess.exe (or on D:\).',
+            '   It will auto-extract automatically on launch.',
+            '3. Double-click JohnnyChess.exe for Pure Native Window, or JohnnyChess_Firefox.bat to open in Firefox.'
+          )
+          Set-Content -Path "dist\JohnnyChess\README_HOW_TO_RUN.txt" -Value $readmeLines -Encoding ASCII
+
+          Write-Host "Portable folder contents verified:"
+          Get-ChildItem -Path "dist\JohnnyChess" | Select-Object Name, Length
+
+      - name: Upload JohnnyChess_Win32_Portable.zip Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JohnnyChess_Dual_Setup_Win32
-          path: JohnnyChess_Dual_Setup.exe
+          name: JohnnyChess_Win32_Portable
+          path: dist/JohnnyChess
           retention-days: 30
