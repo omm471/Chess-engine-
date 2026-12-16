@@ -2490,7 +2490,7 @@
       (alg.all_topics || []).forEach(function(tp) {
         var eff = tp.effective_mastery !== undefined ? tp.effective_mastery : tp.mastery;
         var col = eff < 60 ? "#d97777" : (eff < 80 ? "#d6b669" : "#67b87e");
-        var gw = (tp.game_weakness && tp.game_weakness > 0) ? '<span class="j-gw-tag">From Game Blunder</span>' : "";
+        var gw = "";
         var pB = (tp.key && tp.key !== "general") ? ('<button type="button" class="j-mini-prac" onclick="window.jumpDashboardToManual({theme:\'' + escHtml(tp.key) + '\'})">Practice</button>') : "";
         tHtml += '<div class="j-card-box" style="padding:8px 10px;"><div class="j-prog-top"><span><strong>' + escHtml(tp.label) + '</strong>' + gw + '</span><span style="display:inline-flex;align-items:center;gap:6px;"><span style="color:' + col + ';font-weight:700;">' + eff + '%</span>' + pB + '</span></div>' +
           '<div class="j-prog-bar-bg"><div class="j-prog-bar-fill" style="width:' + Math.min(100, Math.max(4, eff)) + '%;background:' + col + ';"></div></div>' +
