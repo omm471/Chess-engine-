@@ -1868,6 +1868,11 @@ window.analyzeCurrentPuzzlePosition = function() {
 
 window.renderAlgoGameFeedbackNote = function(algoLog) {
     if (!algoLog || typeof algoLog !== 'object') return;
+    if (!algoLog.skipped && algoLog.ok) {
+        window._jcLastAlgoLog = algoLog;
+    } else if (algoLog.skipped === 'already_logged' && window._jcLastAlgoLog) {
+        algoLog = window._jcLastAlgoLog;
+    }
     var modal = document.getElementById('kundli-modal');
     if (!modal) return;
     var host = modal.querySelector('.modal-content') || modal;
@@ -1884,6 +1889,7 @@ window.renderAlgoGameFeedbackNote = function(algoLog) {
         }
     }
     if (algoLog.skipped === 'guest_mode' || algoLog.guest_mode) {
+        el.style.display = 'block';
         el.style.borderColor = '#6b5a34';
         el.style.background = '#231f16';
         el.style.color = '#f0d799';
@@ -1898,11 +1904,11 @@ window.renderAlgoGameFeedbackNote = function(algoLog) {
     el.style.borderColor = '#3c6e38';
     el.style.background = '#1a2419';
     el.style.color = '#d6f5bc';
-    var bl = (algoLog.blunders !== undefined) ? algoLog.blunders : 0;
-    var ph = algoLog.blunder_phase || '';
-    var motifs = Array.isArray(algoLog.boosted_themes) ? algoLog.boosted_themes : (Array.isArray(algoLog.missed_motifs) ? algoLog.missed_motifs : []);
+    var sent = algoLog.sent || {};
+    var bl = (sent.blunders !== undefined) ? sent.blunders : ((algoLog.blunders !== undefined) ? algoLog.blunders : 0);
+    var ph = sent.blunder_phase || algoLog.blunder_phase || '';
+    var motifs = Array.isArray(algoLog.boosted_themes) ? algoLog.boosted_themes : (Array.isArray(sent.missed_motifs) ? sent.missed_motifs : []);
     var mTxt = motifs.length ? (' • Boosted next puzzles: <b>' + motifs.join(', ') + '</b>') : '';
     var pTxt = ph ? (' • Focus phase: <b>' + ph + '</b>') : '';
     el.innerHTML = '<b>🧠 Coach Brain Synced:</b> Logged ' + bl + ' blunder(s)' + pTxt + mTxt + '.';
 };
-

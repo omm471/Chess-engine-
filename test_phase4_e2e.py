@@ -95,6 +95,14 @@ def run():
         plan = brain.recommend_next_puzzle_plan(1200, rd=100.0)
         check("next Auto plan reflects weakness/mastery cleanly", plan.get("bucket") in ("weakness", "band_mastery", "review", "boss"), plan.get("why_picked", ""))
 
+
+        # Verify real /classify_game HTTP route returns 200 (catches signature mismatch)
+        import app as real_app_mod
+        real_app_mod.chess_classifier = clf
+        rc = real_app_mod.app.test_client()
+        http_r = rc.post("/classify_game", json={"moves": real_moves, "player_elo": 1200, "white_elo": 1200, "black_elo": 1500, "result": "0-1", "player_color": "white", "log_serious": 0})
+        check("real HTTP POST /classify_game returns 200 OK", http_r.status_code == 200 and (http_r.get_json() or {}).get("status") == "ok", "status=%s" % http_r.status_code)
+
         print("\n== 2. Full Guest Mode Zero-Write Audit (Brain + Tracker + Opening Academy) ==")
         brain.set_play_mode("guest")
         client = app.test_client()

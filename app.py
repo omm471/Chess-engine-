@@ -3451,14 +3451,16 @@ def classify_whole_game():
         white_elo = int(float(raw_w_elo)) if raw_w_elo not in (None, '', 'null') else None
         black_elo = int(float(raw_b_elo)) if raw_b_elo not in (None, '', 'null') else None
         game_result = payload.get('result', request.form.get('result'))
-        out = chess_classifier.classify_full_game(
-            moves_list,
-            opening_fen_index=OPENING_FEN_INDEX,
-            player_elo=player_elo,
-            white_elo=white_elo,
-            black_elo=black_elo,
-            result=game_result,
-        )
+        import inspect as _insp
+        _sig_params = _insp.signature(chess_classifier.classify_full_game).parameters
+        _clf_kw = {"opening_fen_index": OPENING_FEN_INDEX, "player_elo": player_elo}
+        if "white_elo" in _sig_params:
+            _clf_kw["white_elo"] = white_elo
+        if "black_elo" in _sig_params:
+            _clf_kw["black_elo"] = black_elo
+        if "result" in _sig_params:
+            _clf_kw["result"] = game_result
+        out = chess_classifier.classify_full_game(moves_list, **_clf_kw)
         algo_log = None
         try:
             algo_log = _post_game_review_to_algo(moves_list, out.get("moves"), payload, white_elo, black_elo, game_result)
