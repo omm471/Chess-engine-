@@ -4262,5 +4262,14 @@ except Exception:
     pass
 # === END_JOHNNY_WIN7_NOCACHE_AND_AUTOFIND ===
 
+
+# === JOHNNY_MY_GAME_PUZZLES_HOOK ===
+try:
+    import my_game_puzzles as _jc_mgp
+    _jc_mgp.register_my_game_puzzles_routes(app)
+except Exception as _mgp_err:
+    print("[MyGamePuzzles] Hook warning:", _mgp_err)
+# === END_JOHNNY_MY_GAME_PUZZLES_HOOK ===
+
 if __name__ == '__main__':
     run_johnny_chess()

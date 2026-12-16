@@ -430,6 +430,11 @@ window._jcSeriousLogContext = function(isFinal) {
             var ctx = window._jcGetGameEloContext();
             var opp = (out.player_color === 'white') ? ctx.bBase : ctx.wBase;
             if (opp) out.opponent_elo = opp;
+            try {
+                var _nmEl = document.querySelector('#top-player-name, .bot-name, #bot-name-label, .player-name-top');
+                var _nm = (_nmEl && _nmEl.textContent) ? _nmEl.textContent.replace(/\s+/g, ' ').trim() : '';
+                if (_nm) out.opponent_name = _nm.replace(/^(White|Black)\s+/i, '').slice(0, 32);
+            } catch (e) {}
         }
     } catch (e) {}
     return out;
