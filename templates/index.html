@@ -5196,10 +5196,15 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 <!-- JOHNNY_REAL_ENGINE_AND_PROMO_FIX -->
 <script id="jc-real-sf-and-promo-js">
 (function () {
-  /* =====================================================================
-     A. CLEAN SINGLE AUTO-SELECTED ENGINE (ZERO FAKE LIST / ZERO DOWNLOAD UI)
-     ===================================================================== */
+  var KNOWN_PROMO_IDS = ["jc-real-sf-and-promo-js"];
   var _realSfInfo = null;
+
+  /* =====================================================================
+     A. CLEAN SINGLE REAL ENGINE UI (REMOVES ALL 6 FAKE STOCKFISH CARDS)
+     ===================================================================== */
+  function hideImp(el) {
+    if (el && el.style) el.style.setProperty("display", "none", "important");
+  }
 
   function fetchRealEngineInfo() {
     fetch("/api/engine/real_info")
@@ -5214,62 +5219,88 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   function syncCleanEngineUi() {
-    /* 0. Remove old green download/GitHub/log card if still in DOM */
     var oldCard = document.getElementById("jc-official-sf-card");
     if (oldCard && oldCard.parentNode) oldCard.parentNode.removeChild(oldCard);
 
-    /* 1. Hide "SELECT CHESS ENGINE" heading & broken "Download Extra Engines" button */
-    var nodes = document.querySelectorAll("div, h1, h2, h3, h4, p, span, label, button");
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
+    var realName = (_realSfInfo && _realSfInfo.id_name) ? _realSfInfo.id_name : "";
+    var shortName = realName ? realName.replace(/\s*\(.*?\)\s*/g, "").slice(0, 26) : "";
+    var isLowRam = _realSfInfo ? !!_realSfInfo.is_low_ram : false;
+    var isWin = _realSfInfo ? !!_realSfInfo.is_windows : false;
+
+    var all = document.querySelectorAll("div, section, button, span, p, h1, h2, h3, h4, label");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
       var txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (el.children.length === 0 && /^SELECT CHESS ENGINE$/i.test(txt)) {
-        el.style.display = "none";
+      if (!txt || txt.length > 260) continue;
+
+      /* 1. Hide "SELECT CHESS ENGINE" heading */
+      if (/^SELECT CHESS ENGINE$/i.test(txt)) {
+        hideImp(el);
+        continue;
       }
-      if (el.tagName === "BUTTON" && /download extra engines/i.test(txt)) {
-        el.style.display = "none";
-        var sib = el.nextElementSibling;
-        if (sib && /extra engines|apt-get/i.test(sib.textContent || "")) {
-          sib.style.display = "none";
-        }
-      }
-      /* Hide all 6 fake Stockfish 19/18/17.1/16/15/14 selector cards regardless of nesting */
-      if (el.tagName === "BUTTON" && /^(Select|ACTIVE)$/i.test(txt)) {
-        var card = el.parentElement;
-        for (var up = 0; up < 3 && card && card !== document.body; up++) {
-          var ct = (card.textContent || "").replace(/\s+/g, " ").trim();
-          if (/Stockfish\s+(19|18|17\.1|16|15|14)\s*\(/i.test(ct) && ct.length < 180) {
-            card.style.display = "none";
+
+      /* 2. Hide all 6 fake Stockfish 19/18/17.1/16/15/14 preset cards (regardless of tag type!) */
+      if (
+        /^Stockfish\s+(19\s*\(Next-Gen|18\s*\(Ultra|17\.1\s*\(In-built|16\s*\(Pro|15\s*\(Classical|14\s*\(Sharp)/i.test(txt) &&
+        txt.indexOf("REAL-TIME HARDWARE") === -1 &&
+        txt.indexOf("Engine & Board Settings") === -1
+      ) {
+        /* Walk up to the card container (containing Select/ACTIVE) and hide it with !important */
+        var card = el;
+        while (card.parentElement && card.parentElement !== document.body) {
+          var pt = (card.parentElement.textContent || "").replace(/\s+/g, " ").trim();
+          if (pt.length <= 165 && /^Stockfish\s+(19|18|17\.1|16|15|14)\s*\(/i.test(pt)) {
+            card = card.parentElement;
+          } else {
             break;
           }
-          card = card.parentElement;
+        }
+        hideImp(card);
+        continue;
+      }
+
+      /* 3. Hide broken "Download Extra Engines" button & fake message */
+      if (el.tagName === "BUTTON" && /download extra engines/i.test(txt)) {
+        hideImp(el);
+        if (el.nextElementSibling && /extra engines|apt-get/i.test(el.nextElementSibling.textContent || "")) {
+          hideImp(el.nextElementSibling);
+        }
+        continue;
+      }
+
+      if (!realName) continue;
+
+      /* 4. Update "Active Engine: Stockfish 14 (Sharp) (UCI)" EVEN WHEN IT HAS CHILD SPANS! */
+      if (/^Active Engine:\s*Stockfish/i.test(txt) && txt.indexOf("Live Hardware:") === -1 && txt.length < 130) {
+        var modeTag = isWin ? "Windows 32-bit Auto" : "Real Auto-Selected";
+        var targetHtml = 'Active Engine: <strong style="color:#81b64c;">' + realName + '</strong> <span style="color:#7db3ff;">(' + modeTag + ')</span>';
+        if (el.getAttribute("data-jc-real-act") !== realName) {
+          el.setAttribute("data-jc-real-act", realName);
+          el.innerHTML = targetHtml;
+        }
+        continue;
+      }
+
+      /* 5. Update top header pill (Stockfish 19 • 2C/64MB) to ALWAYS show the real UCI engine */
+      if (el.children.length === 0 && /^Stockfish\s+1[456789](\.\d)?\s*[•·]/i.test(txt)) {
+        var rep = txt.replace(/^Stockfish\s+1[456789](\.\d)?/i, shortName);
+        if (el.textContent !== rep) el.textContent = rep;
+        continue;
+      }
+
+      /* 6. Clean up misleading "(1GB RAM SAFE)" / "Pentium PC" hints on 8GB RAM phones */
+      if (!isLowRam && el.children.length === 0) {
+        if (/REAL-TIME HARDWARE & STRENGTH \(1GB RAM SAFE\)/i.test(txt)) {
+          el.textContent = "REAL-TIME HARDWARE & STRENGTH (" + (_realSfInfo.ram_gb || 8) + " GB RAM • " + (_realSfInfo.cpu_cores || 8) + " CORES)";
+        } else if (/Recommended:\s*1 Core on Pentium PC/i.test(txt)) {
+          el.textContent = "Device has " + (_realSfInfo.cpu_cores || 8) + " CPU cores (2–4 Cores ideal on mobile)";
+        } else if (/Safe for 1GB RAM PC/i.test(txt)) {
+          el.textContent = "Device has " + (_realSfInfo.ram_gb || 8) + " GB RAM (64–256 MB smooth)";
         }
       }
     }
 
-    if (!_realSfInfo) return;
-    var realName = _realSfInfo.id_name || "Stockfish";
-    var shortName = realName.replace(/\s*\(.*?\)\s*/g, "").slice(0, 26);
-
-    /* 2. Always show the ONE real auto-selected Stockfish in header pill & Active Engine box */
-    var leaves = document.querySelectorAll("button, span, div");
-    for (var j = 0; j < leaves.length; j++) {
-      var lv = leaves[j];
-      if (lv.children.length > 0) continue;
-      var lt = (lv.textContent || "").trim();
-      if (/^Stockfish\s+1[456789](\.\d)?\s*[•·]/i.test(lt)) {
-        var rep = lt.replace(/^Stockfish\s+1[456789](\.\d)?/i, shortName);
-        if (lv.textContent !== rep) lv.textContent = rep;
-      }
-      if (/^Active Engine:\s*Stockfish/i.test(lt)) {
-        var modeTag = _realSfInfo.is_windows ? "Windows 32-bit Auto" : "Auto-Selected";
-        var cleanAct = "Active Engine: " + realName + " (" + modeTag + ")";
-        if (lv.textContent !== cleanAct) lv.textContent = cleanAct;
-      }
-    }
-
-    /* 3. Unlock 6/8 Cores & 512 MB Hash only on high-RAM phones (never on 1GB Win7 PC) */
-    if (!_realSfInfo.is_low_ram) {
+    if (_realSfInfo && !isLowRam) {
       var sels = document.querySelectorAll("select");
       for (var sIdx = 0; sIdx < sels.length; sIdx++) {
         var sel = sels[sIdx];
@@ -5291,14 +5322,19 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   /* =====================================================================
-     B. BULLETPROOF MOBILE/DESKTOP PAWN PROMOTION CONTROLLER (CAPTURE PHASE)
-     Intercepts touchstart/pointerdown/click BEFORE #board can cancel picker!
+     B. BULLETPROOF PAWN PROMOTION CONTROLLER (EXACT + VISUAL + !IMPORTANT)
      ===================================================================== */
   var _lastPromoFrom = null;
   var _lastPromoTo = null;
-  var _promoLockUntil = 0;
+  var _promoBusyUntil = 0;
 
-  function getSqFromNode(el) {
+  function getGameObj() {
+    try { if (typeof game !== "undefined" && game) return game; } catch (e) {}
+    if (window.game) return window.game;
+    return null;
+  }
+
+  function getSqFromEl(el) {
     var n = el;
     while (n && n !== document.body) {
       var ds = (n.dataset && n.dataset.square) || (n.getAttribute && n.getAttribute("data-square"));
@@ -5310,45 +5346,24 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     return null;
   }
 
-  function trackPromoSquare(ev) {
-    if (typeof game === "undefined" || !game) return;
-    if (findPromoPicker(ev.target)) return;
-    var sq = getSqFromNode(ev.target);
-    if (!sq) return;
-    try {
-      var turn = game.turn();
-      var p = game.get(sq);
-      if (p && p.type === "p" && p.color === turn) {
-        if ((turn === "w" && sq[1] === "7") || (turn === "b" && sq[1] === "2")) {
-          _lastPromoFrom = sq;
-        }
-      } else if (_lastPromoFrom) {
-        if ((turn === "w" && sq[1] === "8") || (turn === "b" && sq[1] === "1")) {
-          _lastPromoTo = sq;
-        }
-      }
-    } catch (e) {}
-  }
-
-  document.addEventListener("touchstart", trackPromoSquare, true);
-  document.addEventListener("pointerdown", trackPromoSquare, true);
-  document.addEventListener("mousedown", trackPromoSquare, true);
-
   function findPromoPicker(el) {
     var n = el;
     while (n && n !== document.body) {
-      var ic = ((n.id || "") + " " + (n.className || "")).toLowerCase();
-      if (/promo/.test(ic) && n.children && n.children.length >= 2) return n;
+      var idLow = String(n.id || "").toLowerCase();
+      var clsLow = String(n.className || "").toLowerCase();
+      if (KNOWN_PROMO_IDS.indexOf(n.id) !== -1 && n.children && n.children.length >= 4) return n;
+      if (/promo/.test(idLow + " " + clsLow) && n.children && n.children.length >= 4 && n.children.length <= 6) return n;
       n = n.parentElement;
     }
-    /* Visual fallback: floating picker with 4 piece buttons (+ optional X button) */
+    /* Visual match: vertical/horizontal floating box with 4-5 piece/cancel children (ANY z-index!) */
     n = el;
-    for (var d = 0; d < 5 && n && n !== document.body; d++) {
+    for (var d = 0; d < 6 && n && n !== document.body; d++) {
       if (n.children && n.children.length >= 4 && n.children.length <= 6) {
         var cs = window.getComputedStyle ? window.getComputedStyle(n) : null;
-        if (cs && (cs.position === "absolute" || cs.position === "fixed") && Number(cs.zIndex || 0) >= 20) {
-          var pieceLike = n.querySelectorAll("img, svg, button, [data-piece]").length;
-          if (pieceLike >= 4) return n;
+        if (cs && (cs.position === "absolute" || cs.position === "fixed")) {
+          var imgs = n.querySelectorAll("img, svg").length;
+          var hasClose = /[✕×✖]/.test(n.textContent || "");
+          if (imgs >= 4 || (imgs >= 3 && hasClose)) return n;
         }
       }
       n = n.parentElement;
@@ -5356,14 +5371,34 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     return null;
   }
 
-  function directChildOf(picker, target) {
+  function trackPawnTap(ev) {
+    var g = getGameObj();
+    if (!g || findPromoPicker(ev.target)) return;
+    var sq = getSqFromEl(ev.target);
+    if (!sq) return;
+    try {
+      var turn = g.turn();
+      var p = g.get(sq);
+      if (p && p.type === "p" && p.color === turn) {
+        if ((turn === "w" && sq[1] === "7") || (turn === "b" && sq[1] === "2")) _lastPromoFrom = sq;
+      } else if (_lastPromoFrom) {
+        if ((turn === "w" && sq[1] === "8") || (turn === "b" && sq[1] === "1")) _lastPromoTo = sq;
+      }
+    } catch (e) {}
+  }
+
+  document.addEventListener("touchstart", trackPawnTap, true);
+  document.addEventListener("pointerdown", trackPawnTap, true);
+  document.addEventListener("mousedown", trackPawnTap, true);
+
+  function getDirectItem(picker, target) {
     var n = target;
     while (n && n.parentElement && n.parentElement !== picker) n = n.parentElement;
     return (n && n.parentElement === picker) ? n : null;
   }
 
-  function identifyPromoAction(picker, target) {
-    var item = directChildOf(picker, target) || target;
+  function detectAction(picker, target) {
+    var item = getDirectItem(picker, target) || target;
     var tx = (item.textContent || "").replace(/\s+/g, "").trim();
     var attrs = (
       (item.getAttribute("data-piece") || "") + " " +
@@ -5375,9 +5410,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       (item.className || "") + " " + (item.id || "")
     ).toLowerCase();
 
-    if (tx === "✕" || tx === "×" || tx === "x" || tx === "✖" || /cancel|close/.test(attrs)) {
-      return "cancel";
-    }
+    if (tx === "✕" || tx === "×" || tx === "x" || tx === "✖" || /cancel|close/.test(attrs)) return "cancel";
     if (/queen|\b[wb]?q\b/.test(attrs) || tx === "♕" || tx === "♛") return "q";
     if (/knight|\b[wb]?n\b/.test(attrs) || tx === "♘" || tx === "♞") return "n";
     if (/rook|\b[wb]?r\b/.test(attrs) || tx === "♖" || tx === "♜") return "r";
@@ -5389,39 +5422,44 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (m) return m[1].toLowerCase();
     }
 
-    /* Fallback: exact order in vertical picker (0=Queen, 1=Knight, 2=Rook, 3=Bishop, 4=Cancel) */
-    var kids = [];
-    for (var i = 0; i < picker.children.length; i++) {
-      var k = picker.children[i];
-      if (k.offsetParent !== null || k === item) kids.push(k);
-    }
+    var kids = Array.prototype.slice.call(picker.children || []);
     var idx = kids.indexOf(item);
-    var map = ["q", "n", "r", "b", "cancel"];
-    return (idx >= 0 && idx < map.length) ? map[idx] : null;
+    var order = ["q", "n", "r", "b", "cancel"];
+    return (idx >= 0 && idx < order.length) ? order[idx] : null;
   }
 
-  function hideAllPromoPickers(picker) {
-    try { if (picker) { picker.style.display = "none"; picker.classList.remove("open", "show", "active"); } } catch (e) {}
-    var all = document.querySelectorAll('[id*="promo" i], [class*="promo" i]');
-    for (var i = 0; i < all.length; i++) {
-      if (all[i].tagName === "DIV" && all[i].children && all[i].children.length >= 4) {
-        all[i].style.display = "none";
-        all[i].classList.remove("open", "show", "active");
+  function forceClosePromoPicker(picker) {
+    try {
+      if (picker) {
+        hideImp(picker);
+        picker.classList.remove("open", "show", "active");
+        if (picker.parentElement && /promo/i.test((picker.parentElement.id || "") + " " + (picker.parentElement.className || ""))) {
+          hideImp(picker.parentElement);
+          picker.parentElement.classList.remove("open", "show", "active");
+        }
+        /* If dynamically created without an id inside #board, remove it cleanly */
+        if (!picker.id && picker.closest && picker.closest("#board") && picker.parentNode) {
+          picker.parentNode.removeChild(picker);
+        }
       }
+    } catch (e) {}
+    for (var i = 0; i < KNOWN_PROMO_IDS.length; i++) {
+      var el = document.getElementById(KNOWN_PROMO_IDS[i]);
+      if (el) { hideImp(el); el.classList.remove("open", "show", "active"); }
     }
     try { window.pendingPromotion = null; window.promoMove = null; window.promotionMove = null; } catch (e) {}
     try { if (typeof pendingPromotion !== "undefined") pendingPromotion = null; } catch (e) {}
   }
 
-  function triggerBotAfterPromo() {
+  function triggerReplyBot(g) {
     var fns = ["makeAiMove", "makeBotMove", "triggerBotMove", "playBotMove", "requestAiMove", "aiMove"];
     for (var i = 0; i < fns.length; i++) {
       if (typeof window[fns[i]] === "function") {
         try { window[fns[i]](); return; } catch (e) {}
       }
     }
-    if (typeof game === "undefined" || !game || (typeof game.game_over === "function" && game.game_over())) return;
-    var fenNow = game.fen();
+    if (!g || (typeof g.game_over === "function" && g.game_over())) return;
+    var fenNow = g.fen();
     fetch("/deep_eval", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -5429,13 +5467,13 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (!d || !d.best_uci || game.fen() !== fenNow) return;
+        if (!d || !d.best_uci || g.fen() !== fenNow) return;
         var u = String(d.best_uci).trim();
-        var mv = game.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : "q" });
+        var mv = g.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : "q" });
         if (mv) {
           if (Array.isArray(window.gameHistory)) {
             window.gameHistory.push({
-              fen: game.fen(), move: { from: mv.from, to: mv.to }, moveObj: mv,
+              fen: g.fen(), move: { from: mv.from, to: mv.to }, moveObj: mv,
               soundType: mv.captured ? "capture" : "move",
               evalScore: (d.score !== undefined ? Number(d.score) : 50), evalText: d.text || "0.0", cp: 0
             });
@@ -5450,136 +5488,133 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       .catch(function () {});
   }
 
-  function commitPromotionFromPicker(ev) {
-    if (typeof game === "undefined" || !game) return;
+  function onPromoTap(ev) {
     var picker = findPromoPicker(ev.target);
     if (!picker) return;
-
-    var action = identifyPromoAction(picker, ev.target);
+    var action = detectAction(picker, ev.target);
     if (!action) return;
 
-    /* ALWAYS block #board from stealing the tap and canceling promotion! */
     ev.preventDefault();
     ev.stopPropagation();
     if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
 
     var now = Date.now();
-    if (now < _promoLockUntil) return;
-    _promoLockUntil = now + 380;
+    if (now < _promoBusyUntil) return;
+    _promoBusyUntil = now + 350;
 
-    if (action === "cancel") {
-      hideAllPromoPickers(picker);
-      window.selectedSquare = null;
-      window.currentLegalMoves = [];
-      if (typeof window.renderBoard === "function") window.renderBoard();
-      return;
-    }
-
-    var legalPromos = [];
     try {
-      var allM = game.moves({ verbose: true }) || [];
+      var g = getGameObj();
+      if (!g || action === "cancel") {
+        forceClosePromoPicker(picker);
+        window.selectedSquare = null;
+        window.currentLegalMoves = [];
+        try { if (typeof selectedSquare !== "undefined") selectedSquare = null; } catch (e) {}
+        if (typeof window.renderBoard === "function") window.renderBoard();
+        return;
+      }
+
+      var allM = g.moves({ verbose: true }) || [];
+      var legalPromos = [];
       for (var i = 0; i < allM.length; i++) {
         if (allM[i].promotion === action) legalPromos.push(allM[i]);
       }
-    } catch (e) {}
 
-    if (!legalPromos.length) {
-      hideAllPromoPickers(picker);
-      if (typeof window.renderBoard === "function") window.renderBoard();
-      return;
-    }
+      if (!legalPromos.length) {
+        forceClosePromoPicker(picker);
+        if (typeof window.renderBoard === "function") window.renderBoard();
+        return;
+      }
 
-    var pend = window.pendingPromotion || window.promoMove || window.promotionMove || null;
-    try { if (!pend && typeof pendingPromotion !== "undefined") pend = pendingPromotion; } catch (e) {}
-    var wantFrom = (pend && pend.from) || _lastPromoFrom || null;
-    var wantTo = (pend && pend.to) || _lastPromoTo || null;
+      var pend = window.pendingPromotion || window.promoMove || window.promotionMove || null;
+      try { if (!pend && typeof pendingPromotion !== "undefined") pend = pendingPromotion; } catch (e) {}
+      var wantFrom = (pend && pend.from) || _lastPromoFrom || null;
+      var wantTo = (pend && pend.to) || _lastPromoTo || null;
 
-    /* Determine exact destination file from picker screen position over #board */
-    if (picker.getBoundingClientRect) {
-      try {
-        var bEl = document.getElementById("board");
-        if (bEl) {
-          var br = bEl.getBoundingClientRect();
-          var pr = picker.getBoundingClientRect();
-          var col = Math.floor(((pr.left + pr.width / 2) - br.left) / (br.width / 8));
-          if (col >= 0 && col <= 7) {
-            var flip = (window.currentBoardOrientation === "b");
-            var fCh = "abcdefgh"[flip ? (7 - col) : col];
-            var rCh = (game.turn() === "w") ? "8" : "1";
-            wantTo = fCh + rCh;
+      /* Match picker horizontal column on #board to exact destination square (a8..h8 or a1..h1) */
+      if (picker.getBoundingClientRect) {
+        try {
+          var bEl = document.getElementById("board");
+          if (bEl) {
+            var br = bEl.getBoundingClientRect();
+            var pr = picker.getBoundingClientRect();
+            var col = Math.floor(((pr.left + pr.width / 2) - br.left) / (br.width / 8));
+            if (col >= 0 && col <= 7) {
+              var flip = (window.currentBoardOrientation === "b");
+              wantTo = "abcdefgh"[flip ? (7 - col) : col] + ((g.turn() === "w") ? "8" : "1");
+            }
           }
+        } catch (e) {}
+      }
+
+      var chosen = null;
+      for (var j = 0; j < legalPromos.length; j++) {
+        if (wantFrom && wantTo && legalPromos[j].from === wantFrom && legalPromos[j].to === wantTo) { chosen = legalPromos[j]; break; }
+      }
+      if (!chosen && wantTo) {
+        for (var k = 0; k < legalPromos.length; k++) {
+          if (legalPromos[k].to === wantTo) { chosen = legalPromos[k]; break; }
         }
+      }
+      if (!chosen && wantFrom) {
+        for (var m = 0; m < legalPromos.length; m++) {
+          if (legalPromos[m].from === wantFrom) { chosen = legalPromos[m]; break; }
+        }
+      }
+      if (!chosen) chosen = legalPromos[0];
+
+      var resMv = g.move({ from: chosen.from, to: chosen.to, promotion: action });
+      forceClosePromoPicker(picker);
+      _lastPromoFrom = null;
+      _lastPromoTo = null;
+      window.selectedSquare = null;
+      window.currentLegalMoves = [];
+      try { if (typeof selectedSquare !== "undefined") selectedSquare = null; } catch (e) {}
+      try { if (typeof currentLegalMoves !== "undefined") currentLegalMoves = []; } catch (e) {}
+
+      if (!resMv) {
+        if (typeof window.renderBoard === "function") window.renderBoard();
+        return;
+      }
+
+      if (Array.isArray(window.gameHistory)) {
+        if (typeof window.historyIndex === "number" && window.historyIndex < window.gameHistory.length - 1) {
+          window.gameHistory = window.gameHistory.slice(0, window.historyIndex + 1);
+        }
+        window.gameHistory.push({
+          fen: g.fen(),
+          move: { from: resMv.from, to: resMv.to },
+          moveObj: resMv,
+          soundType: "promote",
+          evalScore: 50,
+          evalText: "0.0",
+          cp: 0
+        });
+        window.historyIndex = window.gameHistory.length - 1;
+      }
+
+      if (typeof window.renderBoard === "function") {
+        window.renderBoard();
+        setTimeout(function () { try { window.renderBoard(); } catch (e) {} }, 60);
+      }
+      if (typeof window.updateStatus === "function") window.updateStatus();
+      try {
+        if (typeof window.playSoundForMove === "function") window.playSoundForMove(resMv);
+        else if (typeof window.playSnd === "function") window.playSnd("promote");
       } catch (e) {}
-    }
 
-    var mvPick = null;
-    for (var j = 0; j < legalPromos.length; j++) {
-      if (wantFrom && wantTo && legalPromos[j].from === wantFrom && legalPromos[j].to === wantTo) {
-        mvPick = legalPromos[j]; break;
+      if (window.activePuzzle && window.activePuzzle.isRunning && typeof window.checkPuzzlePlayerMove === "function") {
+        window.checkPuzzlePlayerMove(resMv.from + resMv.to + action);
+      } else if ((window.gameMode === "pvb" || window.gameMode === "pvb_unrated") && !window.isAnalysisBranchMode && !g.game_over()) {
+        setTimeout(function () { triggerReplyBot(g); }, 200);
       }
-    }
-    if (!mvPick && wantTo) {
-      for (var k = 0; k < legalPromos.length; k++) {
-        if (legalPromos[k].to === wantTo) { mvPick = legalPromos[k]; break; }
-      }
-    }
-    if (!mvPick && wantFrom) {
-      for (var m = 0; m < legalPromos.length; m++) {
-        if (legalPromos[m].from === wantFrom) { mvPick = legalPromos[m]; break; }
-      }
-    }
-    if (!mvPick) mvPick = legalPromos[0];
-
-    var resMv = game.move({ from: mvPick.from, to: mvPick.to, promotion: action });
-    hideAllPromoPickers(picker);
-    _lastPromoFrom = null;
-    _lastPromoTo = null;
-    window.selectedSquare = null;
-    window.currentLegalMoves = [];
-    try { if (typeof selectedSquare !== "undefined") selectedSquare = null; } catch (e) {}
-    try { if (typeof currentLegalMoves !== "undefined") currentLegalMoves = []; } catch (e) {}
-
-    if (!resMv) {
-      if (typeof window.renderBoard === "function") window.renderBoard();
-      return;
-    }
-
-    if (Array.isArray(window.gameHistory)) {
-      if (typeof window.historyIndex === "number" && window.historyIndex < window.gameHistory.length - 1) {
-        window.gameHistory = window.gameHistory.slice(0, window.historyIndex + 1);
-      }
-      window.gameHistory.push({
-        fen: game.fen(),
-        move: { from: resMv.from, to: resMv.to },
-        moveObj: resMv,
-        soundType: "promote",
-        evalScore: 50,
-        evalText: "0.0",
-        cp: 0
-      });
-      window.historyIndex = window.gameHistory.length - 1;
-    }
-
-    if (typeof window.renderBoard === "function") {
-      window.renderBoard();
-      setTimeout(function () { try { window.renderBoard(); } catch (e) {} }, 70);
-    }
-    if (typeof window.updateStatus === "function") window.updateStatus();
-    try {
-      if (typeof window.playSoundForMove === "function") window.playSoundForMove(resMv);
-      else if (typeof window.playSnd === "function") window.playSnd("promote");
-    } catch (e) {}
-
-    if (window.activePuzzle && window.activePuzzle.isRunning && typeof window.checkPuzzlePlayerMove === "function") {
-      window.checkPuzzlePlayerMove(resMv.from + resMv.to + action);
-    } else if ((window.gameMode === "pvb" || window.gameMode === "pvb_unrated") && !window.isAnalysisBranchMode && !game.game_over()) {
-      setTimeout(triggerBotAfterPromo, 220);
+    } catch (err) {
+      forceClosePromoPicker(picker);
     }
   }
 
-  document.addEventListener("touchstart", commitPromotionFromPicker, { capture: true, passive: false });
-  document.addEventListener("pointerdown", commitPromotionFromPicker, true);
-  document.addEventListener("click", commitPromotionFromPicker, true);
+  document.addEventListener("touchstart", onPromoTap, { capture: true, passive: false });
+  document.addEventListener("pointerdown", onPromoTap, true);
+  document.addEventListener("click", onPromoTap, true);
 
   var _sfTmr = null;
   function scheduleSync() {
@@ -5587,7 +5622,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     _sfTmr = setTimeout(function () {
       _sfTmr = null;
       try { syncCleanEngineUi(); } catch (e) {}
-    }, 120);
+    }, 100);
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () { syncCleanEngineUi(); fetchRealEngineInfo(); });

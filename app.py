@@ -4288,5 +4288,13 @@ except Exception as _sfm_err:
     print("[StockfishOfficial] Hook warning:", _sfm_err)
 # === END_JOHNNY_OFFICIAL_SF_ROUTES ===
 
+
+def _jc_real_startup_engine(fallback=''):
+    try:
+        import stockfish_official_manager as _sfm
+        return _sfm.get_real_engine_info().get('id_name') or fallback
+    except Exception:
+        return fallback
+
 if __name__ == '__main__':
     run_johnny_chess()
