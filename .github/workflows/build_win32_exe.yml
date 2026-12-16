@@ -263,7 +263,8 @@ jobs:
           & $PY @argsList
 
           New-Item -ItemType Directory -Force -Path "dist\JohnnyChess\engines" | Out-Null
-          Copy-Item -Path "engines\*" -Destination "dist\JohnnyChess\engines\" -Recurse -Force
+          Copy-Item -Path "engines\stockfish.exe" -Destination "dist\JohnnyChess\engines\stockfish.exe" -Force
+          Get-ChildItem -Path "engines" -File | Where-Object { $_.Extension -in ".exe", ".dll", ".nnue", ".bin" } | Copy-Item -Destination "dist\JohnnyChess\engines\" -Force
           if (-not (Test-Path "dist\JohnnyChess\engines\stockfish.exe")) {
             throw "CRITICAL: dist\JohnnyChess\engines\stockfish.exe missing after copy!"
           }
