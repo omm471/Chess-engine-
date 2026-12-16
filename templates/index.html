@@ -5194,190 +5194,81 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 </script>
 <!-- END_JOHNNY_SOLVED_REFRESH_AND_RACE_GUARD -->
 <!-- JOHNNY_REAL_ENGINE_AND_PROMO_FIX -->
-<style id="jc-real-sf-css">
-  #jc-official-sf-card {
-    background: linear-gradient(160deg, #1b241d 0%, #16181d 100%);
-    border: 1px solid #3c5c43;
-    border-left: 3px solid #81b64c;
-    border-radius: 11px;
-    padding: 11px 12px;
-    margin: 8px 0 10px 0;
-    color: #e6ebe7;
-    font-family: system-ui, -apple-system, sans-serif;
-  }
-  .jc-sf-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .jc-sf-badge {
-    display: inline-block; padding: 2px 8px; border-radius: 99px;
-    font-size: 10px; font-weight: 800; background: #1e3322; color: #9cf086; border: 1px solid #487d52;
-  }
-  .jc-sf-badge.old { background: #362717; color: #ffd180; border-color: #8c6230; }
-  .jc-sf-actions { display: grid; grid-template-columns: 1fr; gap: 7px; margin-top: 9px; }
-  .jc-sf-btn {
-    width: 100%; background: linear-gradient(135deg, #81b64c 0%, #5c8c30 100%);
-    color: #0f140c; border: none; border-radius: 8px; padding: 9px 10px;
-    font-size: 12px; font-weight: 800; cursor: pointer; text-align: center;
-  }
-  .jc-sf-btn:disabled { opacity: 0.55; cursor: wait; }
-  .jc-sf-link {
-    display: block; width: 100%; box-sizing: border-box; text-align: center;
-    background: #212630; color: #9ecbff; border: 1px solid #394558;
-    border-radius: 8px; padding: 8px 10px; font-size: 11.5px; font-weight: 700; text-decoration: none;
-  }
-  #jc-sf-build-log {
-    display: none; margin-top: 8px; background: #0f1115; border: 1px solid #2b313c;
-    border-radius: 7px; padding: 7px 8px; font-family: ui-monospace, monospace;
-    font-size: 10px; color: #b7d4be; max-height: 120px; overflow-y: auto; white-space: pre-wrap;
-  }
-</style>
 <script id="jc-real-sf-and-promo-js">
 (function () {
   /* =====================================================================
-     A. REAL OFFICIAL STOCKFISH (GITHUB) UI — ZERO FAKE LIST / ZERO FAKE MSG
+     A. CLEAN SINGLE AUTO-SELECTED ENGINE (ZERO FAKE LIST / ZERO DOWNLOAD UI)
      ===================================================================== */
   var _realSfInfo = null;
-  var _pollTimer = null;
 
-  function fetchRealEngineInfo(cb) {
+  function fetchRealEngineInfo() {
     fetch("/api/engine/real_info")
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (d && d.ok) {
           _realSfInfo = d;
-          syncHonestEngineUi();
-          if (cb) cb(d);
+          syncCleanEngineUi();
         }
       })
       .catch(function () {});
   }
 
-  window.triggerOfficialStockfishBuild = function () {
-    var btn = document.getElementById("jc-sf-build-btn");
-    var stEl = document.getElementById("jc-sf-build-status");
-    var logEl = document.getElementById("jc-sf-build-log");
-    if (btn) { btn.disabled = true; btn.textContent = "⏳ Building Official Stockfish from GitHub..."; }
-    if (stEl) stEl.textContent = "Starting official-stockfish/Stockfish clone & ARM64 compile (~2-4 min)...";
-    if (logEl) { logEl.style.display = "block"; logEl.textContent = "Connecting to GitHub..."; }
+  function syncCleanEngineUi() {
+    /* 0. Remove old green download/GitHub/log card if still in DOM */
+    var oldCard = document.getElementById("jc-official-sf-card");
+    if (oldCard && oldCard.parentNode) oldCard.parentNode.removeChild(oldCard);
 
-    fetch("/api/engine/install_official_stockfish", { method: "POST" })
-      .then(function (r) { return r.json(); })
-      .then(function () {
-        if (_pollTimer) clearInterval(_pollTimer);
-        _pollTimer = setInterval(function () {
-          fetch("/api/engine/install_status")
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-              var s = res && res.state;
-              if (!s) return;
-              if (stEl) stEl.textContent = s.step || "Building...";
-              if (logEl && s.log) {
-                logEl.style.display = "block";
-                logEl.textContent = s.log;
-                logEl.scrollTop = logEl.scrollHeight;
-              }
-              if (s.done) {
-                clearInterval(_pollTimer);
-                _pollTimer = null;
-                if (btn) {
-                  btn.disabled = false;
-                  btn.textContent = s.ok
-                    ? "✅ Built! Restart python app.py to use " + (s.id_name || "Latest Stockfish")
-                    : "↻ Retry Official Stockfish Build (GitHub)";
-                }
-                fetchRealEngineInfo();
-              }
-            })
-            .catch(function () {});
-        }, 2500);
-      })
-      .catch(function () {
-        if (btn) { btn.disabled = false; btn.textContent = "⬇ Download & Build Latest Official Stockfish (GitHub)"; }
-        if (stEl) stEl.textContent = "Server error starting build.";
-      });
-  };
+    /* 1. Hide "SELECT CHESS ENGINE" heading & broken "Download Extra Engines" button */
+    var nodes = document.querySelectorAll("div, h1, h2, h3, h4, p, span, label, button");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (el.children.length === 0 && /^SELECT CHESS ENGINE$/i.test(txt)) {
+        el.style.display = "none";
+      }
+      if (el.tagName === "BUTTON" && /download extra engines/i.test(txt)) {
+        el.style.display = "none";
+        var sib = el.nextElementSibling;
+        if (sib && /extra engines|apt-get/i.test(sib.textContent || "")) {
+          sib.style.display = "none";
+        }
+      }
+      /* Hide all 6 fake Stockfish 19/18/17.1/16/15/14 selector cards regardless of nesting */
+      if (el.tagName === "BUTTON" && /^(Select|ACTIVE)$/i.test(txt)) {
+        var card = el.parentElement;
+        for (var up = 0; up < 3 && card && card !== document.body; up++) {
+          var ct = (card.textContent || "").replace(/\s+/g, " ").trim();
+          if (/Stockfish\s+(19|18|17\.1|16|15|14)\s*\(/i.test(ct) && ct.length < 180) {
+            card.style.display = "none";
+            break;
+          }
+          card = card.parentElement;
+        }
+      }
+    }
 
-  function syncHonestEngineUi() {
     if (!_realSfInfo) return;
     var realName = _realSfInfo.id_name || "Stockfish";
     var shortName = realName.replace(/\s*\(.*?\)\s*/g, "").slice(0, 26);
 
-    /* 1. Sync header pill so it ALWAYS shows the real UCI engine (never lies Stockfish 19 -> 15) */
-    var pills = document.querySelectorAll("button, span, div");
-    for (var i = 0; i < pills.length; i++) {
-      var el = pills[i];
-      if (el.children.length > 0) continue;
-      var txt = (el.textContent || "").trim();
-      if (/^Stockfish\s+1[456789](\.\d)?\s*[•·]/i.test(txt)) {
-        var updated = txt.replace(/^Stockfish\s+1[456789](\.\d)?/i, shortName);
-        if (el.textContent !== updated) el.textContent = updated;
+    /* 2. Always show the ONE real auto-selected Stockfish in header pill & Active Engine box */
+    var leaves = document.querySelectorAll("button, span, div");
+    for (var j = 0; j < leaves.length; j++) {
+      var lv = leaves[j];
+      if (lv.children.length > 0) continue;
+      var lt = (lv.textContent || "").trim();
+      if (/^Stockfish\s+1[456789](\.\d)?\s*[•·]/i.test(lt)) {
+        var rep = lt.replace(/^Stockfish\s+1[456789](\.\d)?/i, shortName);
+        if (lv.textContent !== rep) lv.textContent = rep;
       }
-      if (/^Active Engine:\s*Stockfish/i.test(txt)) {
-        var act = "Active Engine: " + realName + " (Real UCI Binary)";
-        if (el.textContent !== act) el.textContent = act;
-      }
-    }
-
-    /* 2. Replace broken "Download Extra Engines" button + fake duplicate Stockfish 14-19 cards */
-    var dlBtn = null;
-    var allBtns = document.querySelectorAll("button");
-    for (var b = 0; b < allBtns.length; b++) {
-      var bt = (allBtns[b].textContent || "").toLowerCase();
-      if (bt.indexOf("download extra engines") !== -1) {
-        dlBtn = allBtns[b];
-        break;
-      }
-    }
-    if (dlBtn && dlBtn.parentNode) {
-      dlBtn.style.display = "none";
-      /* Hide misleading "Extra engines installed!" / "Checking extra engines..." fake text right under it */
-      var sib = dlBtn.nextElementSibling;
-      if (sib && /extra engines/i.test(sib.textContent || "")) {
-        sib.style.display = "none";
-      }
-
-      /* Hide the fake duplicate Stockfish 19/18/17.1/16/15/14 cards that all point to the same binary */
-      var pBox = dlBtn.parentNode;
-      var kids = pBox.children;
-      for (var k = 0; k < kids.length; k++) {
-        var kt = (kids[k].textContent || "");
-        if (kids[k].id === "jc-official-sf-card") continue;
-        if (/Stockfish\s+(19|18|17\.1|16|15|14)\s*\(/i.test(kt) && /(Select|ACTIVE)/.test(kt) && kt.length < 180) {
-          kids[k].style.display = "none";
-        }
-      }
-
-      /* Mount honest Official Stockfish (GitHub) card */
-      var card = document.getElementById("jc-official-sf-card");
-      if (!card) {
-        card = document.createElement("div");
-        card.id = "jc-official-sf-card";
-        pBox.insertBefore(card, dlBtn);
-      }
-      var isOff = !!_realSfInfo.is_official_github;
-      var hwNote = (_realSfInfo.cpu_cores || 4) + " Cores • " + (_realSfInfo.ram_gb || 4) + " GB RAM";
-      if (!card.getAttribute("data-rendered-name") || card.getAttribute("data-rendered-name") !== realName) {
-        card.setAttribute("data-rendered-name", realName);
-        card.innerHTML =
-          '<div class="jc-sf-row">' +
-          '  <strong style="font-size:13px;color:#fff;">♞ ' + realName + '</strong>' +
-          '  <span class="jc-sf-badge ' + (isOff ? '' : 'old') + '">' + (isOff ? 'OFFICIAL LATEST' : 'OLDER PKG BINARY') + '</span>' +
-          '</div>' +
-          '<div style="font-size:10.5px;color:#a5b4a8;margin-top:4px;line-height:1.4;">' +
-          '  Verified Real Binary: <code style="color:#d6e8d9;">' + (_realSfInfo.binary_path || 'stockfish') + '</code><br>' +
-          '  Device Hardware: <strong>' + hwNote + '</strong> • No fake presets.' +
-          '</div>' +
-          '<div class="jc-sf-actions">' +
-          (_realSfInfo.is_windows
-            ? ''
-            : '<button type="button" id="jc-sf-build-btn" class="jc-sf-btn" onclick="window.triggerOfficialStockfishBuild()">⬇ Download &amp; Build Latest Official Stockfish (GitHub)</button>'
-          ) +
-          '  <a class="jc-sf-link" href="' + _realSfInfo.github_url + '" target="_blank" rel="noopener">🔗 Official Stockfish GitHub Repository (official-stockfish/Stockfish)</a>' +
-          '</div>' +
-          '<div id="jc-sf-build-status" style="font-size:10.5px;color:#f0c15c;margin-top:6px;"></div>' +
-          '<pre id="jc-sf-build-log"></pre>';
+      if (/^Active Engine:\s*Stockfish/i.test(lt)) {
+        var modeTag = _realSfInfo.is_windows ? "Windows 32-bit Auto" : "Auto-Selected";
+        var cleanAct = "Active Engine: " + realName + " (" + modeTag + ")";
+        if (lv.textContent !== cleanAct) lv.textContent = cleanAct;
       }
     }
 
-    /* 3. Unlock 6/8 Cores & 512 MB Hash on high-RAM phones (Termux + Android APK) */
+    /* 3. Unlock 6/8 Cores & 512 MB Hash only on high-RAM phones (never on 1GB Win7 PC) */
     if (!_realSfInfo.is_low_ram) {
       var sels = document.querySelectorAll("select");
       for (var sIdx = 0; sIdx < sels.length; sIdx++) {
@@ -5428,14 +5319,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var turn = game.turn();
       if (p && p.type === "p" && p.color === turn) {
         var r = sq[1];
-        if ((turn === "w" && r === "7") || (turn === "b" && r === "2")) {
-          _lastPromoFrom = sq;
-        }
+        if ((turn === "w" && r === "7") || (turn === "b" && r === "2")) _lastPromoFrom = sq;
       } else if (_lastPromoFrom) {
         var r2 = sq[1];
-        if ((turn === "w" && r2 === "8") || (turn === "b" && r2 === "1")) {
-          _lastPromoTo = sq;
-        }
+        if ((turn === "w" && r2 === "8") || (turn === "b" && r2 === "1")) _lastPromoTo = sq;
       }
     } catch (e) {}
   }
@@ -5534,10 +5421,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var chosen = picked.piece;
     var fenBefore = game.fen();
 
-    /* Let native mod_core.js handler run first; if it silently fails after 130ms, commit promotion cleanly! */
     setTimeout(function () {
       if (typeof game === "undefined" || !game) return;
-      if (game.fen() !== fenBefore) return; /* Native handler already succeeded */
+      if (game.fen() !== fenBefore) return;
 
       var legalPromos = [];
       try {
@@ -5548,12 +5434,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       } catch (e) {}
       if (!legalPromos.length) return;
 
-      /* Pick exact matching promotion move using pendingPromotion / tracked from+to / picker position */
       var pend = window.pendingPromotion || window.promoMove || window.promotionMove || null;
       var wantFrom = (pend && pend.from) || _lastPromoFrom || null;
       var wantTo = (pend && pend.to) || _lastPromoTo || null;
 
-      /* If still unsure which file the picker is over, match its left coordinate against board files */
       if (!wantTo && picker.getBoundingClientRect) {
         try {
           var bEl = document.getElementById("board");
@@ -5622,7 +5506,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         else if (typeof window.playSnd === "function") window.playSnd("promote");
       } catch (e) {}
 
-      /* If in a puzzle, validate; otherwise trigger Stockfish reply if pvb! */
       if (window.activePuzzle && window.activePuzzle.isRunning && typeof window.checkPuzzlePlayerMove === "function") {
         window.checkPuzzlePlayerMove(resMv.from + resMv.to + chosen);
       } else if ((window.gameMode === "pvb" || window.gameMode === "pvb_unrated") && !window.isAnalysisBranchMode && !game.game_over()) {
@@ -5638,12 +5521,13 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (_sfTmr) return;
     _sfTmr = setTimeout(function () {
       _sfTmr = null;
-      try { syncHonestEngineUi(); } catch (e) {}
-    }, 150);
+      try { syncCleanEngineUi(); } catch (e) {}
+    }, 120);
   }
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { fetchRealEngineInfo(); });
+    document.addEventListener("DOMContentLoaded", function () { syncCleanEngineUi(); fetchRealEngineInfo(); });
   } else {
+    syncCleanEngineUi();
     fetchRealEngineInfo();
   }
   if (typeof MutationObserver !== "undefined") {
