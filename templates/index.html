@@ -5534,5 +5534,91 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JOHNNY_REAL_ENGINE_AND_PROMO_FIX -->
+<!-- JOHNNY_HEADER_HW_SYNC -->
+<script id="jc-header-hw-sync-js">
+(function () {
+  function findHwControls() {
+    var threadsSel = null, hashSel = null, nnueChk = null;
+    var sels = document.querySelectorAll("select");
+    for (var i = 0; i < sels.length; i++) {
+      var s = sels[i];
+      for (var o = 0; o < s.options.length; o++) {
+        var t = (s.options[o].textContent || "").toLowerCase();
+        if (!threadsSel && /\b[12468]\s*cores?\b/.test(t)) threadsSel = s;
+        if (!hashSel && /\b(16|32|64|128|256|512)\s*mb\b/.test(t)) hashSel = s;
+      }
+    }
+    var chks = document.querySelectorAll('input[type="checkbox"]');
+    for (var c = 0; c < chks.length; c++) {
+      var box = chks[c].parentElement;
+      for (var up = 0; up < 3 && box; up++) {
+        if (/use\s*nnue/i.test(box.textContent || "")) { nnueChk = chks[c]; break; }
+        box = box.parentElement;
+      }
+      if (nnueChk) break;
+    }
+    return { threadsSel: threadsSel, hashSel: hashSel, nnueChk: nnueChk };
+  }
+
+  function syncHeaderAndLiveHw() {
+    var ctl = findHwControls();
+    var cores = ctl.threadsSel ? parseInt(ctl.threadsSel.value, 10) : 0;
+    var hashMb = ctl.hashSel ? parseInt(ctl.hashSel.value, 10) : 0;
+    var nnueOn = ctl.nnueChk ? !!ctl.nnueChk.checked : true;
+
+    /* Update top header pill: ALWAYS Stockfish 19 + live Cores/Hash/NNUE */
+    var nodes = document.querySelectorAll("button, span, div");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.children.length > 0) continue;
+      var txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+      var mPill = txt.match(/^Stockfish\s+[\d.]+\s*[•·]\s*(\d+)C\/(\d+)MB(?:\s+NNUE)?$/i);
+      if (mPill) {
+        var cVal = (cores > 0) ? cores : parseInt(mPill[1], 10);
+        var hVal = (hashMb > 0) ? hashMb : parseInt(mPill[2], 10);
+        var nextPill = "Stockfish 19 \u2022 " + cVal + "C/" + hVal + "MB" + (nnueOn ? " NNUE" : "");
+        if (el.textContent !== nextPill) el.textContent = nextPill;
+      }
+    }
+
+    /* Update "Live Hardware:" line inside Settings immediately */
+    if (cores > 0 && hashMb > 0) {
+      var all = document.querySelectorAll("div, p, span");
+      for (var j = 0; j < all.length; j++) {
+        var box = all[j];
+        var bt = (box.textContent || "").replace(/\s+/g, " ").trim();
+        if (/^Live Hardware:\s*\d+\s*Cores?/i.test(bt) && bt.length < 90 && !box.querySelector("select, input")) {
+          var liveHtml =
+            'Live Hardware: <strong style="color:#f0c15c;">' + cores + (cores === 1 ? ' Core' : ' Cores') +
+            ' \u2022 ' + hashMb + ' MB Hash \u2022 ' + (nnueOn ? 'NNUE ON' : 'NNUE OFF') + '</strong>';
+          if (box.getAttribute("data-jc-hw-key") !== (cores + "_" + hashMb + "_" + nnueOn)) {
+            box.setAttribute("data-jc-hw-key", cores + "_" + hashMb + "_" + nnueOn);
+            box.innerHTML = liveHtml;
+          }
+        }
+      }
+    }
+  }
+
+  var _t = null;
+  function sched() {
+    if (_t) return;
+    _t = setTimeout(function () { _t = null; try { syncHeaderAndLiveHw(); } catch (e) {} }, 60);
+  }
+
+  document.addEventListener("change", sched, true);
+  document.addEventListener("click", sched, true);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", sched);
+  } else {
+    sched();
+  }
+  window.addEventListener("load", function () { setTimeout(syncHeaderAndLiveHw, 180); });
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(sched).observe(document.documentElement || document.body, { childList: true, subtree: true });
+  }
+})();
+</script>
+<!-- END_JOHNNY_HEADER_HW_SYNC -->
 </body>
 </html>
