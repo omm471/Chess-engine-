@@ -149,7 +149,7 @@ jobs:
             "opening_academy.py", "engine_reasoning_connector.py",
             "custom_personality_engine.py", "polyglot_book_manager.py",
             "gm_openings_repertoire.py", "bot_realism_guard.py",
-            "offline_pieces_resolver.py", "maia_engine.py"
+            "offline_pieces_resolver.py", "maia_engine.py", "win_tar_autofinder.py"
           )
           foreach ($m in $mods) {
             if (Test-Path $m) {
@@ -202,6 +202,7 @@ jobs:
             "--add-data", "templates;templates",
             "--add-data", "static;static",
             "--hidden-import", "chess_classifier",
+            "--hidden-import", "win_tar_autofinder",
             "--hidden-import", "adaptive_chess_algorithm",
             "--hidden-import", "puzzle_progress_and_elo",
             "--hidden-import", "chunked_puzzle_engine",
@@ -323,6 +324,9 @@ jobs:
             'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit)" SEC_CORE',
             '  SetOutPath "$INSTDIR"',
             '  File /r "dist\JohnnyChess\*.*"',
+            '  FileOpen $0 "$INSTDIR\setup_origin.txt" w',
+            '  FileWrite $0 "$EXEDIR"',
+            '  FileClose $0',
             '  WriteRegStr HKCU "Software\JohnnyChess" "Install_Dir" "$INSTDIR"',
             '  WriteUninstaller "$INSTDIR\Uninstall.exe"',
             '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\JohnnyChess" "DisplayName" "Johnny Chess (Offline PC Chess)"',

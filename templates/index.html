@@ -579,6 +579,42 @@
     </style>
   <link rel="stylesheet" href="/static/mod_classic_polish.css?v=17">
   <link rel="stylesheet" href="/static/opening_academy_ui.css?v=19">
+<!-- JOHNNY_WIN7_GEAR_FIX -->
+<style id="jc-win7-gear-fix">
+  /* Solid centered modal for Desktop Tactics Manual Settings (#jc-tac-filter-drawer) */
+  #jc-tac-filter-drawer {
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    width: min(370px, 92vw) !important;
+    max-height: 84vh !important;
+    overflow-y: auto !important;
+    background: #1b1a17 !important;
+    background-color: #1b1a17 !important;
+    color: #f3f4f6 !important;
+    opacity: 1 !important;
+    border: 1px solid #444038 !important;
+    border-radius: 12px !important;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.92) !important;
+    padding: 14px !important;
+    z-index: 99999 !important;
+    box-sizing: border-box !important;
+  }
+  #jc-tac-filter-drawer select {
+    background: #272521 !important;
+    color: #ffffff !important;
+    border: 1px solid #4a463d !important;
+    border-radius: 6px !important;
+    padding: 6px 8px !important;
+    min-height: 32px !important;
+  }
+  #jc-tac-filter-drawer option {
+    background: #1b1a17 !important;
+    color: #ffffff !important;
+  }
+</style>
+<!-- END_JOHNNY_WIN7_GEAR_FIX -->
 </head>
 <body class="theme-green">
 
@@ -1333,7 +1369,7 @@
     <script src="/static/js/chess.min.js"></script>
     <script src="/static/mod_core.js?v=pc32r6"></script>
     <script src="/static/mod_openings.js?v=pc32r5"></script>
-    <script src="/static/mod_analysis.js?v=pc32r8"></script>
+    <script src="/static/mod_analysis.js?v=pc32r9"></script>
     <script src="/static/mod_drawing.js?v=pc32r5"></script>
     <script src="/static/mod_extras.js?v=pc32r5"></script>
     <script src="/static/mod_share_vault.js?v=pc32r5"></script>
@@ -2157,7 +2193,7 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis47"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=1304"></script>
+    <script src="/static/mod_native_tactics.js?v=1305"></script>
     <script src="/static/mod_move_timing.js?v=2"></script>
 
 <!-- JOHNNY_V3_RESTORED_UI_ADDON -->

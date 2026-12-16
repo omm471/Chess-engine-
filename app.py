@@ -1,5 +1,15 @@
 # --- JOHNNY_WIN7_NO_CMD_PATCH ---
 import os as _os, subprocess as _sp
+# === JOHNNY_WIN7_QT_FLAGS ===
+import os as _jc_qt_os
+if _jc_qt_os.name == "nt" and not _jc_qt_os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS"):
+    _jc_qt_os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
+        "--disable-gpu --disable-gpu-compositing --disable-dev-shm-usage "
+        "--disable-extensions --disable-background-networking "
+        "--renderer-process-limit=1 --js-flags=--max-old-space-size=128 "
+        "--disk-cache-size=10485760"
+    )
+# === END_JOHNNY_WIN7_QT_FLAGS ===
 if _os.name == "nt" and hasattr(_sp, "CREATE_NO_WINDOW"):
     _orig_popen = _sp.Popen
     class _NoWindowPopen(_orig_popen):
@@ -4217,6 +4227,40 @@ try:
 except Exception as _oa_err:
     print("Opening Academy hook warning:", _oa_err)
 # --- END_JOHNNY_OPENING_ACADEMY_HOOK ---
+
+
+# === JOHNNY_WIN7_NOCACHE_AND_AUTOFIND ===
+@app.after_request
+def _johnny_nocache_ui_assets(resp):
+    try:
+        ct = str(resp.headers.get("Content-Type") or "").lower()
+        p = str(getattr(request, "path", "") or "").lower()
+        if (
+            "text/html" in ct
+            or "javascript" in ct
+            or "text/css" in ct
+            or p == "/"
+            or p.endswith(".js")
+            or p.endswith(".css")
+        ):
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            resp.headers["Pragma"] = "no-cache"
+            resp.headers["Expires"] = "0"
+    except Exception:
+        pass
+    return resp
+
+
+try:
+    import win_tar_autofinder as _win_tar_af
+    _win_tar_af.start_background_autofind()
+
+    @app.route("/api/puzzle_bundle_status", methods=["GET"])
+    def api_puzzle_bundle_status():
+        return jsonify({"ok": True, "status": _win_tar_af.get_autofind_status()})
+except Exception:
+    pass
+# === END_JOHNNY_WIN7_NOCACHE_AND_AUTOFIND ===
 
 if __name__ == '__main__':
     run_johnny_chess()
