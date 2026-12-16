@@ -1,5 +1,6 @@
 package com.johnnychess.app
 
+import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.graphics.Typeface
@@ -61,7 +62,11 @@ class CountingInputStream(input: InputStream) : FilterInputStream(input) {
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
-    private lateinit var splashContainer: ScrollView
+    private lateinit var quickSplashView: LinearLayout
+    private lateinit var quickStatusText: TextView
+    private lateinit var quickProgressBar: ProgressBar
+
+    private lateinit var setupSplashScroll: ScrollView
     private lateinit var webView: WebView
 
     private lateinit var titleText: TextView
@@ -103,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         enableFullScreenMode()
 
         thread {
-            runFirstTimePipeline()
+            runStartupPipeline()
         }
     }
 
@@ -151,23 +156,84 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#161512"))
         }
 
-        // Full-Screen In-App WebView (No Chrome/Firefox browser UI)
+        // 1. Hardware-Accelerated Smooth Full-Screen WebView
         webView = WebView(this).apply {
             visibility = View.GONE
+            alpha = 0f
             setBackgroundColor(Color.parseColor("#161512"))
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
             settings.allowFileAccess = true
             settings.mediaPlaybackRequiresUserGesture = false
-            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            // LOAD_DEFAULT lets SVG pieces & audio stay cached in RAM/disk (HTML/JS still no-cache via Flask)
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
-            webViewClient = WebViewClient()
+            settings.userAgentString = settings.userAgentString + " JohnnyChessAndroid/1.0"
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    revealWebViewSmoothly()
+                }
+            }
             webChromeClient = WebChromeClient()
         }
 
-        // First-Launch Setup & Extraction Splash Screen
+        // 2. Clean Minimal Quick Splash (Used on every normal launch after 1st-time setup)
+        quickSplashView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#161512"))
+            setPadding(dp(36), dp(36), dp(36), dp(36))
+            visibility = View.VISIBLE
+        }
+
+        val crown = TextView(this).apply {
+            text = "♛"
+            setTextColor(Color.parseColor("#81B64C"))
+            textSize = 46f
+            gravity = Gravity.CENTER
+        }
+        quickSplashView.addView(crown)
+
+        val brand = TextView(this).apply {
+            text = "JOHNNY CHESS"
+            setTextColor(Color.parseColor("#F5F5F4"))
+            textSize = 20f
+            letterSpacing = 0.16f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        quickSplashView.addView(brand)
+
+        quickStatusText = TextView(this).apply {
+            text = "Loading Offline Arena..."
+            setTextColor(Color.parseColor("#9A968C"))
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(18))
+        }
+        quickSplashView.addView(quickStatusText)
+
+        quickProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 25
+            isIndeterminate = true
+            indeterminateDrawable?.setColorFilter(
+                Color.parseColor("#81B64C"),
+                android.graphics.PorterDuff.Mode.SRC_IN
+            )
+            progressDrawable?.setColorFilter(
+                Color.parseColor("#81B64C"),
+                android.graphics.PorterDuff.Mode.SRC_IN
+            )
+        }
+        quickSplashView.addView(quickProgressBar, LinearLayout.LayoutParams(dp(190), dp(6)))
+
+        // 3. Detailed First-Launch Extraction Screen (Hidden on normal launches!)
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -175,9 +241,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val badge = TextView(this).apply {
-            text = "♟  JOHNNY CHESS  •  100% OFFLINE"
+            text = "♟  JOHNNY CHESS  •  ONE-TIME SETUP"
             setTextColor(Color.parseColor("#F0C15C"))
-            textSize = 13f
+            textSize = 12.5f
             setTypeface(Typeface.DEFAULT_BOLD)
             setPadding(dp(14), dp(6), dp(14), dp(6))
             background = roundedBox("#24221D", "#4A412C", 99)
@@ -187,7 +253,7 @@ class MainActivity : AppCompatActivity() {
         titleText = TextView(this).apply {
             text = "Setting Up Johnny Chess"
             setTextColor(Color.parseColor("#FFFFFF"))
-            textSize = 23f
+            textSize = 22f
             setTypeface(Typeface.DEFAULT_BOLD)
             gravity = Gravity.CENTER
             setPadding(0, dp(18), 0, dp(6))
@@ -195,16 +261,15 @@ class MainActivity : AppCompatActivity() {
         inner.addView(titleText)
 
         statusText = TextView(this).apply {
-            text = "Preparing Latest Stockfish ARM64 & Chess Workspace..."
+            text = "Preparing Stockfish ARM64 & Puzzles..."
             setTextColor(Color.parseColor("#81B64C"))
-            textSize = 14f
+            textSize = 13.5f
             setTypeface(Typeface.DEFAULT_BOLD)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(18))
         }
         inner.addView(statusText)
 
-        // Progress Card
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBox("#1F1E1A", "#38352E", 14)
@@ -219,7 +284,7 @@ class MainActivity : AppCompatActivity() {
 
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progress = 4
+            progress = 5
             isIndeterminate = false
             progressDrawable.setColorFilter(
                 Color.parseColor("#81B64C"),
@@ -227,13 +292,13 @@ class MainActivity : AppCompatActivity() {
             )
         }
         card.addView(progressBar, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(14)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(12)
         ))
 
         percentText = TextView(this).apply {
-            text = "4%"
+            text = "5%"
             setTextColor(Color.parseColor("#F0C15C"))
-            textSize = 16f
+            textSize = 15f
             setTypeface(Typeface.DEFAULT_BOLD)
             gravity = Gravity.END
             setPadding(0, dp(8), 0, dp(4))
@@ -243,19 +308,17 @@ class MainActivity : AppCompatActivity() {
         detailText = TextView(this).apply {
             text = "Initializing offline files..."
             setTextColor(Color.parseColor("#C7CCD4"))
-            textSize = 12.5f
+            textSize = 12f
         }
         card.addView(detailText)
         inner.addView(card)
 
-        // Clear User Explanation Card
         explainText = TextView(this).apply {
-            text = "यह Setup स्क्रीन क्यों दिख रही है?\n" +
-                "• यह एक्सट्रैक्शन सिर्फ़ पहली बार (One-Time) होता है।\n" +
-                "• आपके 59.3 Lakh ऑफ़लाइन पज़ल्स, 3,865 ECO ओपनिंग्स और Latest Stockfish ARM64 को लोकल प्राइवेट स्टोरेज में सेट किया जा रहा है ताकि बिना इंटरनेट के 0ms में सब कुछ चले।\n" +
-                "• ऐप बंद न करें — अगली बार से Johnny Chess 1–2 सेकंड में सीधे खुल जाएगा।\n" +
-                "• जब भी आप ऐप Uninstall करेंगे, यह पूरा डेटा अपने आप साफ़ हो जाएगा।"
-            setTextColor(Color.parseColor("#C2BEB2"))
+            text = "यह Setup सिर्फ़ पहली बार (One-Time) होता है:\n" +
+                "• 59.3 Lakh ऑफ़लाइन पज़ल्स, 3,865 ECO ओपनिंग्स और Latest Stockfish ARM64 को लोकल स्टोरेज में सेट किया जा रहा है।\n" +
+                "• अगली बार से ऐप बिना इस स्क्रीन के 1–2 सेकंड में सीधे खुल जाएगा।\n" +
+                "• Uninstall करने पर यह पूरा डेटा अपने आप साफ़ हो जाएगा।"
+            setTextColor(Color.parseColor("#B8B4A8"))
             textSize = 12.5f
             setLineSpacing(dp(4).toFloat(), 1f)
             background = roundedBox("#1B1A17", "#2F2C26", 12)
@@ -268,7 +331,6 @@ class MainActivity : AppCompatActivity() {
         expLp.bottomMargin = dp(18)
         inner.addView(explainText, expLp)
 
-        // Fallback Action Buttons (only shown if Base APK installed without bundled .tar.gz)
         actionBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -278,13 +340,11 @@ class MainActivity : AppCompatActivity() {
             text = "📦  Select 59L Puzzle (.tar.gz / .tar)"
             isAllCaps = false
             setTextColor(Color.WHITE)
-            textSize = 14.5f
+            textSize = 14f
             setTypeface(Typeface.DEFAULT_BOLD)
             background = roundedBox("#2E6B43", "#4FA36B", 10)
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            setOnClickListener {
-                pickArchiveLauncher.launch(arrayOf("*/*"))
-            }
+            setOnClickListener { pickArchiveLauncher.launch(arrayOf("*/*")) }
         }
         val btnLp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -309,14 +369,15 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-
         inner.addView(actionBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
-        splashContainer = ScrollView(this).apply {
+        setupSplashScroll = ScrollView(this).apply {
             isFillViewport = true
+            setBackgroundColor(Color.parseColor("#161512"))
+            visibility = View.GONE
             addView(inner)
         }
 
@@ -324,10 +385,40 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
-        rootContainer.addView(splashContainer, FrameLayout.LayoutParams(
+        rootContainer.addView(setupSplashScroll, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
+        rootContainer.addView(quickSplashView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+    }
+
+    private fun showSetupMode() {
+        runOnUiThread {
+            quickSplashView.visibility = View.GONE
+            setupSplashScroll.visibility = View.VISIBLE
+        }
+    }
+
+    private fun showQuickMode(msg: String) {
+        runOnUiThread {
+            setupSplashScroll.visibility = View.GONE
+            quickSplashView.visibility = View.VISIBLE
+            quickStatusText.text = msg
+        }
+    }
+
+    private fun revealWebViewSmoothly() {
+        runOnUiThread {
+            if (webView.visibility == View.VISIBLE && webView.alpha >= 0.99f) return@runOnUiThread
+            webView.visibility = View.VISIBLE
+            ObjectAnimator.ofFloat(webView, "alpha", 0f, 1f).setDuration(220).start()
+            quickSplashView.visibility = View.GONE
+            setupSplashScroll.visibility = View.GONE
+            enableFullScreenMode()
+        }
     }
 
     private fun uiUpdate(
@@ -349,39 +440,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun runFirstTimePipeline() {
+    private fun runStartupPipeline() {
         try {
             workspaceDir.mkdirs()
 
-            // Step 1: Unpack or update core Python workspace (jc_code.zip)
             val assetVer = try {
                 assets.open("jc_code_ver.txt").bufferedReader().readText().trim()
             } catch (_: Exception) { "1" }
-
             val installedVer = if (codeVerFile.exists()) codeVerFile.readText().trim() else ""
-            if (installedVer != assetVer || !File(workspaceDir, "app.py").exists()) {
-                uiUpdate(
-                    title = "Installing Johnny Chess Core",
-                    status = "Unpacking Opening Academy, Bots & UI...",
-                    detail = "Extracting offline chess engine files...",
-                    pct = 8
-                )
-                extractAssetCodeZip()
-                codeVerFile.writeText(assetVer)
-            }
+            val needsCodeUnpack = (installedVer != assetVer || !File(workspaceDir, "app.py").exists())
+            val puzzlesReady = hasExtractedPuzzleChunks()
 
-            // Step 2: If 59.3L puzzles are already extracted, launch immediately!
-            if (hasExtractedPuzzleChunks()) {
-                uiUpdate(
-                    status = "Offline Puzzles Ready ✓",
-                    detail = "Starting Stockfish ARM64 & Local Server...",
-                    pct = 92
-                )
+            // Fast path: already set up -> keep sleek minimal splash, never show Hindi setup wall!
+            if (!needsCodeUnpack && puzzlesReady) {
+                showQuickMode("Starting Stockfish ARM64...")
                 bootPythonAndLoadUi()
                 return
             }
 
-            // Step 3: Auto-detect bundled .tar.gz / .tgz / .tar inside APK assets/
+            // First-time or update path
+            if (needsCodeUnpack) {
+                if (!puzzlesReady) {
+                    showSetupMode()
+                    uiUpdate(
+                        title = "Installing Johnny Chess Core",
+                        status = "Unpacking Engine, Bots & Opening Academy...",
+                        detail = "Preparing offline workspace...",
+                        pct = 8
+                    )
+                } else {
+                    showQuickMode("Updating Johnny Chess...")
+                }
+                extractAssetCodeZip(!puzzlesReady)
+                codeVerFile.writeText(assetVer)
+            }
+
+            if (hasExtractedPuzzleChunks()) {
+                showQuickMode("Starting Stockfish ARM64...")
+                bootPythonAndLoadUi()
+                return
+            }
+
+            // First-time puzzle extraction -> show full setup screen
+            showSetupMode()
             val bundledArchive = findPuzzleArchiveInAssets()
             if (bundledArchive != null) {
                 val totalSz = try { assets.openFd(bundledArchive).length } catch (_: Exception) { -1L }
@@ -389,26 +490,27 @@ class MainActivity : AppCompatActivity() {
                 uiUpdate(
                     title = "Extracting 59.3 Lakh Puzzles",
                     status = "Found built-in $bundledArchive",
-                    detail = "Decompressing directly to private app storage (1-time setup)...",
+                    detail = "Streaming to private app storage (1-time setup)...",
                     pct = 12
                 )
                 assets.open(bundledArchive).use { ins ->
                     extractArchiveStream(ins, totalSz, isGzip, bundledArchive)
                 }
+                showQuickMode("Starting Stockfish ARM64...")
                 bootPythonAndLoadUi()
                 return
             }
 
-            // Base APK without bundled archive -> allow manual pick or direct launch
             runOnUiThread {
                 titleText.text = "Ready to Play"
-                statusText.text = "No built-in .tar.gz found inside APK assets/"
-                detailText.text = "Add your .tar.gz into APK assets/ (Store mode) for 100% auto-extract, or pick it below."
+                statusText.text = "Select your 59L puzzle pack or launch now"
+                detailText.text = "You can bundle .tar.gz in APK assets/ (Store mode) for automatic extraction."
                 progressBar.progress = 100
                 percentText.text = "Ready"
                 actionBox.visibility = View.VISIBLE
             }
         } catch (e: Exception) {
+            showSetupMode()
             uiUpdate(
                 title = "Setup Notice",
                 status = "Error: ${e.message}",
@@ -419,7 +521,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun extractAssetCodeZip() {
+    private fun extractAssetCodeZip(updateSetupUi: Boolean) {
         val buf = ByteArray(65536)
         var count = 0
         assets.open("jc_code.zip").use { raw ->
@@ -443,7 +545,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         count++
-                        if (count % 30 == 0) {
+                        if (updateSetupUi && count % 30 == 0) {
                             uiUpdate(detail = "Unpacked $count core files...", pct = (8 + (count / 12)).coerceAtMost(20))
                         }
                     }
@@ -561,7 +663,7 @@ class MainActivity : AppCompatActivity() {
                                         }
                                         val mbOut = writtenBytes / (1024L * 1024L)
                                         uiUpdate(
-                                            status = "Extracting Puzzles ($filesDone files • ${mbOut} MB unpacked)",
+                                            status = "Extracting Puzzles ($filesDone files • ${mbOut} MB)",
                                             detail = "File: ${outFile.name}",
                                             pct = pct
                                         )
@@ -578,22 +680,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         tarMarkerFile.writeText("$label|$filesDone")
-        uiUpdate(
-            status = "59.3 Lakh Puzzles Ready ✓ ($filesDone files)",
-            detail = "Launching Johnny Chess...",
-            pct = 95
-        )
     }
 
     private fun bootPythonAndLoadUi() {
         try {
-            uiUpdate(
-                title = "Starting Johnny Chess",
-                status = "Booting Python 3.12 & Latest Stockfish ARM64...",
-                detail = "Opening board...",
-                pct = 97
-            )
-
             if (!Python.isStarted()) {
                 Python.start(AndroidPlatform(this))
             }
@@ -609,8 +699,8 @@ class MainActivity : AppCompatActivity() {
             for (i in 1..60) {
                 try {
                     val conn = URL("http://127.0.0.1:5000/").openConnection() as HttpURLConnection
-                    conn.connectTimeout = 500
-                    conn.readTimeout = 500
+                    conn.connectTimeout = 400
+                    conn.readTimeout = 400
                     val code = conn.responseCode
                     conn.disconnect()
                     if (code in 200..399) {
@@ -618,24 +708,19 @@ class MainActivity : AppCompatActivity() {
                         break
                     }
                 } catch (_: Exception) {
-                    Thread.sleep(300)
+                    Thread.sleep(200)
                 }
             }
 
             runOnUiThread {
                 if (ready) {
-                    progressBar.progress = 100
-                    percentText.text = "100%"
-                    splashContainer.visibility = View.GONE
-                    webView.visibility = View.VISIBLE
                     webView.loadUrl("http://127.0.0.1:5000/")
-                    enableFullScreenMode()
                 } else {
-                    statusText.text = "Server taking longer than expected..."
-                    detailText.text = "Please close and reopen Johnny Chess."
+                    quickStatusText.text = "Server taking longer — please reopen app."
                 }
             }
         } catch (e: Exception) {
+            showSetupMode()
             uiUpdate(
                 status = "Boot Error: ${e.message}",
                 detail = e.stackTraceToString().take(300)

@@ -2857,5 +2857,151 @@
 })();
 </script>
 <!-- END_JOHNNY_WIN7_VIDEO_UI_FIX -->
+<!-- JOHNNY_ANDROID_POLISH_FIX -->
+<style id="jc-android-smooth-css">
+  /* Hardware-accelerated smooth piece dragging & rendering on mobile */
+  .piece, .square-55d63, #board, .board-b72b1 {
+    -webkit-transform: translateZ(0);
+    transform: translateZ(0);
+    will-change: transform;
+  }
+</style>
+<script id="jc-android-polish-js">
+(function () {
+  var isAndroidApk = (navigator.userAgent || "").indexOf("JohnnyChessAndroid") !== -1;
+
+  /* A. Persist & lock Piece Style so returning from Puzzles / reopening never reverts it */
+  var PIECE_KEY = "jc_locked_piece_style_v1";
+  function findPieceSelect() {
+    var sels = document.querySelectorAll("select");
+    for (var i = 0; i < sels.length; i++) {
+      var s = sels[i];
+      var opts = s.options || [];
+      for (var j = 0; j < opts.length; j++) {
+        var t = (opts[j].textContent || "").toLowerCase();
+        if (t.indexOf("classic (offline)") !== -1 || t.indexOf("chess.com wood") !== -1) {
+          return s;
+        }
+      }
+    }
+    return null;
+  }
+
+  function syncPieceStylePersistence() {
+    var sel = findPieceSelect();
+    if (!sel) return;
+    if (!sel.getAttribute("data-jc-piece-hooked")) {
+      sel.setAttribute("data-jc-piece-hooked", "1");
+      sel.addEventListener("change", function () {
+        try { localStorage.setItem(PIECE_KEY, sel.value); } catch (e) {}
+      });
+    }
+    try {
+      var saved = localStorage.getItem(PIECE_KEY);
+      if (saved && sel.value !== saved) {
+        var exists = false;
+        for (var i = 0; i < sel.options.length; i++) {
+          if (sel.options[i].value === saved) { exists = true; break; }
+        }
+        if (exists) {
+          sel.value = saved;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }
+    } catch (e) {}
+  }
+
+  /* B. Android APK specific fixes: Real Stockfish label, 6/8 Cores, 512MB Hash, hide apt-get */
+  function applyAndroidEnginePolish() {
+    if (!isAndroidApk) return;
+
+    /* 1. Hide broken "Download Extra Engines (Linux only...)" button & apt-get error on Android */
+    var btns = document.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      var bt = (btns[i].textContent || "").toLowerCase();
+      if (bt.indexOf("download extra engines") !== -1) {
+        btns[i].style.display = "none";
+      }
+    }
+    var allEls = document.querySelectorAll("div, p, span");
+    for (var k = 0; k < allEls.length; k++) {
+      var txt = (allEls[k].textContent || "").trim();
+      if (txt.indexOf("apt-get") !== -1 && allEls[k].children.length === 0) {
+        allEls[k].style.display = "none";
+      }
+    }
+
+    /* 2. Unlock 6 Cores / 8 Cores and 512 MB Hash in Settings dropdowns on Android */
+    var sels = document.querySelectorAll("select");
+    for (var sIdx = 0; sIdx < sels.length; sIdx++) {
+      var sel = sels[sIdx];
+      var has2C = false, has6C = false, has8C = false;
+      var has128M = false, has512M = false;
+      for (var o = 0; o < sel.options.length; o++) {
+        var ot = (sel.options[o].textContent || "").trim().toLowerCase();
+        var ov = (sel.options[o].value || "").trim();
+        if (ot === "2 cores" || ov === "2") has2C = true;
+        if (ot === "6 cores" || ov === "6") has6C = true;
+        if (ot === "8 cores" || ov === "8") has8C = true;
+        if (ot === "128 mb" || ov === "128") has128M = true;
+        if (ot === "512 mb" || ov === "512") has512M = true;
+      }
+      if (has2C && !has6C) {
+        var opt6 = document.createElement("option");
+        opt6.value = "6";
+        opt6.textContent = "6 Cores (Mobile Fast)";
+        sel.appendChild(opt6);
+      }
+      if (has2C && !has8C) {
+        var opt8 = document.createElement("option");
+        opt8.value = "8";
+        opt8.textContent = "8 Cores (Max)";
+        sel.appendChild(opt8);
+      }
+      if (has128M && !has512M) {
+        var opt512 = document.createElement("option");
+        opt512.value = "512";
+        opt512.textContent = "512 MB (Mobile High)";
+        sel.appendChild(opt512);
+      }
+    }
+
+    /* 3. Fix Stockfish 15 (2C/16MB) Win7 badge override -> show real Latest Stockfish ARM64 NNUE */
+    var headerEls = document.querySelectorAll("button, span, div");
+    for (var h = 0; h < headerEls.length; h++) {
+      var el = headerEls[h];
+      if (el.children.length > 0) continue;
+      var ht = (el.textContent || "").trim();
+      if (/^Stockfish\s+1[456789]\b/i.test(ht) && (ht.indexOf("16MB") !== -1 || ht.indexOf("2C/") !== -1 || ht.indexOf("NNUE") !== -1)) {
+        var clean = ht.replace(/Stockfish\s+1[456789](\.\d)?/i, "Stockfish Latest (ARM64)");
+        if (el.textContent !== clean) el.textContent = clean;
+      }
+    }
+  }
+
+  var _tmr = null;
+  function runPolish() {
+    if (_tmr) return;
+    _tmr = setTimeout(function () {
+      _tmr = null;
+      try { syncPieceStylePersistence(); } catch (e) {}
+      try { applyAndroidEnginePolish(); } catch (e) {}
+    }, 120);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", runPolish);
+  } else {
+    runPolish();
+  }
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(runPolish).observe(document.documentElement || document.body, {
+      childList: true,
+      subtree: true
+    });
+  }
+})();
+</script>
+<!-- END_JOHNNY_ANDROID_POLISH_FIX -->
 </body>
 </html>
