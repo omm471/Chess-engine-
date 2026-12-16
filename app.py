@@ -3316,6 +3316,34 @@ def _phase_of(ply, fen):
     return "opening" if int(ply) <= 20 else "middlegame"
 
 
+_CLASSIFIER_TO_LICHESS = {
+    "wins_material": "hangingPiece",
+    "saves_piece": "defensiveMove",
+    "defends_piece": "defensiveMove",
+    "stops_mate": "defensiveMove",
+    "check_block": "defensiveMove",
+    "mate": "mateIn1",
+    "mate_threat": "mateIn1",
+    "royal_fork": "fork",
+    "fork": "fork",
+    "pin": "pin",
+    "skewer": "skewer",
+    "double_check": "doubleCheck",
+    "discovered_check": "discoveredAttack",
+    "discovered_attack": "discoveredAttack",
+    "greek_gift": "sacrifice",
+    "sacrifice": "sacrifice",
+    "deflection": "deflection",
+    "decoy": "attraction",
+    "attraction": "attraction",
+    "overload": "deflection",
+    "trapped_piece": "trappedPiece",
+    "back_rank": "backRankMate",
+    "passed_pawn": "advancedPawn",
+    "promotion": "promotion",
+}
+
+
 def _motifs_for_missed_move(fen, best_uci):
     found = []
     try:
@@ -3329,7 +3357,9 @@ def _motifs_for_missed_move(fen, best_uci):
                     key = _first_key(mo, ("theme", "key", "motif", "id"), None) if isinstance(mo, dict) else None
                     txt = str(_first_key(mo, ("text", "label", "name"), "") if isinstance(mo, dict) else mo).lower()
                     if key:
-                        found.append(str(key))
+                        mapped = _CLASSIFIER_TO_LICHESS.get(str(key))
+                        if mapped:
+                            found.append(mapped)
                     for kw, th in _MOTIF_KEYWORDS:
                         if kw in txt:
                             found.append(th)
