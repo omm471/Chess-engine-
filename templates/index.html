@@ -5291,90 +5291,129 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   /* =====================================================================
-     B. BULLETPROOF PAWN PROMOTION RESCUE (Fixes a7->a8=Q / d7->d8=Q stuck!)
+     B. BULLETPROOF MOBILE/DESKTOP PAWN PROMOTION CONTROLLER (CAPTURE PHASE)
+     Intercepts touchstart/pointerdown/click BEFORE #board can cancel picker!
      ===================================================================== */
   var _lastPromoFrom = null;
   var _lastPromoTo = null;
+  var _promoLockUntil = 0;
 
-  function getSquareFromElement(el) {
-    var node = el;
-    while (node && node !== document.body) {
-      if (node.dataset && node.dataset.square && /^[a-h][1-8]$/.test(node.dataset.square)) return node.dataset.square;
-      var ds = node.getAttribute ? node.getAttribute("data-square") : null;
+  function getSqFromNode(el) {
+    var n = el;
+    while (n && n !== document.body) {
+      var ds = (n.dataset && n.dataset.square) || (n.getAttribute && n.getAttribute("data-square"));
       if (ds && /^[a-h][1-8]$/.test(ds)) return ds;
-      var cls = String(node.className || "");
-      var m = cls.match(/\bsquare-([a-h][1-8])\b/);
+      var m = String(n.className || "").match(/\bsquare-([a-h][1-8])\b/);
       if (m) return m[1];
-      node = node.parentElement;
+      n = n.parentElement;
     }
     return null;
   }
 
-  function recordBoardSquareInteraction(ev) {
+  function trackPromoSquare(ev) {
     if (typeof game === "undefined" || !game) return;
-    var sq = getSquareFromElement(ev.target);
+    if (findPromoPicker(ev.target)) return;
+    var sq = getSqFromNode(ev.target);
     if (!sq) return;
     try {
-      var p = game.get(sq);
       var turn = game.turn();
+      var p = game.get(sq);
       if (p && p.type === "p" && p.color === turn) {
-        var r = sq[1];
-        if ((turn === "w" && r === "7") || (turn === "b" && r === "2")) _lastPromoFrom = sq;
+        if ((turn === "w" && sq[1] === "7") || (turn === "b" && sq[1] === "2")) {
+          _lastPromoFrom = sq;
+        }
       } else if (_lastPromoFrom) {
-        var r2 = sq[1];
-        if ((turn === "w" && r2 === "8") || (turn === "b" && r2 === "1")) _lastPromoTo = sq;
+        if ((turn === "w" && sq[1] === "8") || (turn === "b" && sq[1] === "1")) {
+          _lastPromoTo = sq;
+        }
       }
     } catch (e) {}
   }
 
-  document.addEventListener("pointerdown", recordBoardSquareInteraction, true);
-  document.addEventListener("touchstart", recordBoardSquareInteraction, true);
-  document.addEventListener("click", recordBoardSquareInteraction, true);
+  document.addEventListener("touchstart", trackPromoSquare, true);
+  document.addEventListener("pointerdown", trackPromoSquare, true);
+  document.addEventListener("mousedown", trackPromoSquare, true);
 
-  function detectPromoChoiceFromElement(el) {
-    var node = el;
-    for (var depth = 0; depth < 5 && node && node !== document.body; depth++) {
-      var attrStr = (
-        (node.getAttribute("data-piece") || "") + " " +
-        (node.getAttribute("data-promo") || "") + " " +
-        (node.getAttribute("onclick") || "") + " " +
-        (node.getAttribute("title") || "") + " " +
-        (node.getAttribute("alt") || "")
-      );
-      var mAttr = attrStr.match(/(?:['"(,=\s]|^)(?:w|b)?(q|n|r|b|queen|knight|rook|bishop)(?:['"),\s]|$)/i);
-      if (mAttr) {
-        var c = mAttr[1].toLowerCase();
-        if (c.indexOf("queen") === 0 || c === "q") return { piece: "q", btn: node };
-        if (c.indexOf("knight") === 0 || c === "n") return { piece: "n", btn: node };
-        if (c.indexOf("rook") === 0 || c === "r") return { piece: "r", btn: node };
-        if (c.indexOf("bishop") === 0 || c === "b") return { piece: "b", btn: node };
+  function findPromoPicker(el) {
+    var n = el;
+    while (n && n !== document.body) {
+      var ic = ((n.id || "") + " " + (n.className || "")).toLowerCase();
+      if (/promo/.test(ic) && n.children && n.children.length >= 2) return n;
+      n = n.parentElement;
+    }
+    /* Visual fallback: floating picker with 4 piece buttons (+ optional X button) */
+    n = el;
+    for (var d = 0; d < 5 && n && n !== document.body; d++) {
+      if (n.children && n.children.length >= 4 && n.children.length <= 6) {
+        var cs = window.getComputedStyle ? window.getComputedStyle(n) : null;
+        if (cs && (cs.position === "absolute" || cs.position === "fixed") && Number(cs.zIndex || 0) >= 20) {
+          var pieceLike = n.querySelectorAll("img, svg, button, [data-piece]").length;
+          if (pieceLike >= 4) return n;
+        }
       }
-      var img = (node.tagName === "IMG") ? node : (node.querySelector ? node.querySelector("img") : null);
-      if (img && img.src) {
-        var ms = img.src.match(/[wb](Q|N|R|B)\.(svg|png|webp)/i);
-        if (ms) return { piece: ms[1].toLowerCase(), btn: node };
-      }
-      var tx = (node.textContent || "").trim();
-      if (tx === "♕" || tx === "♛") return { piece: "q", btn: node };
-      if (tx === "♘" || tx === "♞") return { piece: "n", btn: node };
-      if (tx === "♖" || tx === "♜") return { piece: "r", btn: node };
-      if (tx === "♗" || tx === "♝") return { piece: "b", btn: node };
-      node = node.parentElement;
+      n = n.parentElement;
     }
     return null;
   }
 
-  function isInsidePromoPicker(el) {
-    var node = el;
-    while (node && node !== document.body) {
-      var idCls = ((node.id || "") + " " + (node.className || "")).toLowerCase();
-      if (/promo/.test(idCls)) return node;
-      node = node.parentElement;
-    }
-    return null;
+  function directChildOf(picker, target) {
+    var n = target;
+    while (n && n.parentElement && n.parentElement !== picker) n = n.parentElement;
+    return (n && n.parentElement === picker) ? n : null;
   }
 
-  function triggerReplyAfterRescuePromo() {
+  function identifyPromoAction(picker, target) {
+    var item = directChildOf(picker, target) || target;
+    var tx = (item.textContent || "").replace(/\s+/g, "").trim();
+    var attrs = (
+      (item.getAttribute("data-piece") || "") + " " +
+      (item.getAttribute("data-promo") || "") + " " +
+      (item.getAttribute("data-type") || "") + " " +
+      (item.getAttribute("onclick") || "") + " " +
+      (item.getAttribute("title") || "") + " " +
+      (item.getAttribute("alt") || "") + " " +
+      (item.className || "") + " " + (item.id || "")
+    ).toLowerCase();
+
+    if (tx === "✕" || tx === "×" || tx === "x" || tx === "✖" || /cancel|close/.test(attrs)) {
+      return "cancel";
+    }
+    if (/queen|\b[wb]?q\b/.test(attrs) || tx === "♕" || tx === "♛") return "q";
+    if (/knight|\b[wb]?n\b/.test(attrs) || tx === "♘" || tx === "♞") return "n";
+    if (/rook|\b[wb]?r\b/.test(attrs) || tx === "♖" || tx === "♜") return "r";
+    if (/bishop|\b[wb]?b\b/.test(attrs) || tx === "♗" || tx === "♝") return "b";
+
+    var img = (item.tagName === "IMG") ? item : (item.querySelector ? item.querySelector("img") : null);
+    if (img && img.src) {
+      var m = img.src.match(/[wb](Q|N|R|B)\.(svg|png|webp)/i);
+      if (m) return m[1].toLowerCase();
+    }
+
+    /* Fallback: exact order in vertical picker (0=Queen, 1=Knight, 2=Rook, 3=Bishop, 4=Cancel) */
+    var kids = [];
+    for (var i = 0; i < picker.children.length; i++) {
+      var k = picker.children[i];
+      if (k.offsetParent !== null || k === item) kids.push(k);
+    }
+    var idx = kids.indexOf(item);
+    var map = ["q", "n", "r", "b", "cancel"];
+    return (idx >= 0 && idx < map.length) ? map[idx] : null;
+  }
+
+  function hideAllPromoPickers(picker) {
+    try { if (picker) { picker.style.display = "none"; picker.classList.remove("open", "show", "active"); } } catch (e) {}
+    var all = document.querySelectorAll('[id*="promo" i], [class*="promo" i]');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].tagName === "DIV" && all[i].children && all[i].children.length >= 4) {
+        all[i].style.display = "none";
+        all[i].classList.remove("open", "show", "active");
+      }
+    }
+    try { window.pendingPromotion = null; window.promoMove = null; window.promotionMove = null; } catch (e) {}
+    try { if (typeof pendingPromotion !== "undefined") pendingPromotion = null; } catch (e) {}
+  }
+
+  function triggerBotAfterPromo() {
     var fns = ["makeAiMove", "makeBotMove", "triggerBotMove", "playBotMove", "requestAiMove", "aiMove"];
     for (var i = 0; i < fns.length; i++) {
       if (typeof window[fns[i]] === "function") {
@@ -5411,110 +5450,136 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       .catch(function () {});
   }
 
-  function handlePromoClickRescue(ev) {
+  function commitPromotionFromPicker(ev) {
     if (typeof game === "undefined" || !game) return;
-    var picker = isInsidePromoPicker(ev.target);
+    var picker = findPromoPicker(ev.target);
     if (!picker) return;
-    var picked = detectPromoChoiceFromElement(ev.target);
-    if (!picked || !picked.piece) return;
 
-    var chosen = picked.piece;
-    var fenBefore = game.fen();
+    var action = identifyPromoAction(picker, ev.target);
+    if (!action) return;
 
-    setTimeout(function () {
-      if (typeof game === "undefined" || !game) return;
-      if (game.fen() !== fenBefore) return;
+    /* ALWAYS block #board from stealing the tap and canceling promotion! */
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
 
-      var legalPromos = [];
-      try {
-        var allLegal = game.moves({ verbose: true }) || [];
-        for (var i = 0; i < allLegal.length; i++) {
-          if (allLegal[i].promotion === chosen) legalPromos.push(allLegal[i]);
-        }
-      } catch (e) {}
-      if (!legalPromos.length) return;
+    var now = Date.now();
+    if (now < _promoLockUntil) return;
+    _promoLockUntil = now + 380;
 
-      var pend = window.pendingPromotion || window.promoMove || window.promotionMove || null;
-      var wantFrom = (pend && pend.from) || _lastPromoFrom || null;
-      var wantTo = (pend && pend.to) || _lastPromoTo || null;
-
-      if (!wantTo && picker.getBoundingClientRect) {
-        try {
-          var bEl = document.getElementById("board");
-          if (bEl) {
-            var br = bEl.getBoundingClientRect();
-            var pr = picker.getBoundingClientRect();
-            var colIdx = Math.floor(((pr.left + pr.width / 2) - br.left) / (br.width / 8));
-            if (colIdx >= 0 && colIdx <= 7) {
-              var flipped = (window.currentBoardOrientation === "b");
-              var fileCh = "abcdefgh"[flipped ? (7 - colIdx) : colIdx];
-              var rankCh = (game.turn() === "w") ? "8" : "1";
-              wantTo = fileCh + rankCh;
-            }
-          }
-        } catch (e) {}
-      }
-
-      var chosenMv = null;
-      for (var j = 0; j < legalPromos.length; j++) {
-        if (wantFrom && wantTo && legalPromos[j].from === wantFrom && legalPromos[j].to === wantTo) {
-          chosenMv = legalPromos[j]; break;
-        }
-      }
-      if (!chosenMv && wantTo) {
-        for (var k = 0; k < legalPromos.length; k++) {
-          if (legalPromos[k].to === wantTo) { chosenMv = legalPromos[k]; break; }
-        }
-      }
-      if (!chosenMv && wantFrom) {
-        for (var m = 0; m < legalPromos.length; m++) {
-          if (legalPromos[m].from === wantFrom) { chosenMv = legalPromos[m]; break; }
-        }
-      }
-      if (!chosenMv) chosenMv = legalPromos[0];
-
-      var resMv = game.move({ from: chosenMv.from, to: chosenMv.to, promotion: chosen });
-      if (!resMv) return;
-
-      _lastPromoFrom = null;
-      _lastPromoTo = null;
-      try { picker.style.display = "none"; } catch (e) {}
-      try { window.pendingPromotion = null; window.promoMove = null; } catch (e) {}
+    if (action === "cancel") {
+      hideAllPromoPickers(picker);
       window.selectedSquare = null;
       window.currentLegalMoves = [];
-
-      if (Array.isArray(window.gameHistory)) {
-        if (typeof window.historyIndex === "number" && window.historyIndex < window.gameHistory.length - 1) {
-          window.gameHistory = window.gameHistory.slice(0, window.historyIndex + 1);
-        }
-        window.gameHistory.push({
-          fen: game.fen(),
-          move: { from: resMv.from, to: resMv.to },
-          moveObj: resMv,
-          soundType: "promote",
-          evalScore: 50,
-          evalText: "0.0",
-          cp: 0
-        });
-        window.historyIndex = window.gameHistory.length - 1;
-      }
-
       if (typeof window.renderBoard === "function") window.renderBoard();
-      if (typeof window.updateStatus === "function") window.updateStatus();
-      try {
-        if (typeof window.playSoundForMove === "function") window.playSoundForMove(resMv);
-        else if (typeof window.playSnd === "function") window.playSnd("promote");
-      } catch (e) {}
+      return;
+    }
 
-      if (window.activePuzzle && window.activePuzzle.isRunning && typeof window.checkPuzzlePlayerMove === "function") {
-        window.checkPuzzlePlayerMove(resMv.from + resMv.to + chosen);
-      } else if ((window.gameMode === "pvb" || window.gameMode === "pvb_unrated") && !window.isAnalysisBranchMode && !game.game_over()) {
-        setTimeout(triggerReplyAfterRescuePromo, 220);
+    var legalPromos = [];
+    try {
+      var allM = game.moves({ verbose: true }) || [];
+      for (var i = 0; i < allM.length; i++) {
+        if (allM[i].promotion === action) legalPromos.push(allM[i]);
       }
-    }, 130);
+    } catch (e) {}
+
+    if (!legalPromos.length) {
+      hideAllPromoPickers(picker);
+      if (typeof window.renderBoard === "function") window.renderBoard();
+      return;
+    }
+
+    var pend = window.pendingPromotion || window.promoMove || window.promotionMove || null;
+    try { if (!pend && typeof pendingPromotion !== "undefined") pend = pendingPromotion; } catch (e) {}
+    var wantFrom = (pend && pend.from) || _lastPromoFrom || null;
+    var wantTo = (pend && pend.to) || _lastPromoTo || null;
+
+    /* Determine exact destination file from picker screen position over #board */
+    if (picker.getBoundingClientRect) {
+      try {
+        var bEl = document.getElementById("board");
+        if (bEl) {
+          var br = bEl.getBoundingClientRect();
+          var pr = picker.getBoundingClientRect();
+          var col = Math.floor(((pr.left + pr.width / 2) - br.left) / (br.width / 8));
+          if (col >= 0 && col <= 7) {
+            var flip = (window.currentBoardOrientation === "b");
+            var fCh = "abcdefgh"[flip ? (7 - col) : col];
+            var rCh = (game.turn() === "w") ? "8" : "1";
+            wantTo = fCh + rCh;
+          }
+        }
+      } catch (e) {}
+    }
+
+    var mvPick = null;
+    for (var j = 0; j < legalPromos.length; j++) {
+      if (wantFrom && wantTo && legalPromos[j].from === wantFrom && legalPromos[j].to === wantTo) {
+        mvPick = legalPromos[j]; break;
+      }
+    }
+    if (!mvPick && wantTo) {
+      for (var k = 0; k < legalPromos.length; k++) {
+        if (legalPromos[k].to === wantTo) { mvPick = legalPromos[k]; break; }
+      }
+    }
+    if (!mvPick && wantFrom) {
+      for (var m = 0; m < legalPromos.length; m++) {
+        if (legalPromos[m].from === wantFrom) { mvPick = legalPromos[m]; break; }
+      }
+    }
+    if (!mvPick) mvPick = legalPromos[0];
+
+    var resMv = game.move({ from: mvPick.from, to: mvPick.to, promotion: action });
+    hideAllPromoPickers(picker);
+    _lastPromoFrom = null;
+    _lastPromoTo = null;
+    window.selectedSquare = null;
+    window.currentLegalMoves = [];
+    try { if (typeof selectedSquare !== "undefined") selectedSquare = null; } catch (e) {}
+    try { if (typeof currentLegalMoves !== "undefined") currentLegalMoves = []; } catch (e) {}
+
+    if (!resMv) {
+      if (typeof window.renderBoard === "function") window.renderBoard();
+      return;
+    }
+
+    if (Array.isArray(window.gameHistory)) {
+      if (typeof window.historyIndex === "number" && window.historyIndex < window.gameHistory.length - 1) {
+        window.gameHistory = window.gameHistory.slice(0, window.historyIndex + 1);
+      }
+      window.gameHistory.push({
+        fen: game.fen(),
+        move: { from: resMv.from, to: resMv.to },
+        moveObj: resMv,
+        soundType: "promote",
+        evalScore: 50,
+        evalText: "0.0",
+        cp: 0
+      });
+      window.historyIndex = window.gameHistory.length - 1;
+    }
+
+    if (typeof window.renderBoard === "function") {
+      window.renderBoard();
+      setTimeout(function () { try { window.renderBoard(); } catch (e) {} }, 70);
+    }
+    if (typeof window.updateStatus === "function") window.updateStatus();
+    try {
+      if (typeof window.playSoundForMove === "function") window.playSoundForMove(resMv);
+      else if (typeof window.playSnd === "function") window.playSnd("promote");
+    } catch (e) {}
+
+    if (window.activePuzzle && window.activePuzzle.isRunning && typeof window.checkPuzzlePlayerMove === "function") {
+      window.checkPuzzlePlayerMove(resMv.from + resMv.to + action);
+    } else if ((window.gameMode === "pvb" || window.gameMode === "pvb_unrated") && !window.isAnalysisBranchMode && !game.game_over()) {
+      setTimeout(triggerBotAfterPromo, 220);
+    }
   }
 
-  document.addEventListener("click", handlePromoClickRescue, true);
+  document.addEventListener("touchstart", commitPromotionFromPicker, { capture: true, passive: false });
+  document.addEventListener("pointerdown", commitPromotionFromPicker, true);
+  document.addEventListener("click", commitPromotionFromPicker, true);
 
   var _sfTmr = null;
   function scheduleSync() {
