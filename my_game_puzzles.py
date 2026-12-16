@@ -361,7 +361,7 @@ def get_marathon_stats():
 
 
 def explain_best_move(fen, best_san, best_uci, played_san, category, raw_expl):
-    """Build a clear, concrete coaching explanation of WHY best_san is the best move."""
+    """Build a concrete, position-specific coaching explanation of WHY best_san is best vs played_san."""
     reasons = []
     threats = []
     if chess is None or not fen:
@@ -403,115 +403,216 @@ def explain_best_move(fen, best_san, best_uci, played_san, category, raw_expl):
         san_clean = board.san(move)
         moved_piece = board.piece_at(move.from_square)
         p_name = _PIECE_NAMES.get(moved_piece.piece_type, "Piece") if moved_piece else "Piece"
-        to_sq_name = chess.square_name(move.to_square)
-        from_sq_name = chess.square_name(move.from_square)
+        p_val = _PIECE_VAL.get(moved_piece.piece_type, 0) if moved_piece else 0
+        to_sq = move.to_square
+        from_sq = move.from_square
+        to_sq_name = chess.square_name(to_sq)
+        from_sq_name = chess.square_name(from_sq)
 
         was_in_check = board.is_check()
-        was_attacked = board.is_attacked_by(opp_color, move.from_square)
-        was_defended = board.is_attacked_by(mover_color, move.from_square)
-        captured_piece = board.piece_at(move.to_square) if board.is_capture(move) else None
+        was_attacked = board.is_attacked_by(opp_color, from_sq)
+        was_defended = board.is_attacked_by(mover_color, from_sq)
+        captured_piece = board.piece_at(to_sq) if board.is_capture(move) else None
         is_castle = board.is_castling(move)
 
-        # Check threats on board BEFORE our move (e.g. opponent bishop/knight invading g4/b4/g5/b5)
-        pre_opp_attacks = set()
-        board_opp_turn = board.copy()
-        board_opp_turn.turn = opp_color
-        try:
-            for om in board_opp_turn.legal_moves:
-                if board_opp_turn.is_capture(om):
-                    vp = board_opp_turn.piece_at(om.to_square)
-                    if vp and _PIECE_VAL.get(vp.piece_type, 0) >= 3:
-                        pre_opp_attacks.add((_PIECE_NAMES.get(vp.piece_type, "piece"), chess.square_name(om.to_square)))
-        except Exception:
-            pass
+        # Find enemy's immediate threats BEFORE our move (null-move scan)
+        opp_threat_targets = []
+        opp_has_mate1 = False
+        if not was_in_check:
+            b_null = board.copy()
+            b_null.turn = opp_color
+            b_null.ep_square = None
+            try:
+                for om in b_null.legal_moves:
+                    if b_null.gives_check(om):
+                        b_tmp = b_null.copy()
+                        b_tmp.push(om)
+                        if b_tmp.is_checkmate():
+                            opp_has_mate1 = True
+                            break
+                    if b_null.is_capture(om):
+                        vp = b_null.piece_at(om.to_square)
+                        ap = b_null.piece_at(om.from_square)
+                        if vp and ap:
+                            v_val = _PIECE_VAL.get(vp.piece_type, 0)
+                            a_val = _PIECE_VAL.get(ap.piece_type, 0)
+                            v_def = b_null.is_attacked_by(mover_color, om.to_square)
+                            if (v_val >= 3 and not v_def) or (v_val > a_val and v_val >= 3):
+                                opp_threat_targets.append((om.to_square, _PIECE_NAMES.get(vp.piece_type, "Piece"), chess.square_name(om.to_square), v_val))
+            except Exception:
+                pass
 
         # Apply best move
         after = board.copy()
         after.push(move)
 
+        # 1. Checkmate / Check / Promotion / Castling
         if after.is_checkmate():
             reasons.append("Delivers immediate Checkmate — ends the game on the spot!")
         elif after.is_check():
             reasons.append("Gives check with the " + p_name + " on " + to_sq_name + ", seizing the initiative and forcing the enemy King to react.")
 
         if move.promotion:
-            prom_name = _PIECE_NAMES.get(move.promotion, "Queen")
-            reasons.append("Promotes the pawn into a " + prom_name + ", winning decisive material.")
+            reasons.append("Promotes the pawn into a " + _PIECE_NAMES.get(move.promotion, "Queen") + ", winning decisive material.")
 
         if is_castle:
             reasons.append("Tucks your King safely behind pawns and activates your Rook toward the center.")
 
+        # 2. Captures
         if captured_piece:
             cap_name = _PIECE_NAMES.get(captured_piece.piece_type, "piece")
-            opp_can_recap = after.is_attacked_by(opp_color, move.to_square)
+            opp_can_recap = after.is_attacked_by(opp_color, to_sq)
             if not opp_can_recap:
                 reasons.append("Captures opponent's undefended " + cap_name + " on " + to_sq_name + " for free material.")
             else:
-                reasons.append("Wins the " + cap_name + " on " + to_sq_name + " in a favorable tactical trade.")
+                reasons.append("Wins the " + cap_name + " on " + to_sq_name + " in a favorable tactical exchange.")
 
+        # 3. Escaping check or rescuing an attacked/trapped piece
         if was_in_check:
             reasons.append("Gets your King safely out of check while keeping your pieces coordinated.")
 
         if was_attacked and moved_piece and moved_piece.piece_type != chess.PAWN:
-            if not after.is_attacked_by(opp_color, move.to_square) or after.is_attacked_by(mover_color, move.to_square):
+            safe_now = (not after.is_attacked_by(opp_color, to_sq)) or after.is_attacked_by(mover_color, to_sq)
+            if safe_now:
                 reasons.append(
                     "Rescues your " + ("hanging " if not was_defended else "attacked ") + p_name +
                     " from " + from_sq_name + " to a safe square (" + to_sq_name + ")."
                 )
 
-        # Pawn prophylaxis / luft (like h3, a3, h6, a6 stopping Bg4/Ng4 pins & giving King escape)
+        # 4. Stops immediate mate or defends a threatened/undefended friendly piece
+        if opp_has_mate1:
+            still_mate = False
+            for om in after.legal_moves:
+                if after.gives_check(om):
+                    b2 = after.copy()
+                    b2.push(om)
+                    if b2.is_checkmate():
+                        still_mate = True
+                        break
+            if not still_mate:
+                reasons.append("Stops opponent's immediate checkmate threat and secures your King.")
+
+        # Check which friendly pieces are now newly defended by our moved piece
+        newly_defended = []
+        for sq in after.attacks(to_sq):
+            fp = after.piece_at(sq)
+            if fp and fp.color == mover_color and fp.piece_type != chess.KING:
+                f_val = _PIECE_VAL.get(fp.piece_type, 0)
+                if f_val >= 1:
+                    was_f_def = board.is_attacked_by(mover_color, sq)
+                    is_f_att = after.is_attacked_by(opp_color, sq)
+                    if is_f_att or (not was_f_def and f_val >= 3):
+                        newly_defended.append((f_val, _PIECE_NAMES.get(fp.piece_type, "Piece") + " on " + chess.square_name(sq)))
+        newly_defended.sort(key=lambda x: -x[0])
+        if newly_defended:
+            names = [x[1] for x in newly_defended[:2]]
+            reasons.append("Directly protects your " + " and ".join(names) + ", eliminating tactical weaknesses.")
+
+        # Check if we saved one of opp_threat_targets by blocking or defending
+        for t_sq, t_name, t_sq_name, _tv in sorted(opp_threat_targets, key=lambda x: -x[3])[:2]:
+            if t_sq == from_sq:
+                continue
+            cur_p = after.piece_at(t_sq)
+            if cur_p and cur_p.color == mover_color:
+                if (not after.is_attacked_by(opp_color, t_sq)) or (after.is_attacked_by(mover_color, t_sq) and not board.is_attacked_by(mover_color, t_sq)):
+                    msg_def = "Neutralizes opponent's threat against your " + t_name + " on " + t_sq_name + "."
+                    if msg_def not in reasons:
+                        reasons.append(msg_def)
+                    break
+
+        # 5. Pawn prophylaxis / central space
         if moved_piece and moved_piece.piece_type == chess.PAWN and not captured_piece:
-            ctrl = [chess.square_name(sq) for sq in after.attacks(move.to_square)]
+            ctrl = [chess.square_name(sq) for sq in after.attacks(to_sq)]
             key_inv = [sq for sq in ctrl if sq in ("g4", "b4", "g5", "b5", "d5", "e5", "d4", "e4")]
             if to_sq_name in ("h3", "a3", "h6", "a6") and key_inv:
                 reasons.append(
                     "Prophylactic move: takes away " + "/".join(key_inv) +
-                    " so opponent's Bishop or Knight cannot jump in to pin or harass your pieces, and creates safe King luft (prevents back-rank mate)."
+                    " so opponent's Bishop/Knight cannot jump in to pin, and gives your King safe luft."
                 )
             elif to_sq_name in ("d4", "e4", "d5", "e5", "c4", "c5"):
-                reasons.append("Fights directly for central space on " + to_sq_name + " and opens lines for your pieces.")
-            elif key_inv:
-                reasons.append("Controls key squares (" + ", ".join(key_inv) + ") and restricts opponent's active piece play.")
+                reasons.append("Fights for central space on " + to_sq_name + " and opens diagonals for your pieces.")
 
-        # Attacking enemy pieces after move (Fork / Double attack / Direct threat)
+        # 6. Open/semi-open file, back-rank defense, or repositioning
+        if moved_piece and moved_piece.piece_type in (chess.QUEEN, chess.ROOK):
+            f_idx = chess.square_file(to_sq)
+            friendly_pawns_on_file = any(
+                after.piece_at(chess.square(f_idx, rk)) == chess.Piece(chess.PAWN, mover_color)
+                for rk in range(8)
+            )
+            file_letter = chess.FILE_NAMES[f_idx]
+            if not friendly_pawns_on_file:
+                reasons.append("Takes control of the open " + file_letter + "-file with your " + p_name + " to pressure opponent's camp and guard key entry squares.")
+
+        # 7. Active threats created (Fork / Direct attack / X-ray)
         attacked_targets = []
-        for sq in after.attacks(move.to_square):
+        for sq in after.attacks(to_sq):
             tp = after.piece_at(sq)
             if tp and tp.color == opp_color and tp.piece_type != chess.PAWN:
-                attacked_targets.append(_PIECE_NAMES.get(tp.piece_type, "Piece") + " on " + chess.square_name(sq))
+                attacked_targets.append((_PIECE_VAL.get(tp.piece_type, 0), _PIECE_NAMES.get(tp.piece_type, "Piece") + " on " + chess.square_name(sq)))
+        attacked_targets.sort(key=lambda x: -x[0])
         if len(attacked_targets) >= 2:
-            threats.append("Double attack (Fork): threatens both " + " and ".join(attacked_targets[:2]) + ".")
+            threats.append("Creates a double threat against opponent's " + attacked_targets[0][1] + " and " + attacked_targets[1][1] + ".")
         elif len(attacked_targets) == 1:
-            threats.append("Threatens opponent's " + attacked_targets[0] + ", forcing them on the defensive.")
+            threats.append("Attacks opponent's " + attacked_targets[0][1] + ", forcing them to respond.")
 
-        # Check if our move defended a previously threatened valuable piece
-        for vp_name, vp_sq in list(pre_opp_attacks)[:2]:
-            sq_idx = chess.parse_square(vp_sq)
-            cur_p = after.piece_at(sq_idx)
-            if cur_p and cur_p.color == mover_color and after.is_attacked_by(mover_color, sq_idx):
-                if not board.is_attacked_by(mover_color, sq_idx):
-                    threats.append("Defends your " + vp_name + " on " + vp_sq + " against capture.")
-
-        # Development / piece activity fallback
+        # 8. Smart Knight / Bishop repositioning note (explains quiet moves like Ne2 / Be2 / Qc1!)
         if not reasons:
-            from_rank = chess.square_rank(move.from_square)
-            if moved_piece and moved_piece.piece_type in (chess.KNIGHT, chess.BISHOP) and from_rank in (0, 7):
-                reasons.append("Develops your " + p_name + " to an active square (" + to_sq_name + "), improving piece coordination.")
-            elif moved_piece and moved_piece.piece_type == chess.ROOK:
-                reasons.append("Activates your Rook onto " + to_sq_name + " to control key files and support your attack.")
+            # Check what squares the piece now controls around the center / king
+            key_ctrl = []
+            for sq in after.attacks(to_sq):
+                sn = chess.square_name(sq)
+                if sn in ("d4", "e4", "d5", "e5", "f4", "c4", "f5", "c5", "g3", "f3", "c3", "d3"):
+                    key_ctrl.append(sn)
+            if moved_piece and moved_piece.piece_type == chess.KNIGHT:
+                if key_ctrl:
+                    reasons.append("Reroutes your Knight to " + to_sq_name + " (eyeing " + ", ".join(key_ctrl[:3]) + ") where it stays safe and ready to jump into active outposts.")
+                else:
+                    reasons.append("Repositions your Knight cleanly to " + to_sq_name + " to reinforce your structure and keep your pieces connected.")
             elif moved_piece and moved_piece.piece_type == chess.QUEEN:
-                reasons.append("Places your Queen on an active square (" + to_sq_name + ") to coordinate threats and keep control.")
+                reasons.append("Pulls your Queen to a safe, flexible square (" + to_sq_name + ") where it avoids enemy attacks while covering key files and diagonals.")
+            elif moved_piece and moved_piece.piece_type == chess.BISHOP:
+                reasons.append("Places your Bishop on an active diagonal from " + to_sq_name + ", improving long-range control.")
             else:
-                reasons.append("Keeps your pieces solid and improves board control compared to the game move.")
+                reasons.append("Consolidates your position on " + to_sq_name + " and denies opponent tactical counterplay.")
 
-        # Clean played move note
+        # 9. Counterfactual comparison: WHY was the user's played_san worse?
         played_note = ""
         if played_san:
-            played_note = "In your game you played " + played_san + " (" + (category or "Mistake") + "), which gave away advantage."
-            if raw_expl and raw_expl.lower() not in ("best was " + san_clean.lower() + ".",):
-                clean_raw = re.sub(r"\s*Best\s+was\s+[^.]+\.?", "", raw_expl, flags=re.I).strip()
-                if clean_raw:
-                    played_note = clean_raw
+            try:
+                pm = board.parse_san(played_san)
+                after_p = board.copy()
+                after_p.push(pm)
+                p_piece = board.piece_at(pm.from_square)
+                p_to = pm.to_square
+                p_to_name = chess.square_name(p_to)
+                p_nm = _PIECE_NAMES.get(p_piece.piece_type, "piece") if p_piece else "piece"
+
+                # Did played move hang the moved piece or allow a big enemy reply?
+                best_opp_punish = None
+                for om in after_p.legal_moves:
+                    if after_p.gives_check(om):
+                        bt = after_p.copy()
+                        bt.push(om)
+                        if bt.is_checkmate():
+                            best_opp_punish = "allowed immediate checkmate (" + after_p.san(om) + ")"
+                            break
+                    if after_p.is_capture(om):
+                        vp = after_p.piece_at(om.to_square)
+                        ap = after_p.piece_at(om.from_square)
+                        if vp and ap:
+                            vv = _PIECE_VAL.get(vp.piece_type, 0)
+                            av = _PIECE_VAL.get(ap.piece_type, 0)
+                            if (vv >= 3 and not after_p.is_attacked_by(mover_color, om.to_square)) or (vv > av and vv >= 3):
+                                best_opp_punish = "allowed opponent's " + after_p.san(om) + " winning your " + _PIECE_NAMES.get(vp.piece_type, "piece") + " on " + chess.square_name(om.to_square)
+                                break
+                if best_opp_punish:
+                    played_note = "Your game move " + played_san + " (" + (category or "Mistake") + ") " + best_opp_punish + "."
+                elif after_p.is_attacked_by(opp_color, p_to) and not after_p.is_attacked_by(mover_color, p_to) and p_piece and _PIECE_VAL.get(p_piece.piece_type, 0) >= 3:
+                    played_note = "Your game move " + played_san + " left your " + p_nm + " undefended on " + p_to_name + "."
+                else:
+                    played_note = "In your game, " + played_san + " (" + (category or "Mistake") + ") was less accurate and surrendered initiative compared to " + san_clean + "."
+            except Exception:
+                played_note = "In your game you played " + played_san + " (" + (category or "Mistake") + "), which gave away advantage."
 
         return {
             "ok": True,
@@ -529,6 +630,7 @@ def explain_best_move(fen, best_san, best_uci, played_san, category, raw_expl):
             "threats": [],
             "played_note": "",
         }
+
 
 
 def register_my_game_puzzles_routes(app):

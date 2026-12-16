@@ -3384,7 +3384,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 <!-- END_JOHNNY_WIN7_VIDEO_UI_FIX -->
 <!-- JOHNNY_ANDROID_POLISH_FIX -->
 <style id="jc-android-smooth-css">
-  /* Hardware-accelerated smooth piece dragging & rendering on mobile */
   .piece, .square-55d63, #board, .board-b72b1 {
     -webkit-transform: translateZ(0);
     transform: translateZ(0);
@@ -3395,8 +3394,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 (function () {
   var isAndroidApk = (navigator.userAgent || "").indexOf("JohnnyChessAndroid") !== -1;
 
-  /* A. Persist & lock Piece Style so returning from Puzzles / reopening never reverts it */
-  var PIECE_KEY = "jc_locked_piece_style_v1";
+  /* A. Default cleanly to "Chess.com Neo (Default)" unless the USER manually chose another style */
+  var PIECE_KEY = "jc_user_piece_style_v2";
+  try { localStorage.removeItem("jc_locked_piece_style_v1"); } catch (e) {}
+
   function findPieceSelect() {
     var sels = document.querySelectorAll("select");
     for (var i = 0; i < sels.length; i++) {
@@ -3404,7 +3405,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var opts = s.options || [];
       for (var j = 0; j < opts.length; j++) {
         var t = (opts[j].textContent || "").toLowerCase();
-        if (t.indexOf("classic (offline)") !== -1 || t.indexOf("chess.com wood") !== -1) {
+        if (t.indexOf("chess.com neo") !== -1 || t.indexOf("chess.com wood") !== -1) {
           return s;
         }
       }
@@ -3412,76 +3413,79 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     return null;
   }
 
-  function syncPieceStylePersistence() {
+  function findChessComNeoDefaultValue(sel) {
+    if (!sel || !sel.options) return "";
+    var fallback = "";
+    for (var i = 0; i < sel.options.length; i++) {
+      var t = (sel.options[i].textContent || "").toLowerCase();
+      if (t.indexOf("chess.com neo") !== -1 && t.indexOf("default") !== -1) {
+        return sel.options[i].value;
+      }
+      if (!fallback && t.indexOf("chess.com neo") !== -1 && t.indexOf("wood") === -1) {
+        fallback = sel.options[i].value;
+      }
+    }
+    return fallback;
+  }
+
+  var _pieceBootApplied = false;
+  function syncPieceStylePersistence(forceApply) {
     var sel = findPieceSelect();
     if (!sel) return;
-    if (!sel.getAttribute("data-jc-piece-hooked")) {
-      sel.setAttribute("data-jc-piece-hooked", "1");
-      sel.addEventListener("change", function () {
-        try { localStorage.setItem(PIECE_KEY, sel.value); } catch (e) {}
+    if (!sel.getAttribute("data-jc-piece-v2")) {
+      sel.setAttribute("data-jc-piece-v2", "1");
+      sel.addEventListener("change", function (ev) {
+        /* Only persist when the USER genuinely changed it, never from early boot defaults */
+        if (ev && ev.isTrusted) {
+          try { localStorage.setItem(PIECE_KEY, sel.value); } catch (e) {}
+        }
       });
     }
+    if (!forceApply && _pieceBootApplied) return;
     try {
       var saved = localStorage.getItem(PIECE_KEY);
-      if (saved && sel.value !== saved) {
+      var target = saved || findChessComNeoDefaultValue(sel);
+      if (target) {
         var exists = false;
         for (var i = 0; i < sel.options.length; i++) {
-          if (sel.options[i].value === saved) { exists = true; break; }
+          if (sel.options[i].value === target) { exists = true; break; }
         }
         if (exists) {
-          sel.value = saved;
-          sel.dispatchEvent(new Event("change", { bubbles: true }));
-          if (typeof window.renderBoard === "function") { try { window.renderBoard(); } catch (e) {} }
+          _pieceBootApplied = true;
+          if (sel.value !== target) {
+            sel.value = target;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          if (typeof window.renderBoard === "function") {
+            try { window.renderBoard(); } catch (e) {}
+          }
         }
       }
     } catch (e) {}
   }
 
-
-  /* Force saved Chess.com piece style to render immediately on reload before any move */
-  function forceInitialPieceRender() {
-    var sel = findPieceSelect();
-    if (!sel) return;
-    try {
-      var saved = localStorage.getItem(PIECE_KEY) || sel.value;
-      if (saved) {
-        if (sel.value !== saved) sel.value = saved;
-        sel.dispatchEvent(new Event("change", { bubbles: true }));
-        if (typeof window.renderBoard === "function") window.renderBoard();
-      }
-    } catch (e) {}
-  }
   window.addEventListener("load", function () {
-    setTimeout(forceInitialPieceRender, 120);
-    setTimeout(forceInitialPieceRender, 450);
+    setTimeout(function () { syncPieceStylePersistence(true); }, 140);
+    setTimeout(function () { syncPieceStylePersistence(true); }, 550);
   });
 
-  /* B. Android APK specific fixes: Real Stockfish label, 6/8 Cores, 512MB Hash, hide apt-get */
+  /* B. Android APK specific polish */
   function applyAndroidEnginePolish() {
     if (!isAndroidApk) return;
-
-    /* 1. Hide broken "Download Extra Engines (Linux only...)" button & apt-get error on Android */
     var btns = document.querySelectorAll("button");
     for (var i = 0; i < btns.length; i++) {
       var bt = (btns[i].textContent || "").toLowerCase();
-      if (bt.indexOf("download extra engines") !== -1) {
-        btns[i].style.display = "none";
-      }
+      if (bt.indexOf("download extra engines") !== -1) btns[i].style.display = "none";
     }
     var allEls = document.querySelectorAll("div, p, span");
     for (var k = 0; k < allEls.length; k++) {
       var txt = (allEls[k].textContent || "").trim();
-      if (txt.indexOf("apt-get") !== -1 && allEls[k].children.length === 0) {
-        allEls[k].style.display = "none";
-      }
+      if (txt.indexOf("apt-get") !== -1 && allEls[k].children.length === 0) allEls[k].style.display = "none";
     }
-
-    /* 2. Unlock 6 Cores / 8 Cores and 512 MB Hash in Settings dropdowns on Android */
     var sels = document.querySelectorAll("select");
     for (var sIdx = 0; sIdx < sels.length; sIdx++) {
       var sel = sels[sIdx];
-      var has2C = false, has6C = false, has8C = false;
-      var has128M = false, has512M = false;
+      var has2C = false, has6C = false, has8C = false, has128M = false, has512M = false;
       for (var o = 0; o < sel.options.length; o++) {
         var ot = (sel.options[o].textContent || "").trim().toLowerCase();
         var ov = (sel.options[o].value || "").trim();
@@ -3491,27 +3495,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         if (ot === "128 mb" || ov === "128") has128M = true;
         if (ot === "512 mb" || ov === "512") has512M = true;
       }
-      if (has2C && !has6C) {
-        var opt6 = document.createElement("option");
-        opt6.value = "6";
-        opt6.textContent = "6 Cores (Mobile Fast)";
-        sel.appendChild(opt6);
-      }
-      if (has2C && !has8C) {
-        var opt8 = document.createElement("option");
-        opt8.value = "8";
-        opt8.textContent = "8 Cores (Max)";
-        sel.appendChild(opt8);
-      }
-      if (has128M && !has512M) {
-        var opt512 = document.createElement("option");
-        opt512.value = "512";
-        opt512.textContent = "512 MB (Mobile High)";
-        sel.appendChild(opt512);
-      }
+      if (has2C && !has6C) { var o6 = document.createElement("option"); o6.value = "6"; o6.textContent = "6 Cores (Mobile Fast)"; sel.appendChild(o6); }
+      if (has2C && !has8C) { var o8 = document.createElement("option"); o8.value = "8"; o8.textContent = "8 Cores (Max)"; sel.appendChild(o8); }
+      if (has128M && !has512M) { var o5 = document.createElement("option"); o5.value = "512"; o5.textContent = "512 MB (Mobile High)"; sel.appendChild(o5); }
     }
-
-    /* 3. Fix Stockfish 15 (2C/16MB) Win7 badge override -> show real Latest Stockfish ARM64 NNUE */
     var headerEls = document.querySelectorAll("button, span, div");
     for (var h = 0; h < headerEls.length; h++) {
       var el = headerEls[h];
@@ -3529,21 +3516,17 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (_tmr) return;
     _tmr = setTimeout(function () {
       _tmr = null;
-      try { syncPieceStylePersistence(); } catch (e) {}
+      try { syncPieceStylePersistence(false); } catch (e) {}
       try { applyAndroidEnginePolish(); } catch (e) {}
     }, 120);
   }
-
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", runPolish);
   } else {
     runPolish();
   }
   if (typeof MutationObserver !== "undefined") {
-    new MutationObserver(runPolish).observe(document.documentElement || document.body, {
-      childList: true,
-      subtree: true
-    });
+    new MutationObserver(runPolish).observe(document.documentElement || document.body, { childList: true, subtree: true });
   }
 })();
 </script>
@@ -3893,15 +3876,39 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   function hideExtraGameClutter() {
-    var els = document.querySelectorAll("div, button");
+    /* 1. Hide stale eval bar (-M0 / horizontal eval wrapper) */
+    var evalIds = ["eval-wrapper", "eval-bar-container", "eval-container", "eval-bar-wrap", "eval-bar", "eval-fill"];
+    for (var e = 0; e < evalIds.length; e++) {
+      var evEl = document.getElementById(evalIds[e]);
+      if (evEl) {
+        var box = evEl;
+        while (box && box.parentElement && box.parentElement !== document.body && box.parentElement.offsetHeight > 0 && box.parentElement.offsetHeight <= 46 && !box.parentElement.querySelector("#board")) {
+          box = box.parentElement;
+        }
+        if (box && !box.querySelector("#board")) box.classList.add("jc-mg-hide");
+      }
+    }
+
+    /* 2. Hide stale coach banners (Best Qa1#...), acc bar, opening bar, and playback row (|< < Play 1x > >|) */
+    var els = document.querySelectorAll("div, section");
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (el.closest && (el.closest("#jc-mygame-top-bar") || el.closest("#jc-mygame-bottom-bar") || el.closest("#sidebar-drawer") || el.closest(".modal-overlay"))) continue;
+      if (!el || el.querySelector("#board")) continue;
+      if (el.closest && (el.closest("#jc-mygame-top-bar") || el.closest("#jc-mygame-bottom-bar") || el.closest("#sidebar-drawer") || el.closest(".modal-overlay") || el.closest("#j-prog-backdrop"))) continue;
+      var h = el.offsetHeight || 0;
+      if (h > 110) continue;
       var txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (txt.length > 0 && txt.length < 110) {
-        if (/White Acc:/i.test(txt) || /Full Report/i.test(txt) || /^[A-E][0-9]{2}:\s/.test(txt) || /Checkmate!\s*Player/i.test(txt)) {
-          if (el.children.length <= 3) el.classList.add("jc-mg-hide");
-        }
+      if (!txt || txt.length > 220) continue;
+      if (
+        /White Acc:/i.test(txt) ||
+        /Full Report/i.test(txt) ||
+        /^[A-E][0-9]{2}:\s/.test(txt) ||
+        /Checkmate!\s*(Player|Ren|Bot|White|Black)/i.test(txt) ||
+        /^(Best|Excellent|Good|Inaccuracy|Mistake|Blunder|Miss|Book|Brilliant|Great)\s*\([^)]+\)/i.test(txt) ||
+        (/\|</.test(txt) && />\|/.test(txt) && /Play/i.test(txt)) ||
+        (/^-?M\d+$/.test(txt) && h <= 40)
+      ) {
+        el.classList.add("jc-mg-hide");
       }
     }
   }
@@ -4070,6 +4077,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var it = mgState.items[mgState.idx];
     if (!it || typeof game === "undefined") return;
     hideExtraGameClutter();
+    setTimeout(hideExtraGameClutter, 180);
     hideCoachBox();
     saveMarathonCheckpoint(it);
 
@@ -4212,9 +4220,14 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     ensurePracticeBars();
     var bd = document.getElementById("j-prog-backdrop");
     if (bd) bd.style.display = "none";
-    if (typeof window.toggleSidebarDrawer === "function") {
-      try { window.toggleSidebarDrawer(false); } catch (e) {}
-    }
+    try { if (typeof window.toggleSidebarDrawer === "function") window.toggleSidebarDrawer(false); } catch (e) {}
+    try { if (typeof window.closeSidebar === "function") window.closeSidebar(); } catch (e) {}
+    try {
+      var sb = document.getElementById("sidebar-drawer");
+      if (sb) { sb.classList.remove("open", "active"); }
+      var sbOv = document.getElementById("sidebar-overlay") || document.querySelector(".sidebar-overlay");
+      if (sbOv) { sbOv.classList.remove("open", "active"); sbOv.style.display = "none"; }
+    } catch (e) {}
     if (typeof window.exitNativeTacticsMode === "function" && document.body.classList.contains("jc-tactics-active") && !mgState.active) {
       try { window.exitNativeTacticsMode(true); } catch (e) {}
     }
@@ -4509,11 +4522,13 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var tabProg = document.getElementById("j-tab-prog");
     var tabAlgo = document.getElementById("j-tab-algo");
     if (tabsBar && tabProg && tabAlgo && !document.getElementById("j-tab-mygames")) {
+      tabProg.textContent = "Levels & Bands";
+      tabAlgo.textContent = "🧠 Coach";
       var tabG = document.createElement("button");
       tabG.id = "j-tab-mygames";
       tabG.type = "button";
       tabG.className = "j-tab-btn";
-      tabG.textContent = "⚔️ From My Games";
+      tabG.textContent = "⚔️ My Games";
       tabsBar.appendChild(tabG);
 
       tabG.addEventListener("click", function (ev) {
@@ -4523,8 +4538,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         tabG.className = "j-tab-btn active";
         renderMyGamesTab();
       });
-      tabProg.addEventListener("click", function () { tabG.className = "j-tab-btn"; });
-      tabAlgo.addEventListener("click", function () { tabG.className = "j-tab-btn"; });
+      /* CAPTURE phase (true) ensures tabG loses 'active' BEFORE tabProg/tabAlgo onclick calls renderModalBody() */
+      tabProg.addEventListener("click", function () { tabG.className = "j-tab-btn"; }, true);
+      tabAlgo.addEventListener("click", function () { tabG.className = "j-tab-btn"; }, true);
     }
 
     var bandPills = document.querySelectorAll("#j-prog-body .j-band-pill");
