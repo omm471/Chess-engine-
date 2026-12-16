@@ -3416,6 +3416,124 @@ def _collect_serious_game_feedback(in_moves, out_moves, player_color):
     return phase, motifs, blunders, weak
 
 
+
+_CONCEPT_LABELS = {
+    "mate": "Missed Checkmate",
+    "back_rank": "Back-Rank Mate",
+    "royal_fork": "Royal Fork",
+    "fork": "Fork / Double Attack",
+    "pin": "Pin",
+    "skewer": "Skewer",
+    "double_check": "Double Check",
+    "discovered_check": "Discovered Check",
+    "discovered_attack": "Discovered Attack",
+    "greek_gift": "Greek Gift Sacrifice",
+    "sacrifice": "Tactical Sacrifice",
+    "deflection": "Deflection",
+    "decoy": "Decoy / Attraction",
+    "overload": "Overloaded Defender",
+    "trapped_piece": "Trapped Piece",
+    "wins_material": "Hanging Piece / Free Material",
+    "passed_pawn": "Passed Pawn Push",
+    "promotion": "Pawn Promotion",
+    "saves_piece": "Missed Piece Rescue",
+    "defends_piece": "Missed Defense",
+    "stops_mate": "Missed Mate Defense",
+    "tempo": "Missed Tempo Attack",
+}
+
+
+def _detect_missed_concept_detail(fen_before, best_uci, played_uci, out_move):
+    """Detect the exact chess concept missed (Absolute/Relative Pin, Fork, Skewer, Mate, etc.)."""
+    best_san = best_uci
+    played_san = played_uci
+    concept = "Missed Best Move"
+    reason = ""
+    if isinstance(out_move, dict):
+        reason = str(out_move.get("reason") or "").strip()
+        if out_move.get("move_label"):
+            played_san = str(out_move.get("move_label"))
+    try:
+        board = chess.Board(fen_before)
+        bmv = chess.Move.from_uci(best_uci)
+        if bmv in board.legal_moves:
+            best_san = board.san(bmv)
+        if played_uci and len(played_uci) >= 4:
+            pmv = chess.Move.from_uci(played_uci)
+            if pmv in board.legal_moves:
+                played_san = board.san(pmv)
+        if bmv in board.legal_moves:
+            b_after = board.copy(stack=False)
+            b_after.push(bmv)
+            if b_after.is_checkmate():
+                concept = "Missed Mate in 1"
+            elif chess_classifier is not None:
+                motifs = chess_classifier.detect_tactical_motifs(board, bmv, b_after) or []
+                for mo in motifs:
+                    mid = str(mo.get("id") or "")
+                    mtxt = str(mo.get("text") or "")
+                    if mid == "pin":
+                        concept = "Absolute Pin" if "pinned to the king" in mtxt.lower() else "Relative Pin"
+                    elif mid in _CONCEPT_LABELS:
+                        concept = _CONCEPT_LABELS[mid]
+                    else:
+                        continue
+                    if mtxt and (not reason or len(reason) < 20):
+                        reason = mtxt
+                    break
+            if concept == "Missed Best Move" and "forced checkmate" in reason.lower():
+                concept = "Missed Forced Mate"
+            elif concept == "Missed Best Move" and "left hanging" in reason.lower():
+                concept = "Hung Piece (Blunder)"
+    except Exception:
+        pass
+    if not reason:
+        reason = "Best was %s instead of %s." % (best_san, played_san)
+    return played_san, best_san, concept, reason
+
+
+def _extract_game_blunder_puzzles(in_moves, out_moves, player_color):
+    user_white = str(player_color or "").strip().lower().startswith("w")
+    items = []
+    for i, om in enumerate(out_moves or []):
+        if not isinstance(om, dict):
+            continue
+        im = in_moves[i] if (isinstance(in_moves, list) and i < len(in_moves) and isinstance(in_moves[i], dict)) else {}
+        m = dict(im)
+        m.update(om)
+        if _move_is_white(m, i) != user_white:
+            continue
+        lab = _move_label(m)
+        if "blunder" in lab:
+            sev = "blunder"
+        elif "miss" in lab:
+            sev = "miss"
+        elif "mistake" in lab:
+            sev = "mistake"
+        else:
+            continue
+        fen_b = str(_first_key(m, ("fen_before", "fenBefore", "fen"), "") or "").strip()
+        best_u = str(_first_key(m, ("best_uci", "bestUci", "best_move_uci", "best"), "") or "").strip()
+        played_u = str(_first_key(m, ("move_uci", "uci"), "") or "").strip()
+        if not fen_b or len(best_u) < 4 or best_u == played_u:
+            continue
+        ply = int(_first_key(m, ("ply", "ply_number", "plyNumber"), i + 1) or (i + 1))
+        played_san, best_san, concept, reason = _detect_missed_concept_detail(fen_b, best_u, played_u, om)
+        items.append({
+            "move_number": (ply + 1) // 2,
+            "ply": ply,
+            "fen_before": fen_b,
+            "played_uci": played_u,
+            "played_san": played_san,
+            "best_uci": best_u,
+            "best_san": best_san,
+            "severity": sev,
+            "concept": concept,
+            "reason": reason,
+        })
+    return items
+
+
 def _game_signature(in_moves, player_color):
     import hashlib
     ids = []
@@ -3460,6 +3578,21 @@ def _post_game_review_to_algo(in_moves, out_moves, payload, white_elo, black_elo
         return {"skipped": "post_failed", "error": str(exc)}
     _LOGGED_GAME_SIGS.append(sig)
     del _LOGGED_GAME_SIGS[:-200]
+    try:
+        from adaptive_chess_algorithm import save_game_blunder_puzzles as _save_gb
+        gb_items = _extract_game_blunder_puzzles(in_moves, out_moves, player_color)
+        gb_meta = {
+            "opponent_name": str(payload.get("opponent_name") or ("Bot (%d)" % int(opp_elo or 1200))),
+            "opponent_elo": int(opp_elo or payload.get("opponent_elo") or 1200),
+            "player_color": "white" if user_white else "black",
+            "opening_name": str(payload.get("opening_name") or ""),
+            "game_result": str(game_result or "*"),
+            "played_at": datetime.now().strftime("%d %b %Y • %I:%M %p"),
+        }
+        gb_res = _save_gb(sig, gb_meta, gb_items)
+        data["blunder_puzzles_saved"] = int(gb_res.get("saved", 0)) if isinstance(gb_res, dict) else 0
+    except Exception:
+        data["blunder_puzzles_saved"] = 0
     data["sent"] = body
     data["weak_moves"] = weak
     return data

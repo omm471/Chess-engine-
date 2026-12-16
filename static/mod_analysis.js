@@ -462,6 +462,8 @@ window.runFullGameClassifierSync = function(onDone) {
                 black_elo: _c.bBase,
                 result: _c.result,
                 player_color: _pc,
+                opponent_name: (_pc === 'black') ? (typeof getWhiteDisplayName === 'function' ? getWhiteDisplayName() : 'White') : (typeof getBlackDisplayName === 'function' ? getBlackDisplayName() : 'Black'),
+                opening_name: (document.getElementById('opening-bar') ? document.getElementById('opening-bar').innerText.trim() : ''),
                 log_serious: (_pc ? 1 : 0)
             };
         })()),
@@ -1910,5 +1912,7 @@ window.renderAlgoGameFeedbackNote = function(algoLog) {
     var motifs = Array.isArray(algoLog.boosted_themes) ? algoLog.boosted_themes : (Array.isArray(sent.missed_motifs) ? sent.missed_motifs : []);
     var mTxt = motifs.length ? (' • Boosted next puzzles: <b>' + motifs.join(', ') + '</b>') : '';
     var pTxt = ph ? (' • Focus phase: <b>' + ph + '</b>') : '';
-    el.innerHTML = '<b>🧠 Coach Brain Synced:</b> Logged ' + bl + ' blunder(s)' + pTxt + mTxt + '.';
+    var gbCnt = Number(algoLog.blunder_puzzles_saved || 0);
+    var gbTxt = gbCnt > 0 ? (' • Saved <b>' + gbCnt + '</b> position(s) to <b>Game Blunders</b> folder') : '';
+    el.innerHTML = '<b>🧠 Coach Brain Synced:</b> Logged ' + bl + ' blunder(s)' + pTxt + mTxt + gbTxt + '.';
 };

@@ -825,6 +825,48 @@
         pauseMatchClock();
         var pz = window.activePuzzle;
 
+        if (pz.isGameBlunder) {
+            var exp4 = String(pz.expectedUci || "").slice(0, 4).toLowerCase();
+            var got4 = String(userMoveUci || "").slice(0, 4).toLowerCase();
+            var isOk = (got4 === exp4);
+            if (!isOk && typeof game !== "undefined" && game.in_checkmate && game.in_checkmate()) isOk = true;
+            if (window.gameHistory && window.gameHistory.length > 0) {
+                var lr = window.gameHistory[window.gameHistory.length - 1];
+                if (lr && lr.moveObj) playNativeMoveSnd(lr.moveObj);
+            }
+            if (isOk) {
+                pz.isRunning = false;
+                clearTacticsVisuals();
+                flashBestMoveBadge(got4.slice(2, 4));
+                playPuzzleSolvedRewardChime();
+                var it = pz.blunderItem || {};
+                it.solved = true;
+                setCoachMsg("✅ Fixed! You found " + (it.best_san || pz.expectedUci) + " (" + (it.concept || "Best Move") + ")! " + (it.reason || ""), "win");
+                if (it.id) {
+                    fetch("/api/algo/game_blunders/solve", {
+                        method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ id: it.id })
+                    }).catch(function() {});
+                }
+                if (typeof window.showJohnnyAlgoToast === "function") {
+                    window.showJohnnyAlgoToast("Fixed your Move " + (it.move_number || "") + " blunder (" + (it.concept || "Tactic") + ")!", "ok");
+                }
+            } else {
+                setTimeout(function() {
+                    game.undo();
+                    if (window.gameHistory && window.gameHistory.length > 1) {
+                        window.gameHistory.pop();
+                        window.historyIndex = window.gameHistory.length - 1;
+                    }
+                    if (typeof renderBoard === "function") renderBoard();
+                    playNativeEffect("illegal");
+                    var it2 = pz.blunderItem || {};
+                    setCoachMsg("✘ Not the missed move! You played " + (it2.played_san || "a blunder") + " in the game — find the " + (it2.concept || "best move") + " or tap 💡 Hint.", "err");
+                }, 220);
+            }
+            return true;
+        }
+
         if (pz.busy) {
             game.undo();
             if (window.gameHistory && window.gameHistory.length > 1) {
@@ -1004,6 +1046,24 @@
         if (window.activePuzzle && window.activePuzzle.isRunning && !tacticsState.freeAnalysis) {
             var pz = window.activePuzzle;
             if (pz.busy) return;
+            if (pz.isGameBlunder) {
+                pz.usedHint = true;
+                pz.hintLevel = Math.min(3, (pz.hintLevel || 0) + 1);
+                updateHintButtonLabel();
+                var itH = pz.blunderItem || {};
+                var eu = String(pz.expectedUci || "");
+                if (pz.hintLevel === 1) {
+                    setCoachMsg("💡 Hint 1/3 (" + (itH.concept || "Tactic") + "): " + (itH.reason || "Look for a stronger move than " + (itH.played_san || "") + "."), "");
+                } else if (pz.hintLevel === 2 && eu.length >= 2) {
+                    highlightOriginSquare(eu.slice(0, 2));
+                    setCoachMsg("💡 Hint 2/3 (Piece): Move your piece from " + eu.slice(0, 2).toUpperCase() + ".", "");
+                } else if (eu.length >= 4) {
+                    drawTacticsArrow(eu.slice(0, 2), eu.slice(2, 4));
+                    setCoachMsg("💡 Hint 3/3 (Arrow): Play " + (itH.best_san || eu) + " (" + eu.slice(0, 2).toUpperCase() + " → " + eu.slice(2, 4).toUpperCase() + ").", "");
+                }
+                return;
+            }
+
             pz.usedHint = true;
             pz.hintLevel = Math.min(3, (pz.hintLevel || 0) + 1);
             updateHintButtonLabel();
@@ -1216,6 +1276,13 @@
     };
 
     window.fetchNextNativePuzzle = function(advanceIfUnsolved) {
+        if (window.activePuzzle && window.activePuzzle.isGameBlunder && Array.isArray(window.activePuzzle.blunderSiblings)) {
+            var nIdx = (window.activePuzzle.blunderIdx || 0) + 1;
+            if (nIdx < window.activePuzzle.blunderSiblings.length) {
+                window.startGameBlunderPractice(window.activePuzzle.blunderSiblings[nIdx], window.activePuzzle.blunderSiblings, nIdx);
+                return;
+            }
+        }
         buildTacticsUI();
         pauseMatchClock();
         var isMan = isManualActive();
@@ -1364,6 +1431,61 @@
             window.retryCurrentPuzzle();
         }
         syncBadges();
+    };
+
+
+    window.startGameBlunderPractice = function(item, siblings, idx) {
+        if (!item || !item.fen_before || typeof game === "undefined") return;
+        buildTacticsUI();
+        if (!tacticsState.active) window.enterNativeTacticsMode({ skipInitialFetch: true });
+        if (tacticsState.setupTimerId) { clearTimeout(tacticsState.setupTimerId); tacticsState.setupTimerId = null; }
+        tacticsState.freeAnalysis = false;
+        pauseMatchClock();
+        tagClutterElements();
+        clearTacticsVisuals();
+        if (typeof clearCustomAnnotations === "function") clearCustomAnnotations();
+
+        var side = (String(item.player_color || "white").toLowerCase().indexOf("b") === 0) ? "b" : "w";
+        game.reset();
+        game.load(item.fen_before);
+        window.playerColor = side;
+        window.currentBoardOrientation = side;
+        window.gameMode = "pvb";
+        window.isAnalysisBranchMode = false;
+        window.gameHistory = [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50.0, evalText: "0.0", cp: 0 }];
+        window.historyIndex = 0;
+
+        window.activePuzzle = {
+            id: "GB_" + (item.id || "0"),
+            isGameBlunder: true,
+            blunderItem: item,
+            blunderSiblings: Array.isArray(siblings) ? siblings : [item],
+            blunderIdx: Number(idx || 0),
+            expectedUci: item.best_uci,
+            rating: 0,
+            theme: item.concept || "Game Blunder",
+            initialFen: game.fen(),
+            initialHistory: window.gameHistory.slice(),
+            isRunning: true,
+            usedHint: false,
+            hintLevel: 0,
+            busy: false
+        };
+
+        if (typeof renderBoard === "function") renderBoard();
+        var rEl = document.getElementById("jc-tac-rating-pill");
+        if (rEl) rEl.textContent = "Move " + (item.move_number || 1);
+        var bPill = document.getElementById("jc-tac-bucket-pill");
+        if (bPill) { bPill.textContent = "🎮 My Game Blunder"; bPill.className = "jc-pill b-weak"; bPill.style.display = "inline-block"; }
+        var strip = document.getElementById("jc-tac-plan-strip");
+        var pTxt = document.getElementById("jc-tac-plan-text");
+        if (strip && pTxt) {
+            pTxt.textContent = "vs " + (item.opponent_name || "Bot") + " • " + (item.played_at || "") + " • Missed: " + (item.concept || "Best Move");
+            strip.classList.add("show");
+        }
+        updateHintButtonLabel();
+        updateMidButton();
+        setCoachMsg("🎯 Your Game (Move " + (item.move_number || 1) + "): You played " + (item.played_san || "a blunder") + " (" + (item.severity || "blunder") + "). Find the missed " + (item.concept || "best move") + "!", "");
     };
 
     window.enterNativeTacticsMode = function(opts) {

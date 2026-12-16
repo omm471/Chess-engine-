@@ -1040,6 +1040,7 @@ def _as_list(v):
 
 
 def register_adaptive_algorithm_routes(app):
+    _register_game_blunder_routes(app)
     _init_brain()
 
     @app.route("/api/algo/mode", methods=["GET", "POST"])
@@ -1083,3 +1084,187 @@ def register_adaptive_algorithm_routes(app):
         if phase or motifs:
             fb = record_serious_game_weaknesses(phase, motifs, blunders=max(1, min(3, blunders)))
         return jsonify({"ok": True, "recorded": True, "mode": "serious", "feedback": fb})
+
+
+# ============================================================================
+# PER-GAME BLUNDER FOLDERS (Isolated from Adaptive Brain Lichess mastery)
+# ============================================================================
+def _ensure_game_blunders_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS game_blunder_puzzles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            game_sig TEXT NOT NULL,
+            opponent_name TEXT NOT NULL DEFAULT 'Bot',
+            opponent_elo INTEGER NOT NULL DEFAULT 1200,
+            player_color TEXT NOT NULL DEFAULT 'white',
+            opening_name TEXT NOT NULL DEFAULT '',
+            game_result TEXT NOT NULL DEFAULT '*',
+            played_at TEXT NOT NULL DEFAULT '',
+            played_ts INTEGER NOT NULL DEFAULT 0,
+            move_number INTEGER NOT NULL DEFAULT 1,
+            ply INTEGER NOT NULL DEFAULT 1,
+            fen_before TEXT NOT NULL,
+            played_uci TEXT NOT NULL DEFAULT '',
+            played_san TEXT NOT NULL DEFAULT '',
+            best_uci TEXT NOT NULL,
+            best_san TEXT NOT NULL DEFAULT '',
+            severity TEXT NOT NULL DEFAULT 'blunder',
+            concept TEXT NOT NULL DEFAULT 'Missed Best Move',
+            reason TEXT NOT NULL DEFAULT '',
+            solved INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_gb_sig ON game_blunder_puzzles(game_sig)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_gb_ts ON game_blunder_puzzles(played_ts DESC)")
+
+
+def save_game_blunder_puzzles(game_sig, meta, items):
+    """Save a Serious game's real blunder/mistake/miss positions under its own Game Folder."""
+    if get_play_mode() != "serious":
+        return {"ok": True, "skipped": "guest_mode", "saved": 0}
+    if not game_sig or not items:
+        return {"ok": True, "saved": 0}
+    _init_brain()
+    import time as _t
+    now_ts = int(_t.time())
+    opp_name = str((meta or {}).get("opponent_name") or "Bot")[:80]
+    opp_elo = int((meta or {}).get("opponent_elo") or 1200)
+    p_col = "black" if str((meta or {}).get("player_color") or "white").lower().startswith("b") else "white"
+    opening = str((meta or {}).get("opening_name") or "")[:120]
+    g_res = str((meta or {}).get("game_result") or "*")[:20]
+    played_at = str((meta or {}).get("played_at") or "")[:40]
+
+    conn = sqlite3.connect(BRAIN_DB, timeout=10)
+    saved = 0
+    try:
+        _ensure_game_blunders_table(conn)
+        cur = conn.cursor()
+        exists = cur.execute("SELECT COUNT(*) FROM game_blunder_puzzles WHERE game_sig=?", (str(game_sig),)).fetchone()[0]
+        if exists > 0:
+            return {"ok": True, "skipped": "already_saved", "saved": 0}
+        for it in items:
+            fen_b = str(it.get("fen_before") or "").strip()
+            best_u = str(it.get("best_uci") or "").strip()
+            if not fen_b or len(best_u) < 4:
+                continue
+            cur.execute("""
+                INSERT INTO game_blunder_puzzles (
+                    game_sig, opponent_name, opponent_elo, player_color, opening_name,
+                    game_result, played_at, played_ts, move_number, ply,
+                    fen_before, played_uci, played_san, best_uci, best_san,
+                    severity, concept, reason, solved
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            """, (
+                str(game_sig), opp_name, opp_elo, p_col, opening,
+                g_res, played_at, now_ts,
+                int(it.get("move_number") or 1), int(it.get("ply") or 1),
+                fen_b, str(it.get("played_uci") or ""), str(it.get("played_san") or ""),
+                best_u, str(it.get("best_san") or best_u),
+                str(it.get("severity") or "blunder"),
+                str(it.get("concept") or "Missed Best Move")[:60],
+                str(it.get("reason") or "")[:240],
+            ))
+            saved += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "saved": saved}
+
+
+def get_game_blunder_folders(limit_games=25):
+    _init_brain()
+    conn = sqlite3.connect(BRAIN_DB, timeout=10)
+    conn.row_factory = sqlite3.Row
+    try:
+        _ensure_game_blunders_table(conn)
+        rows = conn.execute(
+            "SELECT * FROM game_blunder_puzzles ORDER BY played_ts DESC, ply ASC LIMIT 400"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    folders = []
+    by_sig = {}
+    for r in rows:
+        d = dict(r)
+        sig = d["game_sig"]
+        if sig not in by_sig:
+            if len(folders) >= int(limit_games):
+                continue
+            fobj = {
+                "game_sig": sig,
+                "opponent_name": d["opponent_name"],
+                "opponent_elo": d["opponent_elo"],
+                "player_color": d["player_color"],
+                "opening_name": d["opening_name"],
+                "game_result": d["game_result"],
+                "played_at": d["played_at"],
+                "played_ts": d["played_ts"],
+                "total": 0,
+                "solved": 0,
+                "items": [],
+            }
+            by_sig[sig] = fobj
+            folders.append(fobj)
+        fobj = by_sig[sig]
+        fobj["total"] += 1
+        if int(d.get("solved") or 0) == 1:
+            fobj["solved"] += 1
+        fobj["items"].append({
+            "id": d["id"],
+            "move_number": d["move_number"],
+            "ply": d["ply"],
+            "fen_before": d["fen_before"],
+            "played_uci": d["played_uci"],
+            "played_san": d["played_san"],
+            "best_uci": d["best_uci"],
+            "best_san": d["best_san"],
+            "severity": d["severity"],
+            "concept": d["concept"],
+            "reason": d["reason"],
+            "solved": bool(d["solved"]),
+            "player_color": d["player_color"],
+            "opponent_name": d["opponent_name"],
+            "played_at": d["played_at"],
+            "opening_name": d["opening_name"],
+        })
+    return folders
+
+
+def mark_game_blunder_solved(blunder_id):
+    if get_play_mode() == "guest":
+        return {"ok": True, "guest_mode": True}
+    _init_brain()
+    conn = sqlite3.connect(BRAIN_DB, timeout=10)
+    try:
+        _ensure_game_blunders_table(conn)
+        conn.execute("UPDATE game_blunder_puzzles SET solved = 1 WHERE id = ?", (int(blunder_id),))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "id": int(blunder_id), "solved": True}
+
+
+def _register_game_blunder_routes(app):
+    @app.route("/api/algo/game_blunders", methods=["GET"])
+    def api_algo_game_blunders():
+        folders = get_game_blunder_folders(limit_games=25)
+        total_items = sum(f["total"] for f in folders)
+        total_solved = sum(f["solved"] for f in folders)
+        return jsonify({
+            "ok": True,
+            "mode": get_play_mode(),
+            "games_count": len(folders),
+            "total_blunders": total_items,
+            "total_solved": total_solved,
+            "folders": folders,
+        })
+
+    @app.route("/api/algo/game_blunders/solve", methods=["POST"])
+    def api_algo_game_blunders_solve():
+        d = request.get_json(silent=True) or {}
+        bid = d.get("id")
+        if not bid:
+            return jsonify({"ok": False, "error": "Missing id"}), 400
+        return jsonify(mark_game_blunder_solved(int(bid)))
+
