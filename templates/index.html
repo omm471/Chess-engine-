@@ -3431,10 +3431,30 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         if (exists) {
           sel.value = saved;
           sel.dispatchEvent(new Event("change", { bubbles: true }));
+          if (typeof window.renderBoard === "function") { try { window.renderBoard(); } catch (e) {} }
         }
       }
     } catch (e) {}
   }
+
+
+  /* Force saved Chess.com piece style to render immediately on reload before any move */
+  function forceInitialPieceRender() {
+    var sel = findPieceSelect();
+    if (!sel) return;
+    try {
+      var saved = localStorage.getItem(PIECE_KEY) || sel.value;
+      if (saved) {
+        if (sel.value !== saved) sel.value = saved;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        if (typeof window.renderBoard === "function") window.renderBoard();
+      }
+    } catch (e) {}
+  }
+  window.addEventListener("load", function () {
+    setTimeout(forceInitialPieceRender, 120);
+    setTimeout(forceInitialPieceRender, 450);
+  });
 
   /* B. Android APK specific fixes: Real Stockfish label, 6/8 Cores, 512MB Hash, hide apt-get */
   function applyAndroidEnginePolish() {
@@ -3542,7 +3562,17 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     box-shadow: 0 20px 55px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(240, 193, 92, 0.08) !important;
     border-radius: 16px !important;
     max-width: 440px !important;
+    min-height: 78vh !important;
+    max-height: 86vh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+  #j-prog-body {
+    flex: 1 1 auto !important;
+    overflow-y: auto !important;
     overflow-x: hidden !important;
+    padding-right: 2px !important;
   }
   #j-prog-card .j-tabs {
     display: grid !important;
@@ -3552,6 +3582,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     border-radius: 11px !important;
     padding: 4px !important;
     gap: 4px !important;
+    flex-shrink: 0 !important;
   }
   #j-prog-card .j-tab-btn {
     font-size: 10.5px !important;
@@ -3731,7 +3762,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (typeof window.exitNativeTacticsMode === "function" && document.body.classList.contains("jc-tactics-active")) {
       try { window.exitNativeTacticsMode(true); } catch (e) {}
     }
-
     window._jcActiveMyGamePuzzle = it;
     game.load(it.fen);
     window.playerColor = game.turn();
@@ -3763,7 +3793,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
   };
 
-  /* Auto-check player's move on the board during My-Game puzzle practice */
   setInterval(function () {
     var it = window._jcActiveMyGamePuzzle;
     if (!it || it.solved || typeof game === "undefined") return;
@@ -3787,7 +3816,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   function renderMyGamesTab() {
     var body = document.getElementById("j-prog-body");
     if (!body) return;
-    body.innerHTML = '<div class="j-card-box" style="text-align:center;color:#9aa2ae;padding:18px;">⏳ Loading puzzles from your played games...</div>';
+    body.innerHTML = '<div class="j-card-box" style="text-align:center;color:#9aa2ae;padding:24px;">⏳ Loading puzzles from your played games...</div>';
     fetch("/api/puzzles/my_game_puzzles")
       .then(function (r) { return r.json(); })
       .then(function (d) {
@@ -3795,10 +3824,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         var folders = (d && d.folders) || [];
         if (!folders.length) {
           body.innerHTML =
-            '<div class="j-card-box" style="text-align:center;padding:18px;line-height:1.5;">' +
-            '<div style="font-size:22px;margin-bottom:6px;">⚔️</div>' +
-            '<div style="font-weight:700;color:#f3f4f6;margin-bottom:4px;">No Played-Game Puzzles Yet</div>' +
-            '<div style="font-size:11px;color:#9aa2ae;">Finish a Serious Mode game vs Bot and open <strong>Game Report</strong> — every <strong>Blunder, Mistake, Miss &amp; Inaccuracy</strong> you made will be saved here as a playable puzzle folder.</div>' +
+            '<div class="j-card-box" style="text-align:center;padding:24px 16px;line-height:1.55;">' +
+            '<div style="font-size:26px;margin-bottom:8px;">⚔️</div>' +
+            '<div style="font-weight:700;font-size:14px;color:#f3f4f6;margin-bottom:6px;">No Played-Game Puzzles Yet</div>' +
+            '<div style="font-size:11.5px;color:#9aa2ae;">Finish a Serious Mode game vs Bot and open <strong>Game Report</strong> — every <strong>Blunder, Mistake, Miss &amp; Inaccuracy</strong> you made will be saved here as a playable puzzle folder.</div>' +
             '</div>';
           return;
         }
@@ -3853,7 +3882,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       });
   }
 
-  function jumpToManualBand(bandVal) {
+  function jumpToManualBandOrTheme(opts) {
     var bd = document.getElementById("j-prog-backdrop");
     if (bd) bd.style.display = "none";
     window._jcMyGamesTabActive = false;
@@ -3864,15 +3893,42 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       window.enterNativeTacticsMode();
     }
     setTimeout(function () {
-      var bSel = document.getElementById("jc-tac-band-select");
-      if (bSel) {
-        bSel.value = String(bandVal);
-        if (typeof window.onNativeTacticsManualChange === "function") window.onNativeTacticsManualChange();
+      if (opts.band) {
+        var bSel = document.getElementById("jc-tac-band-select");
+        if (bSel) {
+          bSel.value = String(opts.band);
+          if (typeof window.onNativeTacticsManualChange === "function") window.onNativeTacticsManualChange();
+          return;
+        }
       }
-    }, 180);
+      if (opts.theme) {
+        var mSel = document.getElementById("jc-tac-mode-select");
+        if (mSel) {
+          var targetVal = "theme:" + opts.theme;
+          var found = false;
+          for (var i = 0; i < mSel.options.length; i++) {
+            if (mSel.options[i].value === targetVal) { found = true; break; }
+          }
+          if (!found) {
+            var opt = document.createElement("option");
+            opt.value = targetVal;
+            opt.textContent = "Practice: " + opts.theme;
+            mSel.appendChild(opt);
+          }
+          mSel.value = targetVal;
+          if (typeof window.onNativeTacticsFilterChange === "function") window.onNativeTacticsFilterChange();
+        }
+      }
+    }, 200);
   }
 
   function enhanceTabsAndBands() {
+    var card = document.getElementById("j-prog-card");
+    if (card && !card.getAttribute("data-jc-stop-prop")) {
+      card.setAttribute("data-jc-stop-prop", "1");
+      card.addEventListener("click", function (ev) { ev.stopPropagation(); });
+    }
+
     var tabsBar = document.querySelector("#j-prog-card .j-tabs");
     var tabProg = document.getElementById("j-tab-prog");
     var tabAlgo = document.getElementById("j-tab-algo");
@@ -3884,7 +3940,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       tabG.textContent = "⚔️ From My Games";
       tabsBar.appendChild(tabG);
 
-      tabG.addEventListener("click", function () {
+      tabG.addEventListener("click", function (ev) {
+        ev.stopPropagation();
         window._jcMyGamesTabActive = true;
         tabProg.className = "j-tab-btn";
         tabAlgo.className = "j-tab-btn";
@@ -3901,19 +3958,69 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       });
     }
 
+    /* 1-tap clickable 100-Elo Band pills */
     var bandPills = document.querySelectorAll("#j-prog-body .j-band-pill");
     for (var i = 0; i < bandPills.length; i++) {
       var bp = bandPills[i];
       if (bp.getAttribute("data-jc-band-wired")) continue;
-      var m = (bp.textContent || "").match(/\b([4-9]00|1\d00|2\d00)\s*Elo\b/i);
+      var m = (bp.textContent || "").match(/\b([4-9]00|1[0-9]00|2[0-9]00)\s*Elo\b/i);
       if (m) {
         (function (el, bv) {
           el.setAttribute("data-jc-band-wired", "1");
           el.addEventListener("click", function (ev) {
             ev.stopPropagation();
-            jumpToManualBand(bv);
+            jumpToManualBandOrTheme({ band: bv });
           });
         })(bp, m[1]);
+      }
+    }
+
+    /* 1-tap Practice button on every Adaptive Algorithm topic card */
+    var topicMap = [
+      ["trapped", "trappedPiece"],
+      ["defensive", "defensiveMove"],
+      ["opening", "opening"],
+      ["fork", "fork"],
+      ["pin", "pin"],
+      ["skewer", "skewer"],
+      ["mate in 1", "mateIn1"],
+      ["mate in 2", "mateIn2"],
+      ["back-rank", "backRankMate"],
+      ["sacrifice", "sacrifice"],
+      ["discovered", "discoveredAttack"],
+      ["deflection", "deflection"],
+      ["hanging", "hangingPiece"],
+      ["endgame", "endgame"],
+      ["promotion", "promotion"],
+      ["zugzwang", "zugzwang"]
+    ];
+    var cards = document.querySelectorAll("#j-prog-body .j-card-box");
+    for (var c = 0; c < cards.length; c++) {
+      var box = cards[c];
+      if (box.querySelector(".jc-lux-prac-btn")) continue;
+      var top = box.querySelector(".j-prog-top");
+      if (!top) continue;
+      var txt = (top.textContent || "").toLowerCase();
+      if (txt.indexOf("mastery") === -1) continue;
+      var themeKey = "";
+      for (var t = 0; t < topicMap.length; t++) {
+        if (txt.indexOf(topicMap[t][0]) !== -1) {
+          themeKey = topicMap[t][1];
+          break;
+        }
+      }
+      if (themeKey) {
+        (function (host, th) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "jc-lux-prac-btn";
+          btn.textContent = "⚔️ Practice";
+          btn.onclick = function (ev) {
+            ev.stopPropagation();
+            jumpToManualBandOrTheme({ theme: th });
+          };
+          host.appendChild(btn);
+        })(top, themeKey);
       }
     }
   }
