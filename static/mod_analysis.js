@@ -1865,3 +1865,44 @@ window.analyzeCurrentPuzzlePosition = function() {
     if (typeof safeText === 'function') safeText('status', 'Analysis Free Play Mode — Move pieces freely or tap Hint.');
     if (typeof openDeepReport === 'function') openDeepReport();
 };
+
+window.renderAlgoGameFeedbackNote = function(algoLog) {
+    if (!algoLog || typeof algoLog !== 'object') return;
+    var modal = document.getElementById('kundli-modal');
+    if (!modal) return;
+    var host = modal.querySelector('.modal-content') || modal;
+    var el = document.getElementById('jc-algo-game-feedback');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'jc-algo-game-feedback';
+        el.style.cssText = 'margin-top:8px;padding:8px 10px;border-radius:6px;font-size:11.5px;line-height:1.4;border:1px solid #354a30;background:#1a2218;color:#d6f5bc;text-align:left;';
+        var verdict = document.getElementById('kundli-verdict-text');
+        if (verdict && verdict.parentNode && verdict.parentNode.parentNode) {
+            verdict.parentNode.parentNode.insertBefore(el, verdict.parentNode.nextSibling);
+        } else {
+            host.appendChild(el);
+        }
+    }
+    if (algoLog.skipped === 'guest_mode' || algoLog.guest_mode) {
+        el.style.borderColor = '#6b5a34';
+        el.style.background = '#231f16';
+        el.style.color = '#f0d799';
+        el.innerHTML = '<b>🕊️ Guest Mode:</b> Game analysis not logged to Adaptive Coach Brain.';
+        return;
+    }
+    if (algoLog.skipped) {
+        el.style.display = 'none';
+        return;
+    }
+    el.style.display = 'block';
+    el.style.borderColor = '#3c6e38';
+    el.style.background = '#1a2419';
+    el.style.color = '#d6f5bc';
+    var bl = (algoLog.blunders !== undefined) ? algoLog.blunders : 0;
+    var ph = algoLog.blunder_phase || '';
+    var motifs = Array.isArray(algoLog.boosted_themes) ? algoLog.boosted_themes : (Array.isArray(algoLog.missed_motifs) ? algoLog.missed_motifs : []);
+    var mTxt = motifs.length ? (' • Boosted next puzzles: <b>' + motifs.join(', ') + '</b>') : '';
+    var pTxt = ph ? (' • Focus phase: <b>' + ph + '</b>') : '';
+    el.innerHTML = '<b>🧠 Coach Brain Synced:</b> Logged ' + bl + ' blunder(s)' + pTxt + mTxt + '.';
+};
+

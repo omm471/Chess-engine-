@@ -3275,22 +3275,31 @@ def _first_key(d, keys, default=None):
 
 
 def _move_label(m):
-    v = _first_key(m, ("classification", "class", "label", "category", "quality", "type", "name"), "")
+    v = _first_key(m, ("classification", "class", "key", "label", "category", "quality", "type", "name"), "")
     if isinstance(v, dict):
         v = _first_key(v, ("label", "name", "key", "type", "id", "title"), "")
     return str(v or "").lower()
 
 
 def _move_is_white(m, idx):
-    c = _first_key(m, ("color", "side", "turn", "player"), None)
-    if isinstance(c, str) and c:
-        return c.strip().lower().startswith("w")
+    for k in ("side", "turn", "player", "color"):
+        c = m.get(k) if isinstance(m, dict) else None
+        if isinstance(c, str):
+            cl = c.strip().lower()
+            if cl in ("w", "white"):
+                return True
+            if cl in ("b", "black"):
+                return False
+    fen = _first_key(m, ("fen_before", "fenBefore", "fen"), "")
+    if isinstance(fen, str) and " " in fen:
+        parts = fen.split()
+        if len(parts) >= 2 and parts[1] in ("w", "b"):
+            return parts[1] == "w"
     ply = _first_key(m, ("ply", "ply_number", "plyNumber"), None)
     try:
         return int(ply) % 2 == 1
     except Exception:
         return idx % 2 == 0
-
 
 def _phase_of(ply, fen):
     try:

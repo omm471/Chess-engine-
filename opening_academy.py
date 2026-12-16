@@ -19,6 +19,14 @@ POLYGLOT_PATH = os.path.join(BOOKS_DIR, "master_book.bin")
 
 opening_bp = Blueprint("opening_academy", __name__)
 
+def _oa_is_guest():
+    try:
+        from adaptive_chess_algorithm import get_play_mode
+        return get_play_mode() == "guest"
+    except Exception:
+        return False
+
+
 TIERS = [
     {"id": "beginner",     "label": "Beginner",     "elo_range": "400-1000",  "goal": "Center control, fast development, king safety & avoiding cheap traps"},
     {"id": "intermediate", "label": "Intermediate", "elo_range": "1000-1600", "goal": "Pawn structures, reliable Black defenses & tactical motifs"},
@@ -969,6 +977,8 @@ def api_line_detail(line_id):
 @opening_bp.route("/api/openings/drill/result", methods=["POST"])
 def api_drill_result():
     data = request.get_json(silent=True) or {}
+    if _oa_is_guest():
+        return jsonify({"ok": True, "guest_mode": True, "line_id": (data.get("line_id") or "").strip(), "mastery_pct": 0.0, "reps": 0, "interval_days": 0.0})
     line_id = (data.get("line_id") or "").strip()
     correct = bool(data.get("correct", False))
     mistakes = int(data.get("mistakes", 0) or 0)
@@ -1151,6 +1161,8 @@ def api_eco_detail(eco_id):
 @opening_bp.route("/api/openings/sync_game", methods=["POST"])
 def api_sync_game():
     data = request.get_json(silent=True) or {}
+    if _oa_is_guest():
+        return jsonify({"ok": True, "guest_mode": True, "skipped": "guest_mode"})
     eco = (data.get("eco") or "").strip().upper()[:10]
     name = (data.get("opening_name") or "").strip()[:140]
     result = (data.get("result") or "").strip().lower()  # win | loss | draw
@@ -1387,6 +1399,8 @@ def api_review_due():
 @opening_bp.route("/api/openings/review/flag_mistake", methods=["POST"])
 def api_review_flag_mistake():
     data = request.get_json(silent=True) or {}
+    if _oa_is_guest():
+        return jsonify({"ok": True, "guest_mode": True, "due_now": False})
     raw_id = str(data.get("line_id") or "").strip()
     is_eco = bool(data.get("is_eco", False))
     if not raw_id:
@@ -1551,6 +1565,12 @@ def api_exam_generate():
 @opening_bp.route("/api/openings/exam/submit", methods=["POST"])
 def api_exam_submit():
     data = request.get_json(silent=True) or {}
+    if _oa_is_guest():
+        tot = max(1, int(data.get("total_questions", 10) or 10))
+        cor = max(0, min(tot, int(data.get("correct_count", 0) or 0)))
+        pct = round((cor * 100.0) / float(tot), 1)
+        grd = "S" if pct >= 95 else ("A+" if pct >= 85 else ("A" if pct >= 75 else ("B" if pct >= 60 else ("C" if pct >= 45 else "D"))))
+        return jsonify({"ok": True, "guest_mode": True, "score_pct": pct, "grade": grd, "history": []})
     tier = (data.get("tier") or "all").strip().lower()[:30]
     total = max(1, int(data.get("total_questions", 10) or 10))
     correct = max(0, min(total, int(data.get("correct_count", 0) or 0)))
