@@ -3581,7 +3581,10 @@ def _post_game_review_to_algo(in_moves, out_moves, payload, white_elo, black_elo
     _LOGGED_GAME_SIGS.append(sig)
     del _LOGGED_GAME_SIGS[:-200]
     try:
+        from datetime import datetime as _dt_gb
         from adaptive_chess_algorithm import save_game_blunder_puzzles as _save_gb
+        _now_gb = _dt_gb.now()
+        _played_str = _now_gb.strftime("%d %b %Y") + " | " + _now_gb.strftime("%I:%M %p")
         gb_items = _extract_game_blunder_puzzles(in_moves, out_moves, player_color)
         gb_meta = {
             "opponent_name": str(payload.get("opponent_name") or ("Bot (%d)" % int(opp_elo or 1200))),
@@ -3589,12 +3592,13 @@ def _post_game_review_to_algo(in_moves, out_moves, payload, white_elo, black_elo
             "player_color": "white" if user_white else "black",
             "opening_name": str(payload.get("opening_name") or ""),
             "game_result": str(game_result or "*"),
-            "played_at": datetime.now().strftime("%d %b %Y • %I:%M %p"),
+            "played_at": _played_str,
         }
         gb_res = _save_gb(sig, gb_meta, gb_items)
         data["blunder_puzzles_saved"] = int(gb_res.get("saved", 0)) if isinstance(gb_res, dict) else 0
-    except Exception:
+    except Exception as _gb_exc:
         data["blunder_puzzles_saved"] = 0
+        data["blunder_puzzles_error"] = str(_gb_exc)
     data["sent"] = body
     data["weak_moves"] = weak
     return data
