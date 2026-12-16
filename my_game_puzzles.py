@@ -80,6 +80,10 @@ def init_db():
         )
         c.execute("CREATE INDEX IF NOT EXISTS idx_mgp_sig ON my_game_puzzles(game_sig)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_mgp_solved ON my_game_puzzles(solved, id)")
+        cols = [r[1] for r in c.execute("PRAGMA table_info(my_game_puzzles)").fetchall()]
+        for col_name in ("fen_before_opp", "opp_move_uci", "opp_move_san"):
+            if col_name not in cols:
+                c.execute("ALTER TABLE my_game_puzzles ADD COLUMN " + col_name + " TEXT DEFAULT ''")
         c.execute(
             """CREATE TABLE IF NOT EXISTS my_game_marathon_state (
                 k TEXT PRIMARY KEY,
@@ -135,6 +139,99 @@ def _move_color(mv, req_mv, idx):
             if s.startswith("b"):
                 return "black"
     return "white" if (idx % 2 == 0) else "black"
+
+
+
+def _extract_move_fields(mv, rmv):
+    san = ""
+    uci = ""
+    for src in (mv, rmv):
+        if not isinstance(src, dict):
+            continue
+        if not san:
+            for k in ("san", "move_san", "played_san", "move"):
+                v = str(src.get(k) or "").strip()
+                if v and not re.match(r"^[a-h][1-8][a-h][1-8][qrbn]?$", v):
+                    san = v
+                    break
+        if not uci:
+            for k in ("uci", "move_uci", "played_uci"):
+                v = str(src.get(k) or "").strip()
+                if re.match(r"^[a-h][1-8][a-h][1-8][qrbn]?$", v):
+                    uci = v
+                    break
+            if not uci and src.get("from") and src.get("to"):
+                uci = str(src.get("from")) + str(src.get("to")) + str(src.get("promotion") or "")
+            if not uci:
+                v = str(src.get("move") or "").strip()
+                if re.match(r"^[a-h][1-8][a-h][1-8][qrbn]?$", v):
+                    uci = v
+    return san, uci
+
+
+def _resolve_opp_setup_move(req_moves, resp_moves, idx, target_fen, opp_turn_char):
+    """Find (fen_before_opp, opp_move_uci, opp_move_san) for the opponent's move right before idx."""
+    if idx <= 0:
+        return "", "", ""
+    p_mv = resp_moves[idx - 1] if (idx - 1) < len(resp_moves) and isinstance(resp_moves[idx - 1], dict) else {}
+    p_rmv = req_moves[idx - 1] if (idx - 1) < len(req_moves) and isinstance(req_moves[idx - 1], dict) else {}
+    opp_san, opp_uci = _extract_move_fields(p_mv, p_rmv)
+
+    prev2_fen = ""
+    if idx >= 2 and (idx - 2) < len(req_moves) and isinstance(req_moves[idx - 2], dict):
+        prev2_fen = str(req_moves[idx - 2].get("fen") or req_moves[idx - 2].get("fen_after") or "")
+
+    cands = [
+        p_mv.get("fen_before"), p_rmv.get("fen_before"),
+        p_mv.get("before_fen"), p_rmv.get("before_fen"),
+        prev2_fen,
+        p_mv.get("fen"), p_rmv.get("fen"),
+    ]
+    if idx == 1 and chess is not None:
+        cands.append(chess.STARTING_FEN)
+
+    fen_before_opp = ""
+    for cf in cands:
+        s = str(cf or "").strip()
+        parts = s.split()
+        if len(parts) >= 2 and parts[1] == opp_turn_char:
+            fen_before_opp = s
+            break
+
+    if chess is not None and fen_before_opp:
+        try:
+            b = chess.Board(fen_before_opp)
+            m = None
+            if opp_uci:
+                try:
+                    cand_m = chess.Move.from_uci(opp_uci)
+                    if cand_m in b.legal_moves:
+                        m = cand_m
+                except Exception:
+                    m = None
+            if m is None and opp_san:
+                try:
+                    m = b.parse_san(opp_san)
+                except Exception:
+                    m = None
+            # Fallback: find the single legal move from fen_before_opp whose board matches target_fen!
+            if m is None and target_fen:
+                t_pos = target_fen.split()[0]
+                for lm in b.legal_moves:
+                    b.push(lm)
+                    if b.board_fen() == t_pos:
+                        m = lm
+                        b.pop()
+                        break
+                    b.pop()
+            if m is not None:
+                opp_san = b.san(m)
+                opp_uci = m.uci()
+                return fen_before_opp, opp_uci, opp_san
+        except Exception:
+            pass
+
+    return "", "", ""
 
 
 def save_from_classify_result(req_data, resp_data):
@@ -278,6 +375,9 @@ def _row_to_item(r):
         "move_number": r["move_number"],
         "category": r["category"] or "Blunder",
         "fen": r["fen"],
+        "fen_before_opp": r["fen_before_opp"] if "fen_before_opp" in r.keys() else "",
+        "opp_move_uci": r["opp_move_uci"] if "opp_move_uci" in r.keys() else "",
+        "opp_move_san": r["opp_move_san"] if "opp_move_san" in r.keys() else "",
         "played_san": r["played_san"],
         "played_uci": r["played_uci"],
         "best_san": bs,

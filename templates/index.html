@@ -3553,7 +3553,16 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   body.jc-mygame-active #jc-tac-top-header,
   body.jc-mygame-active #jc-native-tactics-bar,
   body.jc-mygame-active #j-inline-puzzle-counter,
-  body.jc-mygame-active .jc-mg-hide {
+  body.jc-mygame-active #eval-fill { display: none !important; }
+  body.jc-mygame-active #eval-text-bottom { display: none !important; }
+  body.jc-mygame-active #eval-text-top { display: none !important; }
+  body.jc-mygame-active #eval-wrapper { display: none !important; }
+  body.jc-mygame-active #kundli-eval-graph { display: none !important; }
+  body.jc-mygame-active #main-eval-graph { display: none !important; }
+  body.jc-mygame-active #main-eval-graph-wrap { display: none !important; }
+  body.jc-mygame-active #setting-tactics-eval-bar { display: none !important; }
+  body.jc-mygame-active .jc-mg-hide,
+  body.jc-tactics-active .jc-mg-hide {
     display: none !important;
   }
 
@@ -3816,6 +3825,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     folder: null,
     items: [],
     idx: 0,
+    setupTimerId: null,
     savedMatch: null
   };
 
@@ -3904,9 +3914,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         /Full Report/i.test(txt) ||
         /^[A-E][0-9]{2}:\s/.test(txt) ||
         /Checkmate!\s*(Player|Ren|Bot|White|Black)/i.test(txt) ||
-        /^(Best|Excellent|Good|Inaccuracy|Mistake|Blunder|Miss|Book|Brilliant|Great)\s*\([^)]+\)/i.test(txt) ||
+        /^[✕✘❌✓★!?•\s]*(Best|Excellent|Good|Inaccuracy|Mistake|Blunder|Miss|Book|Brilliant|Great)\s*\([^)]+\)/i.test(txt) ||
         (/\|</.test(txt) && />\|/.test(txt) && /Play/i.test(txt)) ||
-        (/^-?M\d+$/.test(txt) && h <= 40)
+        (/^[+-]?(M\d+|\d+\.\d+)$/.test(txt) && h <= 46)
       ) {
         el.classList.add("jc-mg-hide");
       }
@@ -4106,28 +4116,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var bEl = document.getElementById("board");
     if (bEl) { bEl.style.pointerEvents = "auto"; bEl.classList.remove("locked", "disabled"); }
 
-    game.reset();
-    var loadedOk = game.load(it.fen);
-    if (!loadedOk || (typeof game.game_over === "function" && game.game_over())) {
-      setMgMsg("⚠️ Saved FEN is already ended/invalid (" + esc(it.category) + "). Tap Next →.", "err");
+    if (mgState.setupTimerId) {
+      clearTimeout(mgState.setupTimerId);
+      mgState.setupTimerId = null;
     }
-
-    var side = game.turn();
-    window.playerColor = side;
-    window.currentBoardOrientation = side;
-    window.gameHistory = [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50, evalText: "0.0", cp: 0 }];
-    window.historyIndex = 0;
-
-    window.activePuzzle = {
-      id: "MYGAME_" + it.id,
-      isMyGame: true,
-      item: it,
-      bestSan: extractBestSan(it),
-      bestUci: String(it.best_uci || "").trim(),
-      initialFen: game.fen(),
-      isRunning: true,
-      busy: false
-    };
 
     var svg = document.getElementById("arrow-overlay");
     if (svg) svg.innerHTML = "";
@@ -4135,17 +4127,93 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     try { if (typeof gameOver !== "undefined") gameOver = false; } catch (e) {}
     try { if (typeof isBotThinking !== "undefined") isBotThinking = false; } catch (e) {}
     try { if (typeof isReviewMode !== "undefined") isReviewMode = false; } catch (e) {}
-    try { if (typeof playerColor !== "undefined") playerColor = side; } catch (e) {}
     try { if (typeof gameMode !== "undefined") gameMode = "pvb"; } catch (e) {}
-    if (typeof renderBoard === "function") renderBoard();
 
-    renderTopBar();
-    var sideLbl = (side === "w") ? "White to move" : "Black to move";
-    var playedNote = it.played_san ? (' • You played <strong style="color:#ff9494;">' + esc(it.played_san) + '</strong>') : '';
-    if (it.solved) {
-      setMgMsg('✓ Already fixed! ' + sideLbl + ' — retry it or tap <strong>Next →</strong>.', 'ok');
+    function finalizeMyGameReady(oppPlayedSan) {
+      var side = game.turn();
+      window.playerColor = side;
+      window.currentBoardOrientation = side;
+      try { if (typeof playerColor !== "undefined") playerColor = side; } catch (e) {}
+      try { if (typeof currentBoardOrientation !== "undefined") currentBoardOrientation = side; } catch (e) {}
+
+      window.activePuzzle = {
+        id: "MYGAME_" + it.id,
+        isMyGame: true,
+        item: it,
+        bestSan: extractBestSan(it),
+        bestUci: String(it.best_uci || "").trim(),
+        initialFen: game.fen(),
+        isRunning: true,
+        busy: false
+      };
+
+      if (typeof renderBoard === "function") renderBoard();
+      renderTopBar();
+      var sideLbl = (side === "w") ? "White to move" : "Black to move";
+      var oppNote = oppPlayedSan ? (' • Opp: <strong>' + esc(oppPlayedSan) + '</strong>') : '';
+      var playedNote = it.played_san ? (' • You played <strong style="color:#ff9494;">' + esc(it.played_san) + '</strong>') : '';
+      if (it.solved) {
+        setMgMsg('✓ Already fixed! ' + sideLbl + oppNote + ' — retry it or tap <strong>Next →</strong>.', 'ok');
+      } else {
+        setMgMsg('⚔️ ' + sideLbl + oppNote + playedNote + ' — find the stronger move!', '');
+      }
+    }
+
+    /* Animate opponent's preceding move first (just like 59.3L Puzzles!) when available */
+    var fenPreOpp = String(it.fen_before_opp || "").trim();
+    var oppUci = String(it.opp_move_uci || "").trim();
+    game.reset();
+    if (fenPreOpp && oppUci.length >= 4 && game.load(fenPreOpp)) {
+      var pSide = (String(it.player_color || "").toLowerCase().indexOf("b") === 0) ? "b" : "w";
+      window.playerColor = pSide;
+      window.currentBoardOrientation = pSide;
+      try { if (typeof playerColor !== "undefined") playerColor = pSide; } catch (e) {}
+      try { if (typeof currentBoardOrientation !== "undefined") currentBoardOrientation = pSide; } catch (e) {}
+
+      window.gameHistory = [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50, evalText: "0.0", cp: 0 }];
+      window.historyIndex = 0;
+      window.activePuzzle = { id: "MYGAME_" + it.id, isMyGame: true, item: it, isRunning: true, busy: true };
+
+      if (typeof renderBoard === "function") renderBoard();
+      renderTopBar();
+      setMgMsg("👀 Watch opponent's move...", "");
+
+      mgState.setupTimerId = setTimeout(function () {
+        mgState.setupTimerId = null;
+        if (!mgState.active) return;
+        var mvObj = game.move({
+          from: oppUci.slice(0, 2),
+          to: oppUci.slice(2, 4),
+          promotion: oppUci.length > 4 ? oppUci[4] : undefined
+        });
+        if (mvObj) {
+          window.gameHistory.push({
+            fen: game.fen(),
+            move: { from: mvObj.from, to: mvObj.to },
+            moveObj: mvObj,
+            soundType: mvObj.captured ? "capture" : "move",
+            evalScore: 50,
+            evalText: "0.0",
+            cp: 0
+          });
+          window.historyIndex = window.gameHistory.length - 1;
+          playRealChessMoveSound(mvObj);
+          finalizeMyGameReady(mvObj.san || it.opp_move_san || "");
+        } else {
+          game.load(it.fen);
+          window.gameHistory = [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50, evalText: "0.0", cp: 0 }];
+          window.historyIndex = 0;
+          finalizeMyGameReady(it.opp_move_san || "");
+        }
+      }, 650);
     } else {
-      setMgMsg('⚔️ ' + sideLbl + playedNote + ' — find the stronger move!', '');
+      var loadedOk = game.load(it.fen);
+      if (!loadedOk || (typeof game.game_over === "function" && game.game_over())) {
+        setMgMsg("⚠️ Saved FEN is already ended/invalid (" + esc(it.category) + "). Tap Next →.", "err");
+      }
+      window.gameHistory = [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50, evalText: "0.0", cp: 0 }];
+      window.historyIndex = 0;
+      finalizeMyGameReady(it.opp_move_san || "");
     }
   }
 
@@ -4361,6 +4429,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   };
 
   window.exitMyGamePuzzlePractice = function () {
+    if (mgState.setupTimerId) { clearTimeout(mgState.setupTimerId); mgState.setupTimerId = null; }
     mgState.active = false;
     window.activePuzzle = null;
     document.body.classList.remove("jc-mygame-active", "jc-tactics-active");
@@ -4597,6 +4666,12 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
 
     var topicMap = [
+      ["killbox", "killBoxMate"], ["opera", "operaMate"], ["intermezzo", "intermezzo"],
+      ["exposed king", "exposedKing"], ["discoveredcheck", "discoveredAttack"], ["discovered check", "discoveredAttack"],
+      ["anastasia", "anastasiaMate"], ["arabian", "arabianMate"], ["boden", "bodenMate"],
+      ["double bishop", "doubleBishopMate"], ["dovetail", "dovetailMate"], ["hook mate", "hookMate"],
+      ["capturing defender", "capturingDefender"], ["overloading", "overloading"],
+      ["kingside", "kingsideAttack"], ["queenside", "queensideAttack"],
       ["bishop endgame", "bishopEndgame"], ["rook endgame", "rookEndgame"],
       ["queen endgame", "queenEndgame"], ["pawn endgame", "pawnEndgame"],
       ["knight endgame", "knightEndgame"], ["mate in 4", "mateIn4"],
@@ -4607,8 +4682,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       ["discovered", "discoveredAttack"], ["deflection", "deflection"], ["attraction", "attraction"],
       ["hanging", "hangingPiece"], ["clearance", "clearance"], ["interference", "interference"],
       ["x-ray", "xRayAttack"], ["quiet move", "quietMove"], ["advanced pawn", "advancedPawn"],
-      ["promotion", "promotion"], ["zugzwang", "zugzwang"], ["endgame", "endgame"]
+      ["promotion", "promotion"], ["zugzwang", "zugzwang"], ["endgame", "endgame"],
+      ["crushing", "crushing"], ["advantage", "advantage"], ["double check", "doubleCheck"],
+      ["en passant", "enPassant"], ["castling", "castling"], ["underpromotion", "underPromotion"]
     ];
+    function labelToCamelKey(lbl) {
+      var parts = String(lbl || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/);
+      if (!parts.length || !parts[0]) return "";
+      var out = parts[0];
+      for (var p = 1; p < parts.length; p++) {
+        out += parts[p].charAt(0).toUpperCase() + parts[p].slice(1);
+      }
+      return out;
+    }
+    var byLabel = window._jcTopicKeyByLabel || {};
     var cards = document.querySelectorAll("#j-prog-body .j-card-box");
     for (var c = 0; c < cards.length; c++) {
       var box = cards[c];
@@ -4617,11 +4704,23 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (!top) continue;
       var txt = (top.textContent || "").toLowerCase();
       if (txt.indexOf("mastery") === -1) continue;
-      var themeKey = "";
-      for (var t = 0; t < topicMap.length; t++) {
-        if (txt.indexOf(topicMap[t][0]) !== -1) { themeKey = topicMap[t][1]; break; }
+
+      var strongEl = top.querySelector("strong");
+      var rawLbl = strongEl ? (strongEl.textContent || "").trim() : "";
+      var lowLbl = rawLbl.toLowerCase();
+      var themeKey = byLabel[lowLbl] || "";
+      if (!themeKey) {
+        for (var t = 0; t < topicMap.length; t++) {
+          if (lowLbl.indexOf(topicMap[t][0]) !== -1 || txt.indexOf(topicMap[t][0]) !== -1) {
+            themeKey = topicMap[t][1];
+            break;
+          }
+        }
       }
-      if (themeKey) {
+      if (!themeKey && rawLbl) {
+        themeKey = labelToCamelKey(rawLbl);
+      }
+      if (themeKey && themeKey !== "general") {
         (function (host, th) {
           var btn = document.createElement("button");
           btn.type = "button";
@@ -4643,6 +4742,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     _tmr = setTimeout(function () {
       _tmr = null;
       try { enhanceTabsAndBands(); } catch (e) {}
+      try {
+        if (document.body && (document.body.classList.contains('jc-tactics-active') || document.body.classList.contains('jc-mygame-active'))) {
+          hideExtraGameClutter();
+        }
+      } catch (e) {}
     }, 90);
   }
   if (document.readyState === "loading") {
@@ -4836,8 +4940,18 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }];
     window.historyIndex = 0;
 
-    var opTitle = document.getElementById("chessis-op-title");
-    if (opTitle) opTitle.textContent = "⚔️ Play Out vs Stockfish (" + (humanSide === "w" ? "You: White" : "You: Black") + ")";
+    var poLbl = "⚔️ Play Out vs Stockfish (" + (humanSide === "w" ? "You: White" : "You: Black") + ")";
+    var opIds = ["chessis-op-title", "opening-bar", "live-opening-bar", "opening-name", "opening-title"];
+    for (var oi = 0; oi < opIds.length; oi++) {
+      var oEl = document.getElementById(opIds[oi]);
+      if (oEl && oEl.children.length <= 1) oEl.textContent = poLbl;
+    }
+    var allOp = document.querySelectorAll("div, span");
+    for (var ok = 0; ok < allOp.length; ok++) {
+      if (allOp[ok].children.length === 0 && /^A00:\s*Starting Position/i.test((allOp[ok].textContent || "").trim())) {
+        allOp[ok].textContent = poLbl;
+      }
+    }
 
     if (typeof window.renderBoard === "function") window.renderBoard();
     if (typeof window.updateStatus === "function") window.updateStatus();
@@ -4939,6 +5053,24 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     window._jcNextFetchGen = 0;
     window.fetch = function (input, init) {
       var url = (typeof input === "string") ? input : (input && input.url ? String(input.url) : "");
+      if (url.indexOf("/api/puzzles/progress_stats") !== -1) {
+        return _origFetch.apply(this, arguments).then(function (resp) {
+          try {
+            resp.clone().json().then(function (d) {
+              if (d && d.algo && Array.isArray(d.algo.all_topics)) {
+                window._jcTopicKeyByLabel = window._jcTopicKeyByLabel || {};
+                for (var i = 0; i < d.algo.all_topics.length; i++) {
+                  var tp = d.algo.all_topics[i];
+                  if (tp && tp.label && tp.key) {
+                    window._jcTopicKeyByLabel[String(tp.label).trim().toLowerCase()] = String(tp.key);
+                  }
+                }
+              }
+            }).catch(function () {});
+          } catch (e) {}
+          return resp;
+        });
+      }
       if (url.indexOf("/api/puzzles/next") !== -1) {
         var myGen = ++window._jcNextFetchGen;
         return _origFetch.apply(this, arguments).then(function (resp) {
