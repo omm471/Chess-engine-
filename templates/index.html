@@ -2902,7 +2902,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
   // --- 4. Render 2-Tab Classic Dashboard Modal ---
   function renderModalBody() {
-    if (window._jcMyGamesTabActive) return;
+    if (window._jcIsMyGamesTabSelected && window._jcIsMyGamesTabSelected()) return;
     var d = _latestStats;
     var bodyEl = document.getElementById("j-prog-body");
     if (!d || !d.ok || !bodyEl) return;
@@ -3550,7 +3550,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 <!-- END_JOHNNY_ANDROID_POLISH_FIX -->
 <!-- JOHNNY_PHASE4_BLUNDERS_AND_LUX_UI -->
 <style id="jc-lux-modal-css">
-  /* Clean Practice Mode for "From My Games" — hides old Checkmate / Game UI completely */
   body.jc-mygame-active #front-match-bar,
   body.jc-mygame-active #status,
   body.jc-mygame-active .timer-box,
@@ -3614,10 +3613,46 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     font-size: 12px;
     font-weight: 600;
     line-height: 1.4;
-    margin-bottom: 8px;
+    margin-bottom: 7px;
   }
   .jc-mg-msg.ok { border-left-color: #81b64c; background: #182314; color: #c9f7a8; }
   .jc-mg-msg.err { border-left-color: #e05252; background: #261616; color: #ffb3b3; }
+
+  #jc-mg-coach-box {
+    display: none;
+    background: linear-gradient(180deg, #171c24 0%, #13171e 100%);
+    border: 1px solid #2e3b4e;
+    border-left: 3px solid #5c9ded;
+    border-radius: 8px;
+    padding: 9px 10px;
+    margin-bottom: 8px;
+    font-size: 11.5px;
+    color: #dce4f0;
+    line-height: 1.48;
+  }
+  #jc-mg-coach-box .jc-coach-hd {
+    font-size: 12px;
+    font-weight: 800;
+    color: #f0c15c;
+    margin-bottom: 4px;
+  }
+  #jc-mg-coach-box ul {
+    margin: 4px 0 4px 16px;
+    padding: 0;
+  }
+  #jc-mg-coach-box li {
+    margin-bottom: 3px;
+  }
+  #jc-mg-coach-box .jc-coach-pv {
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px dashed #2d394b;
+    color: #8fd19e;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    font-size: 10.5px;
+    word-break: break-word;
+  }
+
   .jc-mg-controls {
     display: grid;
     grid-template-columns: 1fr 0.9fr 0.9fr 1.25fr;
@@ -3715,6 +3750,21 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     margin-left: 6px;
     flex-shrink: 0;
   }
+  .jc-marathon-card {
+    background: linear-gradient(145deg, #252b20 0%, #191e26 100%);
+    border: 1px solid #4f7337;
+    border-left: 3px solid #81b64c;
+    border-radius: 13px;
+    padding: 12px;
+    margin-bottom: 11px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  }
+  .jc-marathon-btns {
+    display: grid;
+    grid-template-columns: 1.45fr 1fr;
+    gap: 7px;
+    margin-top: 9px;
+  }
   .jc-game-card {
     background: linear-gradient(180deg, #222630 0%, #191d25 100%);
     border: 1px solid #323948;
@@ -3747,18 +3797,39 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     color: #10140d;
     border: none;
     border-radius: 9px;
-    padding: 10px 12px;
-    font-size: 12.5px;
+    padding: 10px 10px;
+    font-size: 12px;
     font-weight: 800;
     cursor: pointer;
     box-shadow: 0 4px 12px rgba(129, 182, 76, 0.25);
   }
+  .jc-play-sec-btn {
+    width: 100%;
+    background: #232833;
+    color: #d8e0ec;
+    border: 1px solid #3c4657;
+    border-radius: 9px;
+    padding: 10px 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
 </style>
 <script id="jc-lux-blunders-js">
 (function () {
-  window._jcMyGamesTabActive = false;
+  window._jcIsMyGamesTabSelected = function () {
+    var t = document.getElementById("j-tab-mygames");
+    return !!(t && t.classList.contains("active"));
+  };
+
   var mgState = {
     active: false,
+    isMarathon: false,
+    marathonFilter: "unsolved",
+    marathonOffset: 0,
+    marathonTotal: 0,
+    marathonFixed: 0,
+    marathonLoading: false,
     folder: null,
     items: [],
     idx: 0,
@@ -3784,6 +3855,41 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (it.best_san) return String(it.best_san).trim();
     var m = String(it.explanation || "").match(/Best\s+(?:was|move(?:\s+was)?)\s+([O0]-[O0](?:-[O0])?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)/i);
     return m ? m[1].trim() : "";
+  }
+
+  /* Authentic Chess Move Sounds (Move, Capture, Check, Castle, Promote, Checkmate, Illegal) */
+  function playRealChessMoveSound(moveObj) {
+    try {
+      if (typeof game !== "undefined" && game && typeof game.in_checkmate === "function" && game.in_checkmate()) {
+        if (typeof playSnd === "function") { playSnd("game-end"); return; }
+      }
+      if (typeof playSoundForMove === "function" && moveObj) {
+        playSoundForMove(moveObj);
+        return;
+      }
+      if (typeof playSnd === "function") {
+        var st = "move";
+        if (typeof detectMoveSoundType === "function" && typeof game !== "undefined") {
+          st = detectMoveSoundType(game, moveObj);
+        } else if (typeof game !== "undefined" && game && typeof game.in_check === "function" && game.in_check()) {
+          st = "move-check";
+        } else if (moveObj && moveObj.flags && (moveObj.flags.indexOf("k") !== -1 || moveObj.flags.indexOf("q") !== -1)) {
+          st = "castle";
+        } else if (moveObj && moveObj.flags && moveObj.flags.indexOf("p") !== -1) {
+          st = "promote";
+        } else if (moveObj && moveObj.captured) {
+          st = "capture";
+        }
+        playSnd(st);
+      }
+    } catch (e) {}
+  }
+
+  function playRealIllegalSound() {
+    try {
+      if (typeof playSnd === "function") playSnd("illegal");
+      else if (typeof playSound === "function") playSound("illegal");
+    } catch (e) {}
   }
 
   function hideExtraGameClutter() {
@@ -3817,6 +3923,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         bot.id = "jc-mygame-bottom-bar";
         bot.innerHTML =
           '<div class="jc-mg-msg" id="jc-mg-msg">Find the best move!</div>' +
+          '<div id="jc-mg-coach-box"></div>' +
           '<div class="jc-mg-controls">' +
           '  <button type="button" class="jc-mg-btn hint" onclick="window.hintMyGamePuzzle()">💡 Hint</button>' +
           '  <button type="button" class="jc-mg-btn" onclick="window.retryMyGamePuzzle()">↺ Retry</button>' +
@@ -3836,29 +3943,126 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
   }
 
+  function hideCoachBox() {
+    var box = document.getElementById("jc-mg-coach-box");
+    if (box) {
+      box.style.display = "none";
+      box.innerHTML = "";
+    }
+  }
+
+  function fetchAndShowCoachExplanation(it, playedRightSan) {
+    var box = document.getElementById("jc-mg-coach-box");
+    if (!box || !it) return;
+    box.style.display = "block";
+    box.innerHTML = '<div class="jc-coach-hd">🧠 Coach Analysis</div><div>Evaluating why <strong>' + esc(playedRightSan || extractBestSan(it)) + '</strong> is the best move...</div>';
+
+    var bestSan = playedRightSan || extractBestSan(it);
+    fetch("/api/puzzles/my_game_puzzles/explain", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fen: it.fen,
+        best_san: bestSan,
+        best_uci: it.best_uci || "",
+        played_san: it.played_san || "",
+        category: it.category || "",
+        explanation: it.explanation || ""
+      })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!mgState.active || !window.activePuzzle || window.activePuzzle.id !== ("MYGAME_" + it.id)) return;
+        var html = '<div class="jc-coach-hd">🧠 ' + esc((d && d.headline) || ("Why " + bestSan + " is Best")) + '</div>';
+        var bullets = ((d && d.reasons) || []).concat((d && d.threats) || []);
+        if (bullets.length) {
+          html += '<ul>';
+          for (var i = 0; i < bullets.length; i++) {
+            html += '<li>' + esc(bullets[i]) + '</li>';
+          }
+          html += '</ul>';
+        }
+        if (d && d.played_note) {
+          html += '<div style="font-size:10.5px;color:#ffb8b8;margin-top:3px;"><strong>Game mistake:</strong> ' + esc(d.played_note) + '</div>';
+        }
+        html += '<div id="jc-mg-coach-pv-slot"></div>';
+        box.innerHTML = html;
+
+        // Also enrich with Stockfish PV continuation from /api/puzzles/engine_reasoning
+        var evalFen = (d && d.after_fen) || (typeof game !== "undefined" ? game.fen() : "");
+        if (evalFen) {
+          fetch("/api/puzzles/engine_reasoning", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fen: evalFen, theme: it.motif || it.category || "general" })
+          })
+            .then(function (r2) { return r2.json(); })
+            .then(function (er) {
+              var slot = document.getElementById("jc-mg-coach-pv-slot");
+              if (!slot || !er || !er.ok) return;
+              var pvHtml = "";
+              if (er.summary) pvHtml += '<div style="font-size:10.5px;color:#b8c7dc;margin-top:4px;"><strong>Engine Plan:</strong> ' + esc(er.summary) + '</div>';
+              if (er.pv_line) pvHtml += '<div class="jc-coach-pv">Line: ' + esc(er.pv_line) + '</div>';
+              slot.innerHTML = pvHtml;
+            })
+            .catch(function () {});
+        }
+      })
+      .catch(function () {
+        box.innerHTML = '<div class="jc-coach-hd">🧠 Coach Note</div><div>' + esc(it.explanation || ("Strongest move: " + bestSan)) + '</div>';
+      });
+  }
+
+  function saveMarathonCheckpoint(it) {
+    if (!mgState.isMarathon || !it) return;
+    try {
+      localStorage.setItem("jc_mg_marathon_last_id", String(it.id));
+      localStorage.setItem("jc_mg_marathon_filter", mgState.marathonFilter);
+    } catch (e) {}
+    fetch("/api/puzzles/my_game_puzzles/marathon/checkpoint", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ puzzle_id: it.id, filter: mgState.marathonFilter })
+    }).catch(function () {});
+  }
+
   function renderTopBar() {
     var top = document.getElementById("jc-mygame-top-bar");
     var it = mgState.items[mgState.idx];
     if (!top || !it) return;
-    var f = mgState.folder || {};
-    var fixedCnt = 0;
-    for (var i = 0; i < mgState.items.length; i++) if (mgState.items[i].solved) fixedCnt++;
+
+    var oppName = it.opponent || (mgState.folder && mgState.folder.opponent) || "Bot";
+    var curNum, totNum, fixedLabel;
+    if (mgState.isMarathon) {
+      curNum = mgState.marathonOffset + mgState.idx + 1;
+      totNum = Math.max(mgState.marathonTotal, curNum);
+      fixedLabel = "🚀 All Games • ✓ " + mgState.marathonFixed;
+    } else {
+      curNum = mgState.idx + 1;
+      totNum = mgState.items.length;
+      var fixedCnt = 0;
+      for (var i = 0; i < mgState.items.length; i++) if (mgState.items[i].solved) fixedCnt++;
+      fixedLabel = "✓ " + fixedCnt + "/" + totNum;
+    }
+
     top.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
-      '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-      '    <span style="color:#fff;font-size:12.5px;font-weight:800;">⚔️ vs ' + esc(f.opponent || "Bot") + '</span>' +
+      '  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
+      '    <span style="color:#fff;font-size:12px;font-weight:800;">⚔️ vs ' + esc(oppName) + '</span>' +
       '    <span class="jc-cat-tag ' + catCls(it.category) + '">' + esc(it.category) + '</span>' +
-      '    <span style="background:#262421;border:1px solid #3c3934;color:#f0c15c;padding:2px 7px;border-radius:10px;font-size:10.5px;font-weight:800;">Puzzle ' + (mgState.idx + 1) + ' / ' + mgState.items.length + '</span>' +
-      '    <span style="background:#1b2b18;border:1px solid #4c7c3e;color:#a8e878;padding:2px 7px;border-radius:10px;font-size:10.5px;font-weight:700;">✓ ' + fixedCnt + '/' + mgState.items.length + '</span>' +
+      '    <span style="background:#262421;border:1px solid #3c3934;color:#f0c15c;padding:2px 7px;border-radius:10px;font-size:10.5px;font-weight:800;">Puzzle ' + curNum + ' / ' + totNum + '</span>' +
+      '    <span style="background:#1b2b18;border:1px solid #4c7c3e;color:#a8e878;padding:2px 7px;border-radius:10px;font-size:10.5px;font-weight:700;">' + esc(fixedLabel) + '</span>' +
       '  </div>' +
       '  <button type="button" onclick="window.exitMyGamePuzzlePractice()" style="background:#361e1e;border:1px solid #ca3431;color:#ff9494;height:28px;padding:0 9px;border-radius:6px;font-size:12px;font-weight:800;cursor:pointer;">✕</button>' +
       '</div>';
 
     var prevBtn = document.getElementById("jc-mg-prev-btn");
     var nextBtn = document.getElementById("jc-mg-next-btn");
-    if (prevBtn) prevBtn.disabled = (mgState.idx <= 0);
+    if (prevBtn) prevBtn.disabled = (!mgState.isMarathon && mgState.idx <= 0) || (mgState.isMarathon && mgState.marathonOffset === 0 && mgState.idx <= 0);
     if (nextBtn) {
-      nextBtn.textContent = (mgState.idx >= mgState.items.length - 1) ? "Finish ✓" : "Next →";
+      var atEnd = (!mgState.isMarathon && mgState.idx >= mgState.items.length - 1) ||
+                  (mgState.isMarathon && (mgState.marathonOffset + mgState.idx + 1) >= mgState.marathonTotal);
+      nextBtn.textContent = atEnd ? "Finish ✓" : "Next →";
     }
   }
 
@@ -3866,30 +4070,46 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var it = mgState.items[mgState.idx];
     if (!it || typeof game === "undefined") return;
     hideExtraGameClutter();
+    hideCoachBox();
+    saveMarathonCheckpoint(it);
 
-    // Unlock board completely (clear checkmate / bot-thinking / branch locks)
     try {
       if (typeof timerInterval !== "undefined" && timerInterval) { clearInterval(timerInterval); window.timerInterval = null; }
       if (typeof window.stopTimer === "function") window.stopTimer();
     } catch (e) {}
+
     window.gameOver = false;
     window.isGameOver = false;
     window.matchEnded = false;
+    window.isMatchOverFlag = false;
+    window.isResigned = false;
+    window.resigned = false;
+    window.timeoutWinner = null;
+    window.isReviewMode = false;
+    window.reviewMode = false;
+    window.isPaused = false;
+    window.boardLocked = false;
     window.isBotThinking = false;
     window.selectedSquare = null;
     window.currentLegalMoves = [];
     window.isAnalysisBranchMode = false;
     window.gameMode = "pvb";
 
+    var bEl = document.getElementById("board");
+    if (bEl) { bEl.style.pointerEvents = "auto"; bEl.classList.remove("locked", "disabled"); }
+
     game.reset();
-    game.load(it.fen);
+    var loadedOk = game.load(it.fen);
+    if (!loadedOk || (typeof game.game_over === "function" && game.game_over())) {
+      setMgMsg("⚠️ Saved FEN is already ended/invalid (" + esc(it.category) + "). Tap Next →.", "err");
+    }
+
     var side = game.turn();
     window.playerColor = side;
     window.currentBoardOrientation = side;
     window.gameHistory = [{ fen: game.fen(), move: null, moveObj: null, soundType: "move", evalScore: 50, evalText: "0.0", cp: 0 }];
     window.historyIndex = 0;
 
-    // Register as activePuzzle so mod_core.js routes moves cleanly & bypasses checkmate locks!
     window.activePuzzle = {
       id: "MYGAME_" + it.id,
       isMyGame: true,
@@ -3903,6 +4123,12 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
     var svg = document.getElementById("arrow-overlay");
     if (svg) svg.innerHTML = "";
+    try { if (typeof isGameOver !== "undefined") isGameOver = false; } catch (e) {}
+    try { if (typeof gameOver !== "undefined") gameOver = false; } catch (e) {}
+    try { if (typeof isBotThinking !== "undefined") isBotThinking = false; } catch (e) {}
+    try { if (typeof isReviewMode !== "undefined") isReviewMode = false; } catch (e) {}
+    try { if (typeof playerColor !== "undefined") playerColor = side; } catch (e) {}
+    try { if (typeof gameMode !== "undefined") gameMode = "pvb"; } catch (e) {}
     if (typeof renderBoard === "function") renderBoard();
 
     renderTopBar();
@@ -3915,7 +4141,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
   }
 
-  // Wrap checkPuzzlePlayerMove so My-Game puzzles validate locally with zero spoilers
   function installMoveInterceptor() {
     if (typeof window.checkPuzzlePlayerMove !== "function" || window.checkPuzzlePlayerMove._jcMgWrapped) return;
     var _origCheck = window.checkPuzzlePlayerMove;
@@ -3930,7 +4155,12 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
           return true;
         }
         var lastRec = (window.gameHistory && window.gameHistory.length) ? window.gameHistory[window.gameHistory.length - 1] : null;
-        var lastSan = (lastRec && lastRec.moveObj && lastRec.moveObj.san) ? String(lastRec.moveObj.san) : "";
+        var moveObj = lastRec ? lastRec.moveObj : null;
+        var lastSan = (moveObj && moveObj.san) ? String(moveObj.san) : "";
+
+        // ALWAYS play real chess move / capture / check / castle / checkmate sound!
+        playRealChessMoveSound(moveObj);
+
         var cleanPlayedSan = lastSan.replace(/[+#?!]/g, "");
         var cleanTargetSan = String(pz.bestSan || "").replace(/[+#?!]/g, "");
         var targetUci = String(pz.bestUci || "").toLowerCase();
@@ -3942,24 +4172,23 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
         if (isCorrect) {
           pz.isRunning = false;
+          var wasSolved = !!it.solved;
           it.solved = true;
+          if (!wasSolved && mgState.isMarathon) mgState.marathonFixed++;
           fetch("/api/puzzles/my_game_puzzles/mark_solved", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ id: it.id })
           }).catch(function () {});
-          if (typeof window.playJohnnyCue === "function") window.playJohnnyCue("solved");
           renderTopBar();
-          var hasNext = mgState.idx < mgState.items.length - 1;
           setMgMsg(
-            '✅ <strong>Brilliant! Fixed!</strong> Best move: <strong>' + esc(lastSan || pz.bestSan) + '</strong>' +
-            (hasNext ? ' — Tap <strong>Next →</strong> for the next position.' : ' — All puzzles from this game done!'),
+            '✅ <strong>Fixed!</strong> Best move: <strong>' + esc(lastSan || pz.bestSan) + '</strong> — read Coach Explanation below or tap <strong>Next →</strong>.',
             'ok'
           );
+          fetchAndShowCoachExplanation(it, lastSan || pz.bestSan);
         } else {
           pz.busy = true;
           setMgMsg('✘ <strong>' + esc(lastSan || userMoveUci) + '</strong> is not the best move. Try again or tap <strong>💡 Hint</strong>!', 'err');
-          if (typeof window.playJohnnyCue === "function") window.playJohnnyCue("wrong");
           setTimeout(function () {
             pz.busy = false;
             game.undo();
@@ -3968,7 +4197,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
               window.historyIndex = window.gameHistory.length - 1;
             }
             if (typeof renderBoard === "function") renderBoard();
-          }, 280);
+            playRealIllegalSound();
+          }, 260);
         }
         return true;
       }
@@ -3977,21 +4207,17 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     window.checkPuzzlePlayerMove._jcMgWrapped = true;
   }
 
-  window.startMyGameFolderSession = function (folder) {
-    if (!folder || !folder.items || !folder.items.length) return;
+  function enterPracticeShell() {
     installMoveInterceptor();
     ensurePracticeBars();
-
     var bd = document.getElementById("j-prog-backdrop");
     if (bd) bd.style.display = "none";
-    window._jcMyGamesTabActive = false;
     if (typeof window.toggleSidebarDrawer === "function") {
       try { window.toggleSidebarDrawer(false); } catch (e) {}
     }
-    if (typeof window.exitNativeTacticsMode === "function" && document.body.classList.contains("jc-tactics-active")) {
+    if (typeof window.exitNativeTacticsMode === "function" && document.body.classList.contains("jc-tactics-active") && !mgState.active) {
       try { window.exitNativeTacticsMode(true); } catch (e) {}
     }
-
     if (!mgState.active && typeof game !== "undefined") {
       mgState.savedMatch = {
         fen: game.fen(),
@@ -4001,32 +4227,104 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         gameMode: window.gameMode || "pvb"
       };
     }
-
     mgState.active = true;
+    document.body.classList.add("jc-mygame-active", "jc-tactics-active");
+  }
+
+  window.startMyGameFolderSession = function (folder) {
+    if (!folder || !folder.items || !folder.items.length) return;
+    enterPracticeShell();
+    mgState.isMarathon = false;
     mgState.folder = folder;
     mgState.items = folder.items;
-    // Start on the first unsolved puzzle, or 0 if all solved
     var startIdx = 0;
     for (var i = 0; i < folder.items.length; i++) {
       if (!folder.items[i].solved) { startIdx = i; break; }
     }
     mgState.idx = startIdx;
-
-    document.body.classList.add("jc-mygame-active");
     loadCurrentMyGamePuzzle();
+  };
+
+  /* All-Games Continuous Marathon Queue (Paginated 50 at a time + Auto-Resume) */
+  function loadMarathonBatch(filterMode, startOffset, targetLocalIdx) {
+    if (mgState.marathonLoading) return;
+    mgState.marathonLoading = true;
+    var batchOffset = Math.max(0, startOffset);
+    fetch("/api/puzzles/my_game_puzzles/marathon/batch?filter=" + encodeURIComponent(filterMode) + "&offset=" + batchOffset + "&limit=50")
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        mgState.marathonLoading = false;
+        if (!d || !d.ok || !d.items || !d.items.length) {
+          if (filterMode === "unsolved") {
+            loadMarathonBatch("all", 0, 0);
+            return;
+          }
+          window.exitMyGamePuzzlePractice();
+          return;
+        }
+        mgState.isMarathon = true;
+        mgState.marathonFilter = filterMode;
+        mgState.marathonOffset = batchOffset;
+        mgState.marathonTotal = d.total || d.items.length;
+        mgState.marathonFixed = (d.marathon && d.marathon.fixed) || 0;
+        mgState.folder = null;
+        mgState.items = d.items;
+        mgState.idx = Math.max(0, Math.min(d.items.length - 1, targetLocalIdx || 0));
+        loadCurrentMyGamePuzzle();
+      })
+      .catch(function () {
+        mgState.marathonLoading = false;
+        setMgMsg("Could not load next marathon batch.", "err");
+      });
+  }
+
+  window.startAllGamesMarathon = function (filterMode, resumeGlobalIdx) {
+    enterPracticeShell();
+    setMgMsg("🚀 Loading All-Games Queue...", "");
+    var idxGlobal = Math.max(0, parseInt(resumeGlobalIdx || 0, 10) || 0);
+    var pageOffset = Math.floor(idxGlobal / 50) * 50;
+    var localIdx = idxGlobal - pageOffset;
+    loadMarathonBatch(filterMode || "unsolved", pageOffset, localIdx);
   };
 
   window.stepMyGamePuzzle = function (delta) {
     if (!mgState.active) return;
     var nxt = mgState.idx + delta;
+
+    if (mgState.isMarathon) {
+      if (nxt < 0) {
+        if (mgState.marathonOffset > 0) {
+          var prevOffset = Math.max(0, mgState.marathonOffset - 50);
+          loadMarathonBatch(mgState.marathonFilter, prevOffset, 49);
+        }
+        return;
+      }
+      if (nxt >= mgState.items.length) {
+        var nextOffset = mgState.marathonOffset + mgState.items.length;
+        if (nextOffset < mgState.marathonTotal) {
+          loadMarathonBatch(mgState.marathonFilter, nextOffset, 0);
+          return;
+        }
+        window.exitMyGamePuzzlePractice();
+        var bd = document.getElementById("j-prog-backdrop");
+        if (bd) {
+          bd.style.display = "flex";
+          renderMyGamesTab();
+        }
+        return;
+      }
+      mgState.idx = nxt;
+      loadCurrentMyGamePuzzle();
+      return;
+    }
+
     if (nxt < 0) return;
     if (nxt >= mgState.items.length) {
       window.exitMyGamePuzzlePractice();
-      var bd = document.getElementById("j-prog-backdrop");
-      if (bd) {
-        bd.style.display = "flex";
-        var tabG = document.getElementById("j-tab-mygames");
-        if (tabG) tabG.click();
+      var bd2 = document.getElementById("j-prog-backdrop");
+      if (bd2) {
+        bd2.style.display = "flex";
+        renderMyGamesTab();
       }
       return;
     }
@@ -4052,7 +4350,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   window.exitMyGamePuzzlePractice = function () {
     mgState.active = false;
     window.activePuzzle = null;
-    document.body.classList.remove("jc-mygame-active");
+    document.body.classList.remove("jc-mygame-active", "jc-tactics-active");
+    hideCoachBox();
     var hidden = document.querySelectorAll(".jc-mg-hide");
     for (var i = 0; i < hidden.length; i++) hidden[i].classList.remove("jc-mg-hide");
     if (mgState.savedMatch && typeof game !== "undefined") {
@@ -4075,22 +4374,43 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     fetch("/api/puzzles/my_game_puzzles")
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (!window._jcMyGamesTabActive) return;
+        if (!window._jcIsMyGamesTabSelected()) return;
         var folders = (d && d.folders) || [];
+        var m = (d && d.marathon) || { total: 0, fixed: 0, remaining: 0, games_count: folders.length, resume_unsolved_idx: 0, resume_all_idx: 0 };
         if (!folders.length) {
           body.innerHTML =
             '<div class="j-card-box" style="text-align:center;padding:24px 16px;line-height:1.55;">' +
             '<div style="font-size:26px;margin-bottom:8px;">⚔️</div>' +
             '<div style="font-weight:700;font-size:14px;color:#f3f4f6;margin-bottom:6px;">No Played-Game Puzzles Yet</div>' +
-            '<div style="font-size:11.5px;color:#9aa2ae;">Finish a Serious Mode game vs Bot and open <strong>Full Report</strong> — your game will appear here as a playable puzzle pack (Blunder, Mistake, Miss &amp; Inaccuracy).</div>' +
+            '<div style="font-size:11.5px;color:#9aa2ae;">Finish a Serious Mode game vs Bot and open <strong>Full Report</strong> — every <strong>Blunder, Mistake, Miss &amp; Inaccuracy</strong> will build your continuous puzzle queue here.</div>' +
             '</div>';
           return;
         }
         window._jcMyGameFolders = folders;
+
+        var rem = m.remaining || 0;
+        var hasResume = m.last_puzzle_id > 0;
+        var primaryLabel = rem > 0
+          ? (hasResume ? ('▶ Resume All Unsolved (' + rem.toLocaleString() + ' Left)') : ('🚀 Play All Unsolved (' + rem.toLocaleString() + ')'))
+          : ('↺ Replay All ' + m.total.toLocaleString() + ' Puzzles');
+        var primaryFilter = rem > 0 ? "unsolved" : "all";
+        var primaryIdx = rem > 0 ? (m.resume_unsolved_idx || 0) : (m.resume_all_idx || 0);
+
         var html =
-          '<div class="j-card-box" style="border-left:3px solid #f0c15c;font-size:11px;color:#c9d0db;line-height:1.45;">' +
-          '<strong>⚔️ From My Games:</strong> Tap a game to practice all your missed moves one by one — no spoilers!' +
+          '<div class="jc-marathon-card">' +
+          '  <div class="jc-gb-head">' +
+          '    <span style="font-size:13px;font-weight:800;color:#eefbf2;">🚀 All Games Continuous Queue</span>' +
+          '    <span class="jc-gb-pill ' + (rem === 0 ? "done" : "") + '">' + m.fixed.toLocaleString() + '/' + m.total.toLocaleString() + ' Fixed</span>' +
+          '  </div>' +
+          '  <div style="font-size:10.5px;color:#b8c7b8;margin-top:4px;line-height:1.4;">' +
+          '    Combines all <strong>' + m.games_count.toLocaleString() + ' game' + (m.games_count === 1 ? "" : "s") + '</strong> into one continuous <strong>Next → Next</strong> marathon with automatic resume if you exit.' +
+          '  </div>' +
+          '  <div class="jc-marathon-btns">' +
+          '    <button type="button" class="jc-play-game-btn" onclick="window.startAllGamesMarathon(\'' + primaryFilter + '\', ' + primaryIdx + ')">' + primaryLabel + '</button>' +
+          '    <button type="button" class="jc-play-sec-btn" onclick="window.startAllGamesMarathon(\'all\', ' + (m.resume_all_idx || 0) + ')">▶ All (' + m.total.toLocaleString() + ')</button>' +
+          '  </div>' +
           '</div>';
+
         for (var i = 0; i < folders.length; i++) {
           var f = folders[i];
           var cnt = f.counts || {};
@@ -4109,14 +4429,14 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
             '  <div class="jc-gb-meta">' + esc(f.played_at) + (f.result ? (' • Result: ' + esc(f.result)) : '') + '</div>' +
             '  <div class="jc-gb-counts">' + badges + '</div>' +
             '  <button type="button" class="jc-play-game-btn" onclick="window.startMyGameFolderSession(window._jcMyGameFolders[' + i + '])">' +
-                 (allDone ? ('↺ Replay All ' + f.total + ' Puzzles') : ('▶ Practice Game (' + f.total + ' Puzzles)')) +
+                 (allDone ? ('↺ Replay Game (' + f.total + ' Puzzles)') : ('▶ Practice This Game (' + f.total + ' Puzzles)')) +
             '  </button>' +
             '</div>';
         }
         body.innerHTML = html;
       })
       .catch(function () {
-        if (window._jcMyGamesTabActive) {
+        if (window._jcIsMyGamesTabSelected()) {
           body.innerHTML = '<div class="j-card-box" style="color:#ff9494;">Could not load played-game puzzles.</div>';
         }
       });
@@ -4125,7 +4445,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   function jumpToManualBandOrTheme(opts) {
     var bd = document.getElementById("j-prog-backdrop");
     if (bd) bd.style.display = "none";
-    window._jcMyGamesTabActive = false;
     if (typeof window.toggleSidebarDrawer === "function") {
       try { window.toggleSidebarDrawer(false); } catch (e) {}
     }
@@ -4162,8 +4481,24 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }, 200);
   }
 
+  function wireBackdropSync() {
+    var bd = document.getElementById("j-prog-backdrop");
+    if (!bd || bd.getAttribute("data-jc-bd-obs")) return;
+    bd.setAttribute("data-jc-bd-obs", "1");
+    var lastOpen = false;
+    new MutationObserver(function () {
+      var isOpen = bd.style.display === "flex";
+      if (isOpen && !lastOpen && window._jcIsMyGamesTabSelected()) {
+        renderMyGamesTab();
+      }
+      lastOpen = isOpen;
+    }).observe(bd, { attributes: true, attributeFilter: ["style"] });
+  }
+
   function enhanceTabsAndBands() {
     installMoveInterceptor();
+    wireBackdropSync();
+
     var card = document.getElementById("j-prog-card");
     if (card && !card.getAttribute("data-jc-stop-prop")) {
       card.setAttribute("data-jc-stop-prop", "1");
@@ -4183,20 +4518,13 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
       tabG.addEventListener("click", function (ev) {
         ev.stopPropagation();
-        window._jcMyGamesTabActive = true;
         tabProg.className = "j-tab-btn";
         tabAlgo.className = "j-tab-btn";
         tabG.className = "j-tab-btn active";
         renderMyGamesTab();
       });
-      tabProg.addEventListener("click", function () {
-        window._jcMyGamesTabActive = false;
-        tabG.className = "j-tab-btn";
-      });
-      tabAlgo.addEventListener("click", function () {
-        window._jcMyGamesTabActive = false;
-        tabG.className = "j-tab-btn";
-      });
+      tabProg.addEventListener("click", function () { tabG.className = "j-tab-btn"; });
+      tabAlgo.addEventListener("click", function () { tabG.className = "j-tab-btn"; });
     }
 
     var bandPills = document.querySelectorAll("#j-prog-body .j-band-pill");
