@@ -1,3 +1,11 @@
+# === JOHNNY_OFFICIAL_SF_PATH_PREFER ===
+import os as _jc_os
+_jc_eng_dir = _jc_os.path.join(_jc_os.path.dirname(_jc_os.path.abspath(__file__)), "engines")
+_jc_eng_bin = _jc_os.path.join(_jc_eng_dir, "stockfish.exe" if _jc_os.name == "nt" else "stockfish")
+if _jc_os.path.isfile(_jc_eng_bin):
+    _jc_os.environ["PATH"] = _jc_eng_dir + _jc_os.pathsep + _jc_os.environ.get("PATH", "")
+    _jc_os.environ["STOCKFISH_PATH"] = _jc_eng_bin
+# === END_JOHNNY_OFFICIAL_SF_PATH_PREFER ===
 # --- JOHNNY_WIN7_NO_CMD_PATCH ---
 import os as _os, subprocess as _sp
 # === JOHNNY_WIN7_QT_FLAGS ===
@@ -4270,6 +4278,15 @@ try:
 except Exception as _mgp_err:
     print("[MyGamePuzzles] Hook warning:", _mgp_err)
 # === END_JOHNNY_MY_GAME_PUZZLES_HOOK ===
+
+
+# === JOHNNY_OFFICIAL_SF_ROUTES ===
+try:
+    import stockfish_official_manager as _jc_sfm
+    _jc_sfm.register_stockfish_official_routes(app)
+except Exception as _sfm_err:
+    print("[StockfishOfficial] Hook warning:", _sfm_err)
+# === END_JOHNNY_OFFICIAL_SF_ROUTES ===
 
 if __name__ == '__main__':
     run_johnny_chess()
