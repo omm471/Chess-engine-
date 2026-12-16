@@ -331,7 +331,7 @@
             /* COMPACT BOTTOM BAR (Only 1 status line + 1 clean 4-button action row) */
             "#jc-native-tactics-bar { display:none; background:#1c1b18; border:1px solid #32302b; border-radius:8px; padding:8px 9px; margin-top:5px; width:100%; box-sizing:border-box; }",
             "body.jc-tactics-active #jc-native-tactics-bar { display:block !important; }",
-            ".jc-tac-msg { background:#141311; border-left:3px solid #81b64c; color:#f0f0f0; padding:7px 9px; border-radius:5px; font-size:12px; font-weight:600; line-height:1.35; margin-bottom:7px; text-align:left; }",
+            ".jc-tac-msg { background:#141311; border-left:3px solid #81b64c; color:#f0f0f0; padding:7px 9px; border-radius:5px; font-size:11.8px; font-weight:600; line-height:1.42; margin-bottom:7px; text-align:left; white-space:pre-line; max-height:175px; overflow-y:auto; }",
             ".jc-tac-msg.err { border-left-color:#e63946; color:#ffb3b8; }",
             ".jc-tac-msg.win { border-left-color:#f0c15c; background:#232016; color:#ffe69c; }",
             ".jc-tac-msg.ana { border-left-color:#5c9ded; background:#17202b; color:#cfe5ff; }",
@@ -559,7 +559,8 @@
                 if (eu.length >= 4) drawTacticsArrow(eu.slice(0, 2), eu.slice(2, 4));
                 if (pzR.lastWrongExplain && pzR.lastWrongExplain.ok) {
                     var ex0 = pzR.lastWrongExplain;
-                    setCoachMsg("✘ " + ex0.why_tried_wrong + " | ✅ Best " + (ex0.why_best_right || (itR.best_san || eu)), "ana");
+                    var _fb0 = ex0.future_best_text ? ("\n" + ex0.future_best_text) : "";
+                    setCoachMsg("✘ " + ex0.why_tried_wrong + "\n\n✅ " + (ex0.why_best_right || (itR.best_san || eu)) + _fb0, "ana");
                     return;
                 }
                 setCoachMsg("👁 Best Move: " + (itR.best_san || eu) + " — Coach explaining...", "ana");
@@ -569,7 +570,8 @@
                     body: JSON.stringify({
                         fen_before: pzR.initialFen,
                         tried_uci: pzR.lastWrongUci || "",
-                        best_uci: pzR.expectedUci
+                        best_uci: pzR.expectedUci,
+                        lang: getTacticsLang()
                     })
                 })
                 .then(function(r) { return r.json(); })
@@ -578,8 +580,9 @@
                     if (ex && ex.ok) {
                         var parts = [];
                         if (pzR.lastWrongUci && ex.why_tried_wrong) parts.push("✘ " + ex.why_tried_wrong);
-                        parts.push("✅ Best " + (ex.why_best_right || (itR.best_san || eu)));
-                        setCoachMsg(parts.join(" | "), "ana");
+                        parts.push("✅ " + (ex.why_best_right || (itR.best_san || eu)));
+                        if (ex.future_best_text) parts.push(ex.future_best_text);
+                        setCoachMsg(parts.join("\n"), "ana");
                     } else {
                         setCoachMsg("👁 Best Move: " + (itR.best_san || eu) + " (" + (itR.concept || "Tactic") + ") — " + (itR.reason || ""), "ana");
                     }
@@ -921,7 +924,8 @@
                         body: JSON.stringify({
                             fen_before: pz.initialFen,
                             tried_uci: got4,
-                            best_uci: pz.expectedUci
+                            best_uci: pz.expectedUci,
+                            lang: getTacticsLang()
                         })
                     })
                     .then(function(r) { return r.json(); })
@@ -929,7 +933,8 @@
                         if (!window.activePuzzle || window.activePuzzle.id !== pz.id) return;
                         if (ex && ex.ok) {
                             pz.lastWrongExplain = ex;
-                            setCoachMsg("✘ Why " + (ex.tried_san || pz.lastWrongSan) + " fails: " + (ex.why_tried_wrong || "Opponent has a strong reply.") + " Try again or tap 👁 Reveal.", "err");
+                            var _fw = ex.future_wrong_text ? ("\n" + ex.future_wrong_text) : "";
+                            setCoachMsg("✘ " + (ex.why_tried_wrong || "Opponent has a strong reply.") + _fw, "err");
                         }
                     }).catch(function() {});
                 }, 220);

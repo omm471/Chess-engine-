@@ -337,25 +337,138 @@ def analyze_tactic_reasoning(fen, played_uci=None, theme_hint="", depth=12, time
                     pass
 
 
-def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", depth=10, time_limit=0.20):
-    """Real-time Coach: explains WHY the user's tried move fails (opponent's exact refutation)
-    and WHY the best move works (tactical/defensive motif + eval). 1GB RAM / Win7 Py3.7 safe."""
+_P_EN = {
+    chess.PAWN: "Pawn", chess.KNIGHT: "Knight", chess.BISHOP: "Bishop",
+    chess.ROOK: "Rook", chess.QUEEN: "Queen", chess.KING: "King",
+}
+_P_HI = {
+    chess.PAWN: "प्यादा", chess.KNIGHT: "घोड़ा", chess.BISHOP: "ऊँट",
+    chess.ROOK: "हाथी", chess.QUEEN: "वज़ीर", chess.KING: "राजा",
+}
+
+
+def _describe_single_step(board, mv, lang="en"):
+    side = "White" if board.turn == chess.WHITE else "Black"
+    pc = board.piece_at(mv.from_square)
+    pt = pc.piece_type if pc else chess.PAWN
+    san = board.san(mv)
+    to_sq = chess.square_name(mv.to_square)
+    cap = board.piece_at(mv.to_square)
+    is_cap = board.is_capture(mv)
+    is_castle = board.is_castling(mv)
+    b2 = board.copy(stack=False)
+    b2.push(mv)
+    is_mate = b2.is_checkmate()
+    is_chk = b2.is_check()
+
+    # Check if this move attacks a valuable enemy piece
+    threat_pt = None
+    opp = not board.turn
+    for sq in b2.attacks(mv.to_square):
+        tpc = b2.piece_at(sq)
+        if tpc and tpc.color == opp and tpc.piece_type in (chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT):
+            if threat_pt is None or PIECE_VAL.get(tpc.piece_type, 0) > PIECE_VAL.get(threat_pt, 0):
+                threat_pt = tpc.piece_type
+
+    p_en = _P_EN.get(pt, "Piece")
+    p_hi = _P_HI.get(pt, "मोहरा")
+    c_en = _P_EN.get(cap.piece_type, "Pawn") if cap else "Pawn"
+    c_hi = _P_HI.get(cap.piece_type, "प्यादा") if cap else "प्यादा"
+    t_en = _P_EN.get(threat_pt, "") if threat_pt else ""
+    t_hi = _P_HI.get(threat_pt, "") if threat_pt else ""
+
+    if lang == "hi":
+        if is_mate:
+            return "%s %s चलेगा — सीधी चेकमेट!" % (side, san)
+        if is_castle:
+            return "%s %s से कैसलिंग करके राजा को सुरक्षित करेगा" % (side, san)
+        if mv.promotion:
+            return "%s %s से प्यादा प्रमोट करके वज़ीर बनाएगा" % (side, san)
+        if is_cap and is_chk:
+            return "%s %s से %s मारकर चेक देगा" % (side, san, c_hi)
+        if is_cap:
+            return "%s %s से %s मार लेगा" % (side, san, c_hi)
+        if is_chk:
+            return "%s %s चलकर राजा को चेक देगा" % (side, san)
+        if threat_pt:
+            return "%s %s (%s %s पर) चलकर %s पर हमला करेगा" % (side, san, p_hi, to_sq, t_hi)
+        return "%s %s (%s %s पर) चलेगा" % (side, san, p_hi, to_sq)
+
+    if lang == "hinglish":
+        if is_mate:
+            return "%s %s khelega — seedhi Checkmate!" % (side, san)
+        if is_castle:
+            return "%s %s se castle karke King safe karega" % (side, san)
+        if mv.promotion:
+            return "%s %s se Pawn ko Queen banayega" % (side, san)
+        if is_cap and is_chk:
+            return "%s %s se %s maar kar Check dega" % (side, san, c_en)
+        if is_cap:
+            return "%s %s se %s capture kar lega" % (side, san, c_en)
+        if is_chk:
+            return "%s %s chal kar King ko Check dega" % (side, san)
+        if threat_pt:
+            return "%s %s (%s %s par) chal kar %s par attack karega" % (side, san, p_en, to_sq, t_en)
+        return "%s %s (%s %s par) khelega" % (side, san, p_en, to_sq)
+
+    # Default simple English
+    if is_mate:
+        return "%s plays %s — Checkmate!" % (side, san)
+    if is_castle:
+        return "%s castles (%s) for king safety" % (side, san)
+    if mv.promotion:
+        return "%s promotes the pawn (%s)" % (side, san)
+    if is_cap and is_chk:
+        return "%s plays %s, capturing the %s with check" % (side, san, c_en)
+    if is_cap:
+        return "%s plays %s, capturing the %s" % (side, san, c_en)
+    if is_chk:
+        return "%s gives check with %s" % (side, san)
+    if threat_pt:
+        return "%s plays %s (%s to %s), attacking the %s" % (side, san, p_en, to_sq, t_en)
+    return "%s plays %s (%s to %s)" % (side, san, p_en, to_sq)
+
+
+def _narrate_future_pv(board_after_first, pv_moves, lang="en", max_plies=6):
+    if not pv_moves:
+        return ""
+    tmp = board_after_first.copy(stack=False)
+    lines = []
+    for idx, mv in enumerate(pv_moves[:max_plies]):
+        if mv not in tmp.legal_moves:
+            break
+        desc = _describe_single_step(tmp, mv, lang=lang)
+        lines.append("%d) %s" % (idx + 1, desc))
+        tmp.push(mv)
+    if not lines:
+        return ""
+    if lang == "hi":
+        hdr = "आगे क्या होगा (अगली %d चालें):" % len(lines)
+    elif lang == "hinglish":
+        hdr = "Aage kya hoga (agli %d chaalein):" % len(lines)
+    else:
+        hdr = "What happens next (next %d moves):" % len(lines)
+    return hdr + "\n" + "\n".join(lines)
+
+
+def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", lang="en", depth=11, time_limit=0.26):
+    """Real-time Coach: explains in simple step-by-step language WHY the tried move fails
+    (next 6-8 moves) and WHY the best move works (next 6-8 moves). 1GB RAM / Py3.7 safe."""
     try:
         board = chess.Board(fen_before)
     except Exception as e:
         return {"ok": False, "error": "Invalid FEN: " + str(e)}
 
+    lang = str(lang or "en").strip().lower()
+    if lang not in ("en", "hi", "hinglish"):
+        lang = "en"
+
     mover = board.turn
     opp = not mover
     mover_lbl = "White" if mover == chess.WHITE else "Black"
     opp_lbl = "Black" if mover == chess.WHITE else "White"
-    p_names = {
-        chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
-        chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king",
-    }
 
-    tried_mv = None
-    tried_san = ""
+    tried_mv, tried_san = None, ""
     if tried_uci and len(str(tried_uci).strip()) >= 4:
         try:
             cand = chess.Move.from_uci(str(tried_uci).strip()[:5])
@@ -365,8 +478,7 @@ def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", depth=10, tim
         except Exception:
             tried_mv = None
 
-    best_mv = None
-    best_san = ""
+    best_mv, best_san = None, ""
     if best_uci and len(str(best_uci).strip()) >= 4:
         try:
             cand_b = chess.Move.from_uci(str(best_uci).strip()[:5])
@@ -379,9 +491,9 @@ def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", depth=10, tim
     sf_path = _find_sf_binary()
     why_wrong = ""
     why_best = ""
-    ref_uci = ""
-    ref_san = ""
-    ref_pv = ""
+    future_wrong_text = ""
+    future_best_text = ""
+    ref_uci, ref_san, ref_pv = "", "", ""
 
     with _LOCK:
         eng = None
@@ -396,12 +508,12 @@ def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", depth=10, tim
                 except Exception:
                     pass
 
-            # A. Explain WHY the user's tried move fails
+            # A. Explain WHY the user's tried move fails + 6-ply future narrative
             if tried_mv is not None:
                 b_tr = board.copy(stack=False)
                 b_tr.push(tried_mv)
                 if b_tr.is_checkmate():
-                    why_wrong = "%s actually delivers checkmate!" % tried_san
+                    why_wrong = "%s delivers checkmate!" % tried_san
                 elif eng is not None and not b_tr.is_game_over():
                     inf = eng.analyse(b_tr, chess.engine.Limit(time=time_limit, depth=depth))
                     if isinstance(inf, list):
@@ -414,9 +526,11 @@ def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", depth=10, tim
                         rmv = pv[0]
                         ref_uci = rmv.uci()
                         ref_san = b_tr.san(rmv)
+                        future_wrong_text = _narrate_future_pv(b_tr, pv, lang=lang, max_plies=6)
+
                         tmp = b_tr.copy(stack=False)
                         pv_s = []
-                        for m in pv[:4]:
+                        for m in pv[:6]:
                             if m in tmp.legal_moves:
                                 pv_s.append(tmp.san(m))
                                 tmp.push(m)
@@ -424,67 +538,53 @@ def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", depth=10, tim
                                 break
                         ref_pv = " ".join(pv_s)
 
-                        b_ref = b_tr.copy(stack=False)
-                        b_ref.push(rmv)
-                        cap_pc = b_tr.piece_at(rmv.to_square)
-                        motif_txt = ""
-                        if chess_classifier is not None:
-                            try:
-                                ms = chess_classifier.detect_tactical_motifs(b_tr, rmv, b_ref) or []
-                                if ms and ms[0].get("text"):
-                                    motif_txt = ms[0]["text"]
-                            except Exception:
-                                pass
-
-                        if b_ref.is_checkmate():
-                            why_wrong = "After %s, %s plays %s — immediate checkmate!" % (tried_san, opp_lbl, ref_san)
-                        elif sc and sc.pov(opp).is_mate() and (sc.pov(opp).mate() or 0) > 0:
-                            m_in = abs(sc.pov(opp).mate())
-                            why_wrong = "After %s, %s forces checkmate in %d starting with %s (%s)." % (tried_san, opp_lbl, m_in, ref_san, ref_pv)
-                        elif cap_pc is not None and cap_pc.piece_type != chess.PAWN:
-                            why_wrong = "After %s, %s replies %s (%s), winning your %s (%s)." % (tried_san, opp_lbl, ref_san, ev_str, p_names.get(cap_pc.piece_type, "piece"), ref_pv)
-                        elif motif_txt:
-                            why_wrong = "After %s, %s punishes with %s (%s) — %s" % (tried_san, opp_lbl, ref_san, ev_str, motif_txt)
-                        elif opp_cp >= 150:
-                            why_wrong = "After %s, %s replies %s (%s) and takes a winning attack (%s)." % (tried_san, opp_lbl, ref_san, ev_str, ref_pv)
+                        if lang == "hi":
+                            if sc and sc.pov(opp).is_mate() and (sc.pov(opp).mate() or 0) > 0:
+                                why_wrong = "अगर आप %s चलते हैं, तो %s %s से सीधी चेकमेट बना लेता है।" % (tried_san, opp_lbl, ref_san)
+                            elif opp_cp >= 150:
+                                why_wrong = "अगर आप %s चलते हैं, तो %s %s (%s) चलकर बड़ा फ़ायदा उठा लेता है।" % (tried_san, opp_lbl, ref_san, ev_str)
+                            else:
+                                why_wrong = "अगर आप %s चलते हैं, तो %s %s (%s) से बच निकलता है और बढ़त कम हो जाती है।" % (tried_san, opp_lbl, ref_san, ev_str)
+                        elif lang == "hinglish":
+                            if sc and sc.pov(opp).is_mate() and (sc.pov(opp).mate() or 0) > 0:
+                                why_wrong = "Agar aap %s khelte ho, to %s %s se forced checkmate kar dega." % (tried_san, opp_lbl, ref_san)
+                            elif opp_cp >= 150:
+                                why_wrong = "Agar aap %s khelte ho, to %s %s (%s) se aapko punish kar dega." % (tried_san, opp_lbl, ref_san, ev_str)
+                            else:
+                                why_wrong = "Agar aap %s khelte ho, to %s %s (%s) chal kar bach jayega aur aapka advantage kam ho jayega." % (tried_san, opp_lbl, ref_san, ev_str)
                         else:
-                            why_wrong = "After %s, %s answers %s (%s), letting %s equalize or escape (%s)." % (tried_san, opp_lbl, ref_san, ev_str, opp_lbl, ref_pv)
+                            if sc and sc.pov(opp).is_mate() and (sc.pov(opp).mate() or 0) > 0:
+                                why_wrong = "If you play %s, %s forces checkmate starting with %s." % (tried_san, opp_lbl, ref_san)
+                            elif opp_cp >= 150:
+                                why_wrong = "If you play %s, %s punishes it with %s (%s) and takes over." % (tried_san, opp_lbl, ref_san, ev_str)
+                            else:
+                                why_wrong = "If you play %s, %s escapes with %s (%s) and reduces your advantage." % (tried_san, opp_lbl, ref_san, ev_str)
                 if not why_wrong:
-                    why_wrong = "%s gives %s counterplay or misses the strongest tactical continuation." % (tried_san, opp_lbl)
+                    why_wrong = "%s lets %s off the hook." % (tried_san, opp_lbl)
 
-            # B. Explain WHY the best move works
+            # B. Explain WHY the best move works + 6-ply future narrative
             if best_mv is not None:
                 b_bs = board.copy(stack=False)
                 b_bs.push(best_mv)
                 best_ev = ""
                 if eng is not None and not b_bs.is_game_over():
-                    inf_b = eng.analyse(b_bs, chess.engine.Limit(time=0.14, depth=depth))
+                    inf_b = eng.analyse(b_bs, chess.engine.Limit(time=0.22, depth=depth))
                     if isinstance(inf_b, list):
                         inf_b = inf_b[0]
                     if inf_b.get("score"):
                         best_ev = _format_white_score(inf_b["score"])
-
-                b_motif = ""
-                if chess_classifier is not None:
-                    try:
-                        bms = chess_classifier.detect_tactical_motifs(board, best_mv, b_bs) or []
-                        useful = [m["text"] for m in bms if m.get("id") not in ("check",) and m.get("text")]
-                        if useful:
-                            b_motif = " ".join(useful[:2])
-                    except Exception:
-                        pass
+                    bpv = inf_b.get("pv") or []
+                    if bpv:
+                        future_best_text = _narrate_future_pv(b_bs, bpv, lang=lang, max_plies=6)
 
                 ev_tag = (" (%s)" % best_ev) if best_ev else ""
-                if b_bs.is_checkmate():
-                    why_best = "%s delivers checkmate immediately!" % best_san
-                elif b_motif:
-                    why_best = "%s%s works because: %s" % (best_san, ev_tag, b_motif)
-                elif board.is_capture(best_mv):
-                    cp_p = board.piece_at(best_mv.to_square)
-                    vn = p_names.get(cp_p.piece_type, "piece") if cp_p else "pawn"
-                    why_best = "%s%s cleanly captures the %s and keeps %s in full control." % (best_san, ev_tag, vn, mover_lbl)
+                b_step = _describe_single_step(board, best_mv, lang=lang)
+                if lang == "hi":
+                    why_best = "सही चाल %s%s है — %s।" % (best_san, ev_tag, b_step)
+                elif lang == "hinglish":
+                    why_best = "Best move %s%s hai — %s." % (best_san, ev_tag, b_step)
                 else:
-                    why_best = "%s%s defends key threats and keeps %s's pieces active." % (best_san, ev_tag, mover_lbl)
+                    why_best = "Best move is %s%s — %s." % (best_san, ev_tag, b_step)
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         finally:
@@ -498,10 +598,11 @@ def explain_blunder_attempt(fen_before, tried_uci="", best_uci="", depth=10, tim
         "ok": True,
         "tried_san": tried_san,
         "why_tried_wrong": why_wrong,
+        "future_wrong_text": future_wrong_text,
         "best_san": best_san,
         "why_best_right": why_best,
+        "future_best_text": future_best_text,
         "refutation_uci": ref_uci,
         "refutation_san": ref_san,
         "refutation_pv": ref_pv,
     }
-

@@ -4163,6 +4163,7 @@ try:
             fen_b,
             tried_uci=str(data.get("tried_uci") or ""),
             best_uci=str(data.get("best_uci") or ""),
+            lang=str(data.get("lang") or "en"),
         ))
 
 except Exception as _erc_err:
