@@ -4614,5 +4614,254 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JOHNNY_PHASE4_BLUNDERS_AND_LUX_UI -->
+<!-- JOHNNY_PLAYOUT_AND_EXIT_FIX -->
+<script id="jc-playout-exit-fix-js">
+(function () {
+  var AI_FN_NAMES = ["makeAiMove"];
+  var UI_FN_NAMES = ["updateStatus", "updateMaterial", "updateEvalBar"];
+
+  function callIfFn(name) {
+    try {
+      if (typeof window[name] === "function") {
+        window[name]();
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function clearSelectionAndOverlays() {
+    window.selectedSquare = null;
+    window.currentLegalMoves = [];
+    try { if (typeof selectedSquare !== "undefined") selectedSquare = null; } catch (e) {}
+    try { if (typeof currentLegalMoves !== "undefined") currentLegalMoves = []; } catch (e) {}
+    var svg = document.getElementById("arrow-overlay");
+    if (svg) svg.innerHTML = "";
+    var hl = document.querySelectorAll(".selected-square, .highlight-selected, .legal-dot, .legal-move-dot, .possible-move, .move-dot");
+    for (var i = 0; i < hl.length; i++) {
+      hl[i].classList.remove("selected-square", "highlight-selected");
+    }
+  }
+
+  function resetEvalBarDisplay(scorePct, scoreText) {
+    var pct = (typeof scorePct === "number" && isFinite(scorePct)) ? scorePct : 50;
+    var txt = (scoreText !== undefined && scoreText !== null && String(scoreText).trim() !== "") ? String(scoreText) : "0.0";
+    var fill = document.getElementById("eval-fill");
+    if (fill) {
+      if (fill.style.width && !fill.style.height) fill.style.width = pct + "%";
+      else fill.style.height = pct + "%";
+    }
+    var hFill = document.querySelector(".eval-bar-fill, #eval-bar-fill, #h-eval-fill");
+    if (hFill) hFill.style.width = pct + "%";
+    var botTxt = document.getElementById("eval-text-bottom");
+    var topTxt = document.getElementById("eval-text-top");
+    if (botTxt) botTxt.textContent = (pct >= 50) ? txt : "";
+    if (topTxt) topTxt.textContent = (pct < 50) ? txt : "";
+    var lbls = document.querySelectorAll("#eval-text, #eval-score, .eval-score, .eval-value, #h-eval-text");
+    for (var j = 0; j < lbls.length; j++) lbls[j].textContent = txt;
+  }
+
+  function syncCapturedPiecesDisplay() {
+    var called = false;
+    for (var i = 0; i < UI_FN_NAMES.length; i++) {
+      var nm = UI_FN_NAMES[i];
+      if (/captured|material/i.test(nm) && callIfFn(nm)) called = true;
+    }
+    if (!called) {
+      callIfFn("updateCapturedPieces");
+      callIfFn("updateMaterial");
+      callIfFn("renderCapturedPieces");
+    }
+    /* Safety fallback: if board is back at full 32 pieces, clear any leftover +8 / captured icons */
+    try {
+      if (typeof game !== "undefined" && game && typeof game.fen === "function") {
+        var placement = String(game.fen()).split(" ")[0] || "";
+        var pieceCount = (placement.match(/[pnbrqkPNBRQK]/g) || []).length;
+        if (pieceCount === 32) {
+          var capEls = document.querySelectorAll(
+            "#white-captured, #black-captured, #top-captured, #bottom-captured, .captured-pieces, .captured-box, .material-diff, .material-adv"
+          );
+          for (var c = 0; c < capEls.length; c++) capEls[c].innerHTML = "";
+        }
+      }
+    } catch (e) {}
+  }
+
+  function triggerStockfishMoveNow() {
+    /* 1. Try detected bot/AI move functions from mod_core.js */
+    for (var i = 0; i < AI_FN_NAMES.length; i++) {
+      if (callIfFn(AI_FN_NAMES[i])) return true;
+    }
+    var fallbacks = ["makeAiMove", "makeBotMove", "triggerBotMove", "playBotMove", "requestAiMove", "aiMove"];
+    for (var j = 0; j < fallbacks.length; j++) {
+      if (callIfFn(fallbacks[j])) return true;
+    }
+    /* 2. Direct engine fallback via /deep_eval if no global AI function matched */
+    if (typeof game === "undefined" || !game || (typeof game.game_over === "function" && game.game_over())) return false;
+    var fenNow = game.fen();
+    fetch("/deep_eval", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "fen=" + encodeURIComponent(fenNow) + "&depth=12&time=0.6&mode=local_fast"
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.best_uci || String(d.best_uci).length < 4) return;
+        if (game.fen() !== fenNow) return;
+        var u = String(d.best_uci).trim();
+        var mv = game.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : "q" });
+        if (mv) {
+          if (Array.isArray(window.gameHistory)) {
+            window.gameHistory.push({
+              fen: game.fen(),
+              move: { from: mv.from, to: mv.to },
+              moveObj: mv,
+              soundType: mv.captured ? "capture" : "move",
+              evalScore: (d.score !== undefined ? Number(d.score) : 50),
+              evalText: d.text || "0.0",
+              cp: 0
+            });
+            window.historyIndex = window.gameHistory.length - 1;
+          }
+          if (typeof window.renderBoard === "function") window.renderBoard();
+          if (typeof window.updateStatus === "function") window.updateStatus();
+          syncCapturedPiecesDisplay();
+          if (typeof window.playSoundForMove === "function") window.playSoundForMove(mv);
+          else if (typeof window.playSnd === "function") window.playSnd(mv.captured ? "capture" : "move");
+        }
+      })
+      .catch(function () {});
+    return true;
+  }
+
+  /* A. Real "Play Out vs Stockfish (10-15 Moves)" handler — exits Tactics completely into a real Stockfish game */
+  window.startPlayOutVsStockfish = function () {
+    if (typeof game === "undefined" || !game) return;
+    var playFen = game.fen();
+    if (!playFen) return;
+
+    /* Right after the player solves the puzzle, it's the opponent's (Stockfish's) turn */
+    var turnNow = (typeof game.turn === "function") ? game.turn() : "w";
+    var humanSide = (turnNow === "w") ? "b" : "w";
+
+    /* 1. Close Solved Popup WITHOUT entering Free Analysis */
+    var pop = document.getElementById("jc-solved-popup");
+    if (pop) pop.style.display = "none";
+
+    /* 2. Exit Tactics Mode completely (skipRestore = true so we keep the puzzle's final position) */
+    try {
+      if (typeof window.exitNativeTacticsMode === "function") {
+        window.exitNativeTacticsMode(true);
+      }
+    } catch (e) {}
+
+    document.body.classList.remove("jc-tactics-active", "jc-mygame-active");
+    var hiddenEls = document.querySelectorAll(".jc-tac-hide, .jc-mg-hide");
+    for (var i = 0; i < hiddenEls.length; i++) {
+      hiddenEls[i].classList.remove("jc-tac-hide", "jc-mg-hide");
+    }
+
+    /* 3. Set up clean live Player vs Stockfish match from playFen */
+    clearSelectionAndOverlays();
+    window.activePuzzle = null;
+    window.isAnalysisBranchMode = false;
+    window.gameMode = "pvb";
+    window.playerColor = humanSide;
+    window.currentBoardOrientation = humanSide;
+    window.gameOver = false;
+    window.isGameOver = false;
+    window.isBotThinking = false;
+    window.isReviewMode = false;
+    try { if (typeof isAnalysisBranchMode !== "undefined") isAnalysisBranchMode = false; } catch (e) {}
+    try { if (typeof gameMode !== "undefined") gameMode = "pvb"; } catch (e) {}
+    try { if (typeof playerColor !== "undefined") playerColor = humanSide; } catch (e) {}
+    try { if (typeof currentBoardOrientation !== "undefined") currentBoardOrientation = humanSide; } catch (e) {}
+    try { if (typeof isGameOver !== "undefined") isGameOver = false; } catch (e) {}
+    try { if (typeof gameOver !== "undefined") gameOver = false; } catch (e) {}
+    try { if (typeof isBotThinking !== "undefined") isBotThinking = false; } catch (e) {}
+
+    game.reset();
+    game.load(playFen);
+    window.gameHistory = [{
+      fen: game.fen(),
+      move: null,
+      moveObj: null,
+      soundType: "move",
+      evalScore: 50.0,
+      evalText: "0.0",
+      cp: 0
+    }];
+    window.historyIndex = 0;
+
+    var opTitle = document.getElementById("chessis-op-title");
+    if (opTitle) opTitle.textContent = "⚔️ Play Out vs Stockfish (" + (humanSide === "w" ? "You: White" : "You: Black") + ")";
+
+    if (typeof window.renderBoard === "function") window.renderBoard();
+    if (typeof window.updateStatus === "function") window.updateStatus();
+    syncCapturedPiecesDisplay();
+    if (typeof window.playJohnnyCue === "function") window.playJohnnyCue("start");
+    if (typeof window.showJohnnyAlgoToast === "function") {
+      window.showJohnnyAlgoToast("⚔️ Playing out vs Stockfish! You are " + (humanSide === "w" ? "White" : "Black"), "ok");
+    }
+
+    /* 4. Trigger Stockfish immediately since it is opponent's turn */
+    setTimeout(function () {
+      if (typeof game !== "undefined" && game && game.turn() !== humanSide && !window.isBotThinking) {
+        triggerStockfishMoveNow();
+      }
+    }, 260);
+  };
+
+  /* Capture-phase click interceptor on #j-convert-btn so broken old handler / backdrop NEVER fires */
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("#j-convert-btn") : null;
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+    window.startPlayOutVsStockfish();
+  }, true);
+
+  /* B. Wrap exitNativeTacticsMode so exiting Puzzles NEVER leaves yellow a7, +8 captured, -11.0 eval, or Analysis Mode */
+  function wrapExitTactics() {
+    if (typeof window.exitNativeTacticsMode !== "function" || window.exitNativeTacticsMode._jcCleanWrapped) return;
+    var _origExit = window.exitNativeTacticsMode;
+    window.exitNativeTacticsMode = function (skipRestore) {
+      var res = _origExit.apply(this, arguments);
+      try {
+        clearSelectionAndOverlays();
+        window.isAnalysisBranchMode = false;
+        try { if (typeof isAnalysisBranchMode !== "undefined") isAnalysisBranchMode = false; } catch (e) {}
+        if (!skipRestore && window.gameMode === "pvp") {
+          window.gameMode = "pvb";
+          try { if (typeof gameMode !== "undefined") gameMode = "pvb"; } catch (e) {}
+        }
+        var hiddenEls = document.querySelectorAll(".jc-tac-hide");
+        for (var i = 0; i < hiddenEls.length; i++) hiddenEls[i].classList.remove("jc-tac-hide");
+
+        /* Restore eval bar from restored gameHistory entry (or 0.0 for starting position) */
+        var hRec = (Array.isArray(window.gameHistory) && window.gameHistory[window.historyIndex || 0]) || null;
+        var sc = (hRec && typeof hRec.evalScore === "number") ? hRec.evalScore : 50;
+        var st = (hRec && hRec.evalText) ? hRec.evalText : "0.0";
+        resetEvalBarDisplay(sc, st);
+
+        if (typeof window.renderBoard === "function") window.renderBoard();
+        if (typeof window.updateStatus === "function") window.updateStatus();
+        syncCapturedPiecesDisplay();
+      } catch (e) {}
+      return res;
+    };
+    window.exitNativeTacticsMode._jcCleanWrapped = true;
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", wrapExitTactics);
+  } else {
+    wrapExitTactics();
+  }
+  window.addEventListener("load", wrapExitTactics);
+})();
+</script>
+<!-- END_JOHNNY_PLAYOUT_AND_EXIT_FIX -->
 </body>
 </html>
