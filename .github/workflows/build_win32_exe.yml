@@ -16,6 +16,7 @@ on:
       - 'static/**'
       - 'opening_books/**'
       - 'Chessis_Master_Bundle/**'
+      - 'starter_pack.db'
       - '.github/workflows/build_win32_exe.yml'
 
 jobs:
