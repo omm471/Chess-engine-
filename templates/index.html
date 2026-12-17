@@ -5757,5 +5757,22 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
   }
 </style>
+<script id="jc-desktop-scroll-lock">
+(function () {
+  function lockPortraitDesktopScroll() {
+    if (window.innerWidth >= 780 && window.innerHeight > window.innerWidth) {
+      if (window.scrollX !== 0) window.scrollTo(0, window.scrollY);
+      if (document.documentElement && document.documentElement.scrollLeft) document.documentElement.scrollLeft = 0;
+      if (document.body && document.body.scrollLeft) document.body.scrollLeft = 0;
+    }
+  }
+  window.addEventListener("scroll", function () {
+    if (window.innerWidth >= 780 && window.innerHeight > window.innerWidth && window.scrollX !== 0) {
+      window.scrollTo(0, window.scrollY);
+    }
+  }, { passive: true });
+  setInterval(lockPortraitDesktopScroll, 250);
+})();
+</script>
 </body>
 </html>
