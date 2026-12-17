@@ -1647,12 +1647,14 @@
         document.body.classList.add("jc-tactics-active");
         applyEvalBarVisibility();
 
-        if (opts && opts.mode) {
-            tacticsState.mode = opts.mode;
-            tacticsState.theme = opts.theme || "";
-            var sel = document.getElementById("jc-tac-mode-select");
-            if (sel) sel.value = opts.mode;
+        var nextMode = (opts && opts.mode) ? opts.mode : "rated";
+        tacticsState.mode = nextMode;
+        tacticsState.theme = (opts && opts.theme) ? opts.theme : "";
+        if (nextMode !== "daily") {
+            document.body.classList.remove("jc-daily-mode");
         }
+        var sel = document.getElementById("jc-tac-mode-select");
+        if (sel) sel.value = nextMode;
         syncBadges();
         refreshDashboardInfo();
         pushRatingToBackend(function() {
@@ -1663,7 +1665,10 @@
     window.exitNativeTacticsMode = function(skipRestore) {
         tacticsState.active = false;
         tacticsState.freeAnalysis = false;
+        tacticsState.mode = "rated";
+        tacticsState.theme = "";
         document.body.classList.remove("jc-tactics-active");
+        document.body.classList.remove("jc-daily-mode");
         if (tacticsState.setupTimerId) {
             clearTimeout(tacticsState.setupTimerId);
             tacticsState.setupTimerId = null;
