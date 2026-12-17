@@ -148,20 +148,23 @@ jobs:
       - name: Apply Custom App Icon to Android Res Before Gradle Build
         run: |
           python3 - << 'PYEOF'
-          import os, shutil
+          import os, re, shutil
 
           icon_cands = [
               "android_app/custom_app_icon.webp",
-              "android_app/custom_app_icon.webp",
               "android_app/custom_app_icon.png",
           ]
-          src_img = next((p for p in icon_cands if os.path.isfile(p)), None)
+          src_img = next((p for p in icon_cands if os.path.isfile(p) and os.path.getsize(p) > 0), None)
           if not src_img:
               print("[INFO] No custom icon file found in repo; using existing Android res icon.")
               raise SystemExit(0)
 
+          ext = os.path.splitext(src_img)[1].lower() or ".webp"
           res_root = os.path.join("android_app", "app", "src", "main", "res")
+          os.makedirs(res_root, exist_ok=True)
           replaced = 0
+
+          # 1. Replace existing launcher/icon images across res/
           for dp, dns, fns in os.walk(res_root):
               for fn in fns:
                   low = fn.lower()
@@ -169,17 +172,38 @@ jobs:
                       shutil.copy2(src_img, os.path.join(dp, fn))
                       replaced += 1
 
-          # Ensure mipmap ic_launcher / ic_launcher_round exist across standard densities if missing
-          ext = os.path.splitext(src_img)[1].lower() or ".webp"
+          # 2. Create mipmap-* folders & ic_launcher / ic_launcher_round if missing
           for mm in ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"):
               mm_dir = os.path.join(res_root, mm)
-              if os.path.isdir(mm_dir):
-                  for base_name in ("ic_launcher", "ic_launcher_round"):
-                      target_p = os.path.join(mm_dir, base_name + ext)
-                      shutil.copy2(src_img, target_p)
-                      replaced += 1
+              os.makedirs(mm_dir, exist_ok=True)
+              for old_f in os.listdir(mm_dir):
+                  if old_f.startswith(("ic_launcher.", "ic_launcher_round.")) and not old_f.endswith(ext):
+                      try:
+                          os.remove(os.path.join(mm_dir, old_f))
+                      except OSError:
+                          pass
+              for base_name in ("ic_launcher", "ic_launcher_round"):
+                  shutil.copy2(src_img, os.path.join(mm_dir, base_name + ext))
+                  replaced += 1
 
-          print(f"[OK] Applied custom icon '{src_img}' to {replaced} Android res icon targets.")
+          # 3. Point AndroidManifest.xml android:icon and android:roundIcon to @mipmap/ic_launcher*
+          manifest_p = os.path.join("android_app", "app", "src", "main", "AndroidManifest.xml")
+          if os.path.isfile(manifest_p):
+              m_txt = open(manifest_p, "r", encoding="utf-8").read()
+              if "android:icon=" in m_txt:
+                  m_txt = re.sub(r'android:icon="[^"]+"', 'android:icon="@mipmap/ic_launcher"', m_txt)
+              else:
+                  m_txt = re.sub(r'(<application\b)', r'\1 android:icon="@mipmap/ic_launcher"', m_txt, count=1)
+
+              if "android:roundIcon=" in m_txt:
+                  m_txt = re.sub(r'android:roundIcon="[^"]+"', 'android:roundIcon="@mipmap/ic_launcher_round"', m_txt)
+              else:
+                  m_txt = re.sub(r'(<application\b)', r'\1 android:roundIcon="@mipmap/ic_launcher_round"', m_txt, count=1)
+
+              open(manifest_p, "w", encoding="utf-8").write(m_txt)
+              print("[OK] Updated AndroidManifest.xml icon attributes to @mipmap/ic_launcher*")
+
+          print(f"[OK] Applied '{src_img}' across {replaced} mipmap/res icon files.")
           PYEOF
 
       - name: Build Android Base APK via Gradle + Chaquopy (Python 3.12)
