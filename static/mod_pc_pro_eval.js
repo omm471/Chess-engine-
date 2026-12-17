@@ -20,13 +20,13 @@
         // Low-RAM 1GB 32-bit PC -> safe ladder up to 16; modern phone/PC -> up to 22
         if ((mem > 0 && mem <= 2) || cores <= 2) {
             return [
-                { depth: 8,  time: 0.05 },
+                { depth: 6,  time: 0.02 },
                 { depth: 12, time: 0.22 },
                 { depth: 16, time: 0.70 }
             ];
         }
         return [
-            { depth: 8,  time: 0.04 },
+            { depth: 6,  time: 0.02 },
             { depth: 12, time: 0.18 },
             { depth: 16, time: 0.50 },
             { depth: 20, time: 1.10 }
@@ -353,10 +353,33 @@
 
     // Sync Main Game "Show Eval Bar on Board" setting cleanly (#jc-show-main-eval-bar)
     // Main Board = ON by default; Puzzles = OFF by default (managed by mod_native_tactics.js)
+    function forceMainEvalBarVisible(show) {
+        var targets = [];
+        var w = document.getElementById("eval-wrapper");
+        if (w) targets.push(w);
+        var cList = document.querySelectorAll(".eval-bar-container, .jc-main-eval-bar-target");
+        for (var i = 0; i < cList.length; i++) {
+            if (targets.indexOf(cList[i]) === -1) targets.push(cList[i]);
+        }
+        for (var j = 0; j < targets.length; j++) {
+            var el = targets[j];
+            el.classList.remove("jc-mg-hide");
+            if (show) {
+                el.style.removeProperty("display");
+                el.style.removeProperty("visibility");
+                el.style.removeProperty("opacity");
+                if (window.getComputedStyle && window.getComputedStyle(el).display === "none") {
+                    el.style.setProperty("display", "flex", "important");
+                }
+            } else {
+                el.style.setProperty("display", "none", "important");
+            }
+        }
+    }
+
     function syncMainEvalBarSetting(fromUser) {
         if (document.body && document.body.classList.contains("jc-tactics-active")) return;
         var sel = document.getElementById("jc-show-main-eval-bar") || document.getElementById("setting-eval-bar") || document.getElementById("setting-show-eval");
-        var wrap = document.getElementById("eval-wrapper");
         var isOn = true;
         if (fromUser && sel) {
             isOn = (sel.type === "checkbox") ? !!sel.checked : (String(sel.value).toLowerCase() !== "off");
@@ -370,15 +393,12 @@
             if (isOn) document.body.classList.remove("jc-hide-main-eval-bar");
             else document.body.classList.add("jc-hide-main-eval-bar");
         }
-        if (wrap) {
-            wrap.classList.remove("jc-mg-hide");
-            wrap.style.removeProperty("display");
-            if (isOn) {
-                if (typeof updateEvalBar === "function" && typeof historyIndex === "number") updateEvalBar(historyIndex);
-                runProgressiveEvalForCurrentPos();
-            } else {
-                cancelProgressiveEval();
-            }
+        forceMainEvalBarVisible(isOn);
+        if (isOn) {
+            if (typeof updateEvalBar === "function" && typeof historyIndex === "number") updateEvalBar(historyIndex);
+            runProgressiveEvalForCurrentPos();
+        } else {
+            cancelProgressiveEval();
         }
     }
     document.addEventListener("change", function (e) {
