@@ -145,6 +145,43 @@ jobs:
           PYEOF
           ls -lh android_app/app/src/main/assets/
 
+      - name: Apply Custom App Icon to Android Res Before Gradle Build
+        run: |
+          python3 - << 'PYEOF'
+          import os, shutil
+
+          icon_cands = [
+              "android_app/custom_app_icon.webp",
+              "android_app/custom_app_icon.webp",
+              "android_app/custom_app_icon.png",
+          ]
+          src_img = next((p for p in icon_cands if os.path.isfile(p)), None)
+          if not src_img:
+              print("[INFO] No custom icon file found in repo; using existing Android res icon.")
+              raise SystemExit(0)
+
+          res_root = os.path.join("android_app", "app", "src", "main", "res")
+          replaced = 0
+          for dp, dns, fns in os.walk(res_root):
+              for fn in fns:
+                  low = fn.lower()
+                  if low.endswith((".png", ".jpg", ".jpeg", ".webp")) and ("ic_launcher" in low or "icon" in low):
+                      shutil.copy2(src_img, os.path.join(dp, fn))
+                      replaced += 1
+
+          # Ensure mipmap ic_launcher / ic_launcher_round exist across standard densities if missing
+          ext = os.path.splitext(src_img)[1].lower() or ".webp"
+          for mm in ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"):
+              mm_dir = os.path.join(res_root, mm)
+              if os.path.isdir(mm_dir):
+                  for base_name in ("ic_launcher", "ic_launcher_round"):
+                      target_p = os.path.join(mm_dir, base_name + ext)
+                      shutil.copy2(src_img, target_p)
+                      replaced += 1
+
+          print(f"[OK] Applied custom icon '{src_img}' to {replaced} Android res icon targets.")
+          PYEOF
+
       - name: Build Android Base APK via Gradle + Chaquopy (Python 3.12)
         run: |
           export CHAQUO_BUILD_PYTHON=$(which python3)
