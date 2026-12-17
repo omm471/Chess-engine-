@@ -264,6 +264,7 @@
         if (t) t.value = tacticsState.tier || "";
         if (b) b.value = tacticsState.band || "";
         if (r) r.checked = !!tacticsState.ratedPractice;
+        if (document.body) document.body.classList.toggle("jc-daily-mode", tacticsState.mode === "daily");
         var m = tacticsState.mode;
         var special = (m === "daily" || m === "rush_3m");
         var manual = !special && (m === "theme" || !!tacticsState.tier || !!tacticsState.band);
