@@ -85,6 +85,41 @@ jobs:
           fi
           ls -lh engines/stockfish.exe
 
+      - name: Compile 32-bit Static Fairy-Stockfish LargeBoard (Pentium / Win7 Safe)
+        shell: msys2 {0}
+        run: |
+          set -e
+          mkdir -p engines
+          if [ ! -f "engines/fairy-stockfish.exe" ]; then
+            echo "=== Downloading Fairy-Stockfish master source from GitHub ==="
+            rm -rf /tmp/fsf_src.tar.gz /tmp/fsf_extract
+            curl -L --fail --retry 3 -o /tmp/fsf_src.tar.gz "https://github.com/fairy-stockfish/Fairy-Stockfish/archive/refs/heads/master.tar.gz"
+            mkdir -p /tmp/fsf_extract
+            tar -xzf /tmp/fsf_src.tar.gz -C /tmp/fsf_extract
+            SRC_DIR=$(find /tmp/fsf_extract -maxdepth 2 -type d -name "src" | head -n 1)
+            if [ -z "$SRC_DIR" ]; then
+              echo "ERROR: src directory not found in Fairy-Stockfish archive"
+              exit 1
+            fi
+
+            cd "$SRC_DIR"
+            sed -i 's/-flto[^ ]*//g' Makefile
+
+            echo "Compiling 32-bit static Fairy-Stockfish LargeBoard (ARCH=x86-32)..."
+            if ! make -j$(nproc) build ARCH=x86-32 COMP=mingw CXX=g++ largeboards=yes EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"; then
+              echo "x86-32 Fairy-Stockfish failed, retrying with general-32..."
+              make clean || true
+              make -j$(nproc) build ARCH=general-32 COMP=mingw CXX=g++ largeboards=yes EXTRACXXFLAGS="-include cstdint -fno-strict-aliasing" EXTRALDFLAGS="-static -static-libgcc -static-libstdc++"
+            fi
+
+            strip stockfish.exe || true
+            cp -f stockfish.exe "$OLDPWD/engines/fairy-stockfish.exe"
+            cd "$OLDPWD"
+          else
+            echo "Using repository engines/fairy-stockfish.exe"
+          fi
+          ls -lh engines/fairy-stockfish.exe
+
       - name: Install Python 3.7.9 (32-bit x86 for Windows 7 Compatibility)
         shell: powershell
         run: |
@@ -132,7 +167,16 @@ jobs:
             'print("Test move:", res.move.uci())',
             'assert res.move is not None',
             'eng.quit()',
-            'print("Stockfish 32-bit python-chess UCI check PASSED!")'
+            'fsf = os.path.abspath(os.path.join("engines", "fairy-stockfish.exe"))',
+            'assert os.path.isfile(fsf) and os.path.getsize(fsf) > 200000, "Missing fairy-stockfish.exe"',
+            'feng = chess.engine.SimpleEngine.popen_uci(fsf, timeout=15.0)',
+            'feng.configure({"Use NNUE": False})',
+            'print("Fairy Engine ID:", feng.id.get("name"))',
+            'fres = feng.play(chess.Board("kqqqqqqq/qqqqqqqq/1q6/8/8/1Q6/QQQQQQQQ/KQQQQQQQ w - - 0 1"), chess.engine.Limit(time=0.2))',
+            'print("Fairy 34-piece test move:", fres.move.uci())',
+            'assert fres.move is not None',
+            'feng.quit()',
+            'print("Stockfish + Fairy-Stockfish 32-bit UCI checks PASSED!")'
           )
           Set-Content -Path "verify_sf.py" -Value $checkLines -Encoding ASCII
           & $PY verify_sf.py
