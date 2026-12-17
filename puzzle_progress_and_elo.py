@@ -7,6 +7,22 @@ IMPORTANT: this module only ever writes PUZZLE rating (user_puzzle_tracker.db an
 legacy puzzle_elo columns). It never touches the Main Game Elo store.
 """
 import os, json, sqlite3, threading, time
+
+_JC_WAL = {}
+
+
+def _jc_connect():  # JC_P4_PHASE4: busy_timeout + WAL (once) for the tracker DB
+    conn = sqlite3.connect(TRACKER_DB, timeout=10.0)
+    try:
+        conn.execute("PRAGMA busy_timeout=8000")
+        if TRACKER_DB not in _JC_WAL:
+            _r = conn.execute("PRAGMA journal_mode=WAL").fetchone()
+            _JC_WAL[TRACKER_DB] = bool(_r and str(_r[0]).lower() == "wal")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA cache_size=-1024")
+    except Exception:
+        pass
+    return conn
 from adaptive_chess_algorithm import (
     get_play_mode, record_adaptive_puzzle, get_adaptive_summary,
     recommend_next_puzzle_plan, rate_puzzle_attempt, is_in_review_queue,
@@ -100,7 +116,7 @@ def _init_db():
     if _READY["path"] == TRACKER_DB and os.path.isfile(TRACKER_DB):
         return
     with _LOCK:
-        conn = sqlite3.connect(TRACKER_DB, timeout=10)
+        conn = _jc_connect()
         try:
             cur = conn.cursor()
             cur.execute("""
@@ -291,7 +307,7 @@ def set_puzzle_rating_seed(new_elo):
         r = 400
     now = int(time.time())
     with _LOCK:
-        conn = sqlite3.connect(TRACKER_DB, timeout=10)
+        conn = _jc_connect()
         try:
             cur = conn.cursor()
             cur.execute("""
@@ -339,7 +355,7 @@ def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manua
     now = int(time.time())
 
     with _LOCK:
-        conn = sqlite3.connect(TRACKER_DB, timeout=10)
+        conn = _jc_connect()
         try:
             cur = conn.cursor()
             already_solved = False
@@ -455,7 +471,7 @@ def get_progress_stats(active_track=None, active_band=None, active_rating=None):
     b_counts = totals.get("bands", {})
     total_all = int(totals.get("total", 0))
 
-    conn = sqlite3.connect(TRACKER_DB, timeout=10)
+    conn = _jc_connect()
     try:
         cur = conn.cursor()
         cur.execute("SELECT track, COUNT(*) FROM solved_puzzles GROUP BY track")
@@ -628,7 +644,7 @@ def register_progress_and_elo_hooks(app):
     @app.route("/api/algo/plan", methods=["GET"])
     def api_algo_plan():
         _init_db()
-        conn = sqlite3.connect(TRACKER_DB, timeout=10)
+        conn = _jc_connect()
         try:
             row = _read_rating_row(conn.cursor())
         finally:

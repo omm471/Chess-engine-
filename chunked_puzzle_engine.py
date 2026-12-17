@@ -173,6 +173,11 @@ class ChunkedPuzzleEngine(object):
     def _uconn(self):
         conn = sqlite3.connect(self.user_db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
+        try:  # JC_P4_PHASE4
+            conn.execute("PRAGMA busy_timeout=8000")
+            conn.execute("PRAGMA synchronous=NORMAL")
+        except Exception:
+            pass
         return conn
 
     def _init_user_db(self):
@@ -380,9 +385,15 @@ class ChunkedPuzzleEngine(object):
     def _is_guest(self):
         try:
             from adaptive_chess_algorithm import get_play_mode
-            return get_play_mode() == "guest"
         except Exception:
-            return False
+            return False  # Brain module genuinely absent -> legacy behaviour
+        for _i in range(3):
+            try:
+                return get_play_mode() == "guest"
+            except Exception:
+                import time as _tm
+                _tm.sleep(0.05)
+        return True  # JC_P4: FAIL CLOSED (cannot prove Serious mode => never write Glicko/progress)
 
     def _raw_profile(self):
         conn = self._uconn()

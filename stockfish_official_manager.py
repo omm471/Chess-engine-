@@ -58,32 +58,65 @@ def find_active_stockfish_binary():
     return ""
 
 
+_PROBE_CACHE = {}
+_INFO_CACHE = {"t": 0.0, "v": None}  # JC_P4_PHASE4
+
+
 def probe_uci_id_name(bin_path):
+    """Ask the binary for 'id name'. Cached per (path, mtime); the child is ALWAYS reaped (no leaked engines)."""
     if not bin_path or not os.path.isfile(bin_path):
         return "Stockfish"
     try:
+        key = (bin_path, os.path.getmtime(bin_path))
+    except Exception:
+        key = (bin_path, 0)
+    if key in _PROBE_CACHE:
+        return _PROBE_CACHE[key]
+    name = "Stockfish"
+    p = None
+    try:
+        kw = {}
+        if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW
         p = subprocess.Popen(
             [bin_path],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             universal_newlines=True,
+            **kw
         )
         out, _ = p.communicate("uci\nquit\n", timeout=3)
         for ln in (out or "").splitlines():
             if ln.startswith("id name "):
-                return ln[len("id name "):].strip()
+                name = ln[len("id name "):].strip()
+                break
     except Exception:
         pass
-    return "Stockfish"
+    finally:
+        if p is not None:
+            try:
+                if p.poll() is None:
+                    p.kill()
+                p.wait()
+            except Exception:
+                pass
+    if name != "Stockfish":
+        _PROBE_CACHE.clear()
+        _PROBE_CACHE[key] = name
+    return name
 
 
 def get_real_engine_info():
+    import time as _t
+    now = _t.time()
+    if _INFO_CACHE["v"] is not None and (now - _INFO_CACHE["t"]) < 60.0:
+        return dict(_INFO_CACHE["v"])
     bpath = find_active_stockfish_binary()
     id_name = probe_uci_id_name(bpath)
     ram_gb = get_system_ram_gb()
     cores = os.cpu_count() or 2
-    return {
+    val = {
         "ok": True,
         "id_name": id_name,
         "binary_path": bpath,
@@ -92,6 +125,9 @@ def get_real_engine_info():
         "is_low_ram": (ram_gb <= 2.2),
         "is_windows": (os.name == "nt"),
     }
+    _INFO_CACHE["t"] = now
+    _INFO_CACHE["v"] = val
+    return dict(val)
 
 
 def register_stockfish_official_routes(app):

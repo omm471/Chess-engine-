@@ -310,8 +310,20 @@ def rate_puzzle_attempt(rating, rd, vol, solved, hint_count, puzzle_rating,
 # --------------------------------------------------------------------------
 # SQLite schema + safe migrations
 # --------------------------------------------------------------------------
-def _connect():
-    conn = sqlite3.connect(BRAIN_DB, timeout=10)
+_WAL_DONE = {}
+
+
+def _connect():  # JC_P4_PHASE4: busy_timeout + WAL (once) + light cache
+    conn = sqlite3.connect(BRAIN_DB, timeout=10.0)
+    try:
+        conn.execute("PRAGMA busy_timeout=8000")
+        if BRAIN_DB not in _WAL_DONE:
+            _r = conn.execute("PRAGMA journal_mode=WAL").fetchone()
+            _WAL_DONE[BRAIN_DB] = bool(_r and str(_r[0]).lower() == "wal")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA cache_size=-1024")
+    except Exception:
+        pass
     return conn
 
 
@@ -331,7 +343,7 @@ def _init_brain():
     if _READY["path"] == BRAIN_DB and os.path.isfile(BRAIN_DB):
         return
     with _LOCK:
-        conn = sqlite3.connect(BRAIN_DB, timeout=10)
+        conn = _connect()
         try:
             cur = conn.cursor()
             cur.execute("""
@@ -1140,7 +1152,7 @@ def save_game_blunder_puzzles(game_sig, meta, items):
     g_res = str((meta or {}).get("game_result") or "*")[:20]
     played_at = str((meta or {}).get("played_at") or "")[:40]
 
-    conn = sqlite3.connect(BRAIN_DB, timeout=10)
+    conn = _connect()
     saved = 0
     try:
         _ensure_game_blunders_table(conn)
@@ -1179,7 +1191,7 @@ def save_game_blunder_puzzles(game_sig, meta, items):
 
 def get_game_blunder_folders(limit_games=25):
     _init_brain()
-    conn = sqlite3.connect(BRAIN_DB, timeout=10)
+    conn = _connect()
     conn.row_factory = sqlite3.Row
     try:
         _ensure_game_blunders_table(conn)
@@ -1241,7 +1253,7 @@ def mark_game_blunder_solved(blunder_id):
     if get_play_mode() == "guest":
         return {"ok": True, "guest_mode": True}
     _init_brain()
-    conn = sqlite3.connect(BRAIN_DB, timeout=10)
+    conn = _connect()
     try:
         _ensure_game_blunders_table(conn)
         conn.execute("UPDATE game_blunder_puzzles SET solved = 1 WHERE id = ?", (int(blunder_id),))

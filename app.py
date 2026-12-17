@@ -363,6 +363,76 @@ PRESET_NAMES = {
 MAX_SAFE_HASH = 256
 MAX_SAFE_THREADS = 4
 
+# === JC_P4_HW_CAPS ===  (JC_P4_PHASE4)
+_JC_RAM_CACHE = {}
+
+
+def _jc_total_ram_gb():
+    """Physical RAM in GB (Termux /proc/meminfo or Windows GlobalMemoryStatusEx). Cached."""
+    if "gb" in _JC_RAM_CACHE:
+        return _JC_RAM_CACHE["gb"]
+    gb = 4.0
+    try:
+        if os.path.isfile("/proc/meminfo"):
+            with open("/proc/meminfo", "r") as _mf:
+                for _ln in _mf:
+                    if _ln.startswith("MemTotal:"):
+                        gb = int(_ln.split()[1]) / (1024.0 * 1024.0)
+                        break
+        elif os.name == "nt":
+            import ctypes
+
+            class _JC_MEMSTAT(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+            _st = _JC_MEMSTAT()
+            _st.dwLength = ctypes.sizeof(_JC_MEMSTAT)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(_st))
+            if _st.ullTotalPhys:
+                gb = _st.ullTotalPhys / (1024.0 ** 3)
+    except Exception:
+        pass
+    _JC_RAM_CACHE["gb"] = gb
+    return gb
+
+
+def _jc_hw_caps():
+    """(max_threads, max_hash_mb, tier) by RAM. low<=2.2GB (Win7 1GB PC), mid<=4.5, high<=6.5, xl (8GB phones)."""
+    try:
+        ov = float(os.environ.get("JOHNNY_RAM_GB", "") or 0)
+    except Exception:
+        ov = 0.0
+    gb = ov if ov > 0 else _jc_total_ram_gb()
+    try:
+        cores = max(1, int(os.environ.get("JOHNNY_CORES", "") or os.cpu_count() or 1))
+    except Exception:
+        cores = 1
+    if gb <= 2.2:
+        return (1 if gb <= 1.2 else min(2, cores)), 16, "low"
+    if gb <= 4.5:
+        return min(2, cores), 64, "mid"
+    if gb <= 6.5:
+        return min(MAX_SAFE_THREADS, cores), MAX_SAFE_HASH, "high"
+    return max(1, min(8, cores)), 512, "xl"
+
+
+def _jc_safe_int(v, default):
+    try:
+        return int(float(v))
+    except Exception:
+        return default
+
+
+def _jc_clamp_hw(threads, hash_mb):
+    mt, mh, _tier = _jc_hw_caps()
+    return max(1, min(mt, _jc_safe_int(threads, 1))), max(16, min(mh, _jc_safe_int(hash_mb, 32)))
+# === END_JC_P4_HW_CAPS ===
+
 engine_state = {
     "path": DEFAULT_ENGINE_PATH,
     "protocol": "uci",
@@ -380,8 +450,9 @@ if os.path.exists(HW_CONFIG_FILE):
     try:
         with open(HW_CONFIG_FILE, 'r', encoding='utf-8') as f:
             saved_hw = json.load(f)
-            engine_state["hash"] = min(MAX_SAFE_HASH, max(16, int(saved_hw.get("hash", 32))))
-            engine_state["threads"] = min(MAX_SAFE_THREADS, max(1, int(saved_hw.get("threads", 1))))
+            _jc_t0, _jc_h0 = _jc_clamp_hw(saved_hw.get("threads", 1), saved_hw.get("hash", 32))
+            engine_state["hash"] = _jc_h0
+            engine_state["threads"] = _jc_t0
             engine_state["use_nnue"] = bool(saved_hw.get("use_nnue", False))
             saved_path = saved_hw.get("path", "")
             if saved_path:
@@ -498,34 +569,72 @@ def apply_hardware_settings_to_engine():
         )
         engine_state["threads"] = safe_t
         engine_state["hash"] = safe_h
+    # JC_P4_HW_APPLY: RAM-tier caps (replaces blanket 16MB Hash), per-option isolation, honest reporting
+    _t_cap, _h_cap, _tier = _jc_hw_caps()
+    _ct, _ch = _jc_clamp_hw(engine_state.get("threads", 1), engine_state.get("hash", 32))
+    engine_state["threads"] = _ct
+    engine_state["hash"] = _ch
     if engine is None:
         save_hw_config()
         return applied
+    errors = {}
     try:
         opts = engine.options
-        for t_key in ["Threads", "Number of Threads", "cores"]:
-            if t_key in opts:
+    except Exception:
+        opts = {}
+    for t_key in ["Threads", "Number of Threads", "cores"]:
+        if t_key in opts:
+            try:
                 t_opt = opts[t_key]
-                max_t = min(MAX_SAFE_THREADS, getattr(t_opt, 'max', MAX_SAFE_THREADS) or MAX_SAFE_THREADS)
+                max_t = min(_t_cap, getattr(t_opt, 'max', _t_cap) or _t_cap)
                 t_val = max(1, min(max_t, int(engine_state["threads"])))
                 engine.configure({t_key: t_val})
                 applied["Threads"] = t_val
                 engine_state["threads"] = t_val
-                break
-        if "Hash" in opts:
+            except Exception as _te:
+                errors["Threads"] = str(_te)
+            break
+    if "Hash" in opts:
+        try:
             h_opt = opts["Hash"]
-            max_h = min(MAX_SAFE_HASH, getattr(h_opt, 'max', MAX_SAFE_HASH) or MAX_SAFE_HASH)
+            max_h = min(_h_cap, getattr(h_opt, 'max', _h_cap) or _h_cap)
             h_val = max(16, min(max_h, int(engine_state["hash"])))
-            engine.configure({"Hash": min(int(h_val), 16)})
+            if _tier == "low":
+                # 1GB / <=2GB Win7: hard 16MB so Stockfish can never starve the OS
+                engine.configure({"Hash": min(int(h_val), 16)})
+                h_val = min(int(h_val), 16)
+            else:
+                engine.configure({"Hash": int(h_val)})
             applied["Hash"] = h_val
             engine_state["hash"] = h_val
-        if "Use NNUE" in opts:
+        except Exception as _he:
+            errors["Hash"] = str(_he)
+    if "Use NNUE" in opts:
+        try:
             engine.configure({"Use NNUE": bool(engine_state["use_nnue"])})
             applied["Use NNUE"] = bool(engine_state["use_nnue"])
-    except Exception:
-        pass
+        except Exception as _ne:
+            errors["Use NNUE"] = str(_ne)
+    engine_state["applied_hw"] = {"applied": dict(applied), "errors": errors, "tier": _tier, "caps": [_t_cap, _h_cap]}
+    engine_state["_hw_sig"] = _jc_hw_sig()
     save_hw_config()
     return applied
+
+
+def _jc_hw_sig():
+    return (id(engine), engine_state.get("threads"), engine_state.get("hash"), bool(engine_state.get("use_nnue")))
+
+
+def _jc_reassert_user_hw(opts=None):
+    """Re-apply the user's Threads/Hash/Use NNUE ONLY if the engine process was replaced/changed."""
+    try:
+        if engine is None or engine_state.get("protocol") != "uci":
+            return
+        if engine_state.get("_hw_sig") == _jc_hw_sig():
+            return
+        apply_hardware_settings_to_engine()
+    except Exception:
+        pass
 
 
 def _boot_initial_engine():
@@ -2477,24 +2586,9 @@ def ai_move():
                     except Exception:
                         pass
 
-            # For full-strength Engine Mode (Stockfish 19), ensure NNUE ON (non-low-spec) & full depth!
-            if is_uci and int(level) >= 2500:
-                _low_pc = False
-                if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
-                    _st, _sh, _mm = custom_personality_engine.clamp_safe_engine_resources(2, 64, dual_engine=True)
-                    _low_pc = bool(_mm.get("low_spec_pc", False))
-                    try:
-                        _ucfg = {}
-                        if "Use NNUE" in opts and not _low_pc:
-                            _ucfg["Use NNUE"] = True
-                        if "Threads" in opts and not _low_pc:
-                            _ucfg["Threads"] = _st
-                        if "Hash" in opts and not _low_pc:
-                            _ucfg["Hash"] = _sh
-                        if _ucfg:
-                            engine.configure(_ucfg)
-                    except Exception:
-                        pass
+            # JC_P4_HW_PER_MOVE: honour the user's Threads/Hash/Use NNUE at every level (re-applied only if engine changed)
+            if is_uci:
+                _jc_reassert_user_hw(opts)
             rem_ai_raw = request.form.get('remaining_ms', '')
             inc_ai_raw = request.form.get('increment_ms', '0')
             is_inf_ai = str(request.form.get('is_infinite', 'true')).lower() not in ('0', 'false', 'off')
@@ -2626,6 +2720,7 @@ def evaluate_position():
                 if engine_state["protocol"] != "uci":
                     ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
                 _reset_analysis_strength(engine)
+                _jc_reassert_user_hw()
                 use_mpv = 2 if (want_mpv2 and "MultiPV" in engine.options) else 1
                 try:
                     raw_info = engine.analyse(board, chess.engine.Limit(time=req_time, depth=req_depth), multipv=use_mpv)
@@ -2702,6 +2797,7 @@ def multipv():
                 if engine_state["protocol"] != "uci":
                     ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, "sf15")
                 _reset_analysis_strength(engine)
+                _jc_reassert_user_hw()
                 supports_mpv = "MultiPV" in engine.options
                 try:
                     info = engine.analyse(
@@ -3274,6 +3370,8 @@ def classify_single_move():
 # boosts the matching puzzle themes. Zero effect in Guest mode; never breaks the review.
 # ============================================================================
 _LOGGED_GAME_SIGS = []
+import threading as _jc_thr  # JC_P4_PHASE4
+_LOGGED_SIGS_LOCK = _jc_thr.Lock()
 _MOTIF_KEYWORDS = (
     ("back-rank", "backRankMate"), ("back rank", "backRankMate"), ("smother", "smotheredMate"),
     ("fork", "fork"), ("double attack", "fork"), ("skewer", "skewer"), ("pin", "pin"),
@@ -3578,9 +3676,18 @@ def _post_game_review_to_algo(in_moves, out_moves, payload, white_elo, black_elo
     if not str(player_color).strip():
         return {"skipped": "player_color_missing"}
     sig = _game_signature(in_moves, player_color)
-    if sig in _LOGGED_GAME_SIGS:
-        return {"skipped": "already_logged"}
-    phase, motifs, blunders, weak = _collect_serious_game_feedback(in_moves, out_moves, player_color)
+    with _LOGGED_SIGS_LOCK:  # JC_P4: reserve atomically BEFORE posting (closes double-log race)
+        if sig in _LOGGED_GAME_SIGS:
+            return {"skipped": "already_logged"}
+        _LOGGED_GAME_SIGS.append(sig)
+        del _LOGGED_GAME_SIGS[:-200]
+    try:
+        phase, motifs, blunders, weak = _collect_serious_game_feedback(in_moves, out_moves, player_color)
+    except Exception:
+        with _LOGGED_SIGS_LOCK:
+            if sig in _LOGGED_GAME_SIGS:
+                _LOGGED_GAME_SIGS.remove(sig)
+        raise
     user_white = str(player_color).strip().lower().startswith("w")
     opp_elo = black_elo if user_white else white_elo
     body = {
@@ -3595,9 +3702,11 @@ def _post_game_review_to_algo(in_moves, out_moves, payload, white_elo, black_elo
         resp = app.test_client().post('/api/algo/log_game', json=body)
         data = resp.get_json(silent=True) or {}
     except Exception as exc:
+        with _LOGGED_SIGS_LOCK:
+            if sig in _LOGGED_GAME_SIGS:
+                _LOGGED_GAME_SIGS.remove(sig)
         return {"skipped": "post_failed", "error": str(exc)}
-    _LOGGED_GAME_SIGS.append(sig)
-    del _LOGGED_GAME_SIGS[:-200]
+    # (sig already reserved under _LOGGED_SIGS_LOCK above)
     try:
         from datetime import datetime as _dt_gb
         from adaptive_chess_algorithm import save_game_blunder_puzzles as _save_gb
@@ -3662,9 +3771,9 @@ def classify_whole_game():
 def update_engine():
     _bump_analysis_epoch()
     if 'hash' in request.form:
-        engine_state["hash"] = min(MAX_SAFE_HASH, max(16, int(request.form.get('hash', 32))))
+        engine_state["hash"] = _jc_clamp_hw(engine_state.get("threads", 1), request.form.get('hash', 32))[1]
     if 'threads' in request.form:
-        engine_state["threads"] = min(MAX_SAFE_THREADS, max(1, int(request.form.get('threads', 1))))
+        engine_state["threads"] = _jc_clamp_hw(request.form.get('threads', 1), engine_state.get("hash", 32))[0]
     if 'use_nnue' in request.form:
         engine_state["use_nnue"] = (str(request.form.get('use_nnue')).lower() in ['true', 'on', '1'])
     with engine_lock:
@@ -4287,6 +4396,20 @@ try:
 except Exception as _sfm_err:
     print("[StockfishOfficial] Hook warning:", _sfm_err)
 # === END_JOHNNY_OFFICIAL_SF_ROUTES ===
+
+
+# === JC_P4_APPLIED_HW_ROUTE ===
+@app.route("/api/engine/applied_hw", methods=["GET"])
+def api_engine_applied_hw():
+    mt, mh, tier = _jc_hw_caps()
+    return jsonify({
+        "ok": True, "tier": tier, "ram_gb": round(_jc_total_ram_gb(), 1),
+        "caps": {"threads": mt, "hash_mb": mh},
+        "selected": {"threads": engine_state.get("threads"), "hash_mb": engine_state.get("hash"),
+                     "use_nnue": bool(engine_state.get("use_nnue"))},
+        "applied_hw": engine_state.get("applied_hw") or {},
+    })
+# === END_JC_P4_APPLIED_HW_ROUTE ===
 
 
 def _jc_real_startup_engine(fallback=''):

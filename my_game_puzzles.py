@@ -35,9 +35,34 @@ _PIECE_NAMES = {
 _PIECE_VAL = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
 
 
+_INIT_DONE = {}
+_WAL_READY = {}
+DEFAULT_FOLDER_GAMES = 80  # JC_P4_PHASE4: bounded payload; older games live in the Marathon queue
+
+
+def _safe_int(v, default=0):
+    try:
+        return int(float(v))
+    except Exception:
+        return default
+
+
+def _truthy(v):
+    return str(v if v is not None else "").strip().lower() not in ("", "0", "false", "no", "off", "none", "null")
+
+
 def _conn():
-    c = sqlite3.connect(DB_PATH)
+    c = sqlite3.connect(DB_PATH, timeout=10)
     c.row_factory = sqlite3.Row
+    try:
+        c.execute("PRAGMA busy_timeout=8000")
+        if DB_PATH not in _WAL_READY:
+            row = c.execute("PRAGMA journal_mode=WAL").fetchone()
+            _WAL_READY[DB_PATH] = bool(row and str(row[0]).lower() == "wal")
+        c.execute("PRAGMA synchronous=NORMAL")
+        c.execute("PRAGMA cache_size=-1024")
+    except Exception:
+        pass
     return c
 
 
@@ -54,6 +79,8 @@ def _extract_best_from_text(txt):
 
 
 def init_db():
+    if _INIT_DONE.get(DB_PATH) and os.path.isfile(DB_PATH):
+        return
     c = _conn()
     try:
         c.execute(
@@ -80,6 +107,20 @@ def init_db():
         )
         c.execute("CREATE INDEX IF NOT EXISTS idx_mgp_sig ON my_game_puzzles(game_sig)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_mgp_solved ON my_game_puzzles(solved, id)")
+        # JC_P4: collapse legacy duplicates (keep earliest row, keep solved flag), then enforce uniqueness
+        dup = c.execute(
+            "SELECT 1 FROM my_game_puzzles GROUP BY game_sig, move_number, fen HAVING COUNT(*) > 1 LIMIT 1"
+        ).fetchone()
+        if dup:
+            c.execute(
+                "UPDATE my_game_puzzles SET solved=1 WHERE id IN ("
+                "SELECT MIN(id) FROM my_game_puzzles GROUP BY game_sig, move_number, fen HAVING MAX(solved)=1)"
+            )
+            c.execute(
+                "DELETE FROM my_game_puzzles WHERE id NOT IN ("
+                "SELECT MIN(id) FROM my_game_puzzles GROUP BY game_sig, move_number, fen)"
+            )
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_mgp_uniq ON my_game_puzzles(game_sig, move_number, fen)")
         cols = [r[1] for r in c.execute("PRAGMA table_info(my_game_puzzles)").fetchall()]
         for col_name in ("fen_before_opp", "opp_move_uci", "opp_move_san"):
             if col_name not in cols:
@@ -98,6 +139,7 @@ def init_db():
             if bs:
                 c.execute("UPDATE my_game_puzzles SET best_san=? WHERE id=?", (bs, r["id"]))
         c.commit()
+        _INIT_DONE[DB_PATH] = True
     finally:
         c.close()
 
@@ -231,6 +273,8 @@ def _resolve_opp_setup_move(req_moves, resp_moves, idx, target_fen, opp_turn_cha
         except Exception:
             pass
 
+    if chess is None and fen_before_opp and (opp_uci or opp_san):
+        return fen_before_opp, opp_uci, opp_san
     return "", "", ""
 
 
@@ -238,10 +282,12 @@ def save_from_classify_result(req_data, resp_data):
     """Extract Blunder, Mistake, Miss & Inaccuracy moves of the human player and save as playable puzzles."""
     if not isinstance(req_data, dict) or not isinstance(resp_data, dict):
         return 0
-    if not req_data.get("log_serious"):
+    if not _truthy(req_data.get("log_serious")):
         return 0
-    algo_log = resp_data.get("algo_log") or {}
-    if isinstance(algo_log, dict) and algo_log.get("skipped") == "guest_mode":
+    algo_log = resp_data.get("algo_log")
+    # JC_P4 GUEST ISOLATION: only a game the Serious-mode Brain really accepted may create puzzles.
+    # (guest_mode, disabled_by_client, already_logged, post_failed, hook_error, missing log... => nothing saved)
+    if not isinstance(algo_log, dict) or algo_log.get("skipped") or algo_log.get("ok") is not True:
         return 0
 
     p_color = str(req_data.get("player_color") or "").strip().lower()
@@ -262,10 +308,10 @@ def save_from_classify_result(req_data, resp_data):
     if not resp_moves:
         return 0
 
-    opp_elo = int(
+    opp_elo = _safe_int(
         req_data.get("opponent_elo")
         or (req_data.get("black_elo") if p_color == "white" else req_data.get("white_elo"))
-        or 0
+        or 0, 0
     )
     opp_name = str(req_data.get("opponent_name") or "").strip()
     if not opp_name:
@@ -280,7 +326,7 @@ def save_from_classify_result(req_data, resp_data):
 
     sig_seed = p_color + "|" + opp_name + "|" + result + "|" + "|".join(
         str((m.get("san") or m.get("move") or m.get("uci") or "") if isinstance(m, dict) else m)
-        for m in req_moves[:12]
+        for m in req_moves
     )
     game_sig = hashlib.sha1(sig_seed.encode("utf-8", errors="ignore")).hexdigest()[:16]
 
@@ -335,28 +381,29 @@ def save_from_classify_result(req_data, resp_data):
                 best_san = _extract_best_from_text(expl)
             best_uci = str(mv.get("best_uci") or mv.get("best_move_uci") or "").strip()
             motif = str(mv.get("motif") or mv.get("theme") or mv.get("concept") or "").strip()
-            move_num = int(mv.get("move_number") or mv.get("move_no") or (i // 2) + 1)
+            move_num = _safe_int(mv.get("move_number") or mv.get("move_no") or (i // 2) + 1, (i // 2) + 1)
 
-            cur = c.execute(
-                "SELECT id FROM my_game_puzzles WHERE game_sig=? AND move_number=? AND fen=?",
-                (game_sig, move_num, fen),
-            )
-            if cur.fetchone():
-                continue
+            opp_fen, opp_uci, opp_san = "", "", ""
+            try:
+                opp_fen, opp_uci, opp_san = _resolve_opp_setup_move(
+                    req_moves, resp_moves, i, fen, "b" if p_color == "white" else "w")
+            except Exception:
+                pass
 
-            c.execute(
-                """INSERT INTO my_game_puzzles
+            _ins = c.execute(
+                """INSERT OR IGNORE INTO my_game_puzzles
                    (game_sig, opponent, opponent_elo, player_color, result, played_at,
                     move_number, category, fen, played_san, played_uci, best_san, best_uci,
-                    motif, explanation, solved, created_ts)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
+                    motif, explanation, solved, created_ts, fen_before_opp, opp_move_uci, opp_move_san)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)""",
                 (
                     game_sig, opp_name, opp_elo, p_color, result, played_at,
                     move_num, cat, fen, played_san, played_uci, best_san, best_uci,
-                    motif, expl, ts_now,
+                    motif, expl, ts_now, opp_fen, opp_uci, opp_san,
                 ),
             )
-            saved += 1
+            if _ins.rowcount and _ins.rowcount > 0:
+                saved += 1
         c.commit()
     finally:
         c.close()
@@ -388,18 +435,34 @@ def _row_to_item(r):
     }
 
 
-def get_folders():
+def _folders_query(limit_games=None, offset_games=0):
+    """Returns (folders, total_games). limit_games=None => all games (legacy behaviour)."""
     init_db()
     c = _conn()
     try:
-        rows = c.execute(
-            "SELECT * FROM my_game_puzzles ORDER BY created_ts DESC, move_number ASC"
-        ).fetchall()
+        total_games = c.execute("SELECT COUNT(DISTINCT game_sig) FROM my_game_puzzles").fetchone()[0]
+        if limit_games is None:
+            sigs = [r[0] for r in c.execute(
+                "SELECT game_sig FROM my_game_puzzles GROUP BY game_sig ORDER BY MAX(created_ts) DESC, MAX(id) DESC"
+            ).fetchall()]
+        else:
+            lim = max(1, min(400, _safe_int(limit_games, DEFAULT_FOLDER_GAMES)))
+            off = max(0, _safe_int(offset_games, 0))
+            sigs = [r[0] for r in c.execute(
+                "SELECT game_sig FROM my_game_puzzles GROUP BY game_sig "
+                "ORDER BY MAX(created_ts) DESC, MAX(id) DESC LIMIT ? OFFSET ?", (lim, off)
+            ).fetchall()]
+        rows = []
+        for k in range(0, len(sigs), 400):
+            part = sigs[k:k + 400]
+            rows.extend(c.execute(
+                "SELECT * FROM my_game_puzzles WHERE game_sig IN (%s) ORDER BY created_ts DESC, move_number ASC, id ASC"
+                % ",".join("?" * len(part)), part
+            ).fetchall())
     finally:
         c.close()
 
     by_sig = {}
-    order = []
     for r in rows:
         sig = r["game_sig"]
         if sig not in by_sig:
@@ -415,7 +478,6 @@ def get_folders():
                 "counts": {"Blunder": 0, "Mistake": 0, "Miss": 0, "Inaccuracy": 0},
                 "items": [],
             }
-            order.append(sig)
         f = by_sig[sig]
         f["total"] += 1
         if r["solved"]:
@@ -424,27 +486,31 @@ def get_folders():
         if cat in f["counts"]:
             f["counts"][cat] += 1
         f["items"].append(_row_to_item(r))
-    return [by_sig[s] for s in order]
+    return [by_sig[s] for s in sigs if s in by_sig], total_games
+
+
+def get_folders(limit_games=None, offset_games=0):
+    return _folders_query(limit_games, offset_games)[0]
 
 
 def get_marathon_stats():
     init_db()
     c = _conn()
     try:
-        tot = c.execute("SELECT COUNT(*) FROM my_game_puzzles").fetchone()[0]
-        fixed = c.execute("SELECT COUNT(*) FROM my_game_puzzles WHERE solved=1").fetchone()[0]
-        games = c.execute("SELECT COUNT(DISTINCT game_sig) FROM my_game_puzzles").fetchone()[0]
-        last_id = int(_get_state(c, "last_puzzle_id", "0") or 0)
+        tot, fixed, games = c.execute(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN solved=1 THEN 1 ELSE 0 END),0), COUNT(DISTINCT game_sig) FROM my_game_puzzles"
+        ).fetchone()
+        last_id = _safe_int(_get_state(c, "last_puzzle_id", "0") or 0, 0)
         last_filter = _get_state(c, "last_filter", "unsolved") or "unsolved"
-        # Compute resume index for unsolved queue & all queue
-        unsolved_ids = [r[0] for r in c.execute("SELECT id FROM my_game_puzzles WHERE solved=0 ORDER BY id ASC").fetchall()]
-        all_ids = [r[0] for r in c.execute("SELECT id FROM my_game_puzzles ORDER BY id ASC").fetchall()]
+        # JC_P4: O(log n) SQL counts instead of loading every id into RAM
         resume_unsolved_idx = 0
-        if last_id in unsolved_ids:
-            resume_unsolved_idx = unsolved_ids.index(last_id)
         resume_all_idx = 0
-        if last_id in all_ids:
-            resume_all_idx = all_ids.index(last_id)
+        lrow = c.execute("SELECT solved FROM my_game_puzzles WHERE id=?", (last_id,)).fetchone() if last_id > 0 else None
+        if lrow is not None:
+            resume_all_idx = c.execute("SELECT COUNT(*) FROM my_game_puzzles WHERE id < ?", (last_id,)).fetchone()[0]
+            if not lrow["solved"]:
+                resume_unsolved_idx = c.execute(
+                    "SELECT COUNT(*) FROM my_game_puzzles WHERE solved=0 AND id < ?", (last_id,)).fetchone()[0]
         return {
             "ok": True,
             "total": tot,
@@ -738,12 +804,17 @@ def register_my_game_puzzles_routes(app):
 
     @app.route("/api/puzzles/my_game_puzzles", methods=["GET"])
     def api_my_game_puzzles():
-        return jsonify({"ok": True, "folders": get_folders(), "marathon": get_marathon_stats()})
+        lim = request.args.get("limit_games", DEFAULT_FOLDER_GAMES)
+        off = request.args.get("offset_games", 0)
+        folders, total_games = _folders_query(lim, off)
+        has_more = (max(0, _safe_int(off, 0)) + len(folders)) < total_games
+        return jsonify({"ok": True, "folders": folders, "total_games": total_games,
+                        "has_more": has_more, "marathon": get_marathon_stats()})
 
     @app.route("/api/puzzles/my_game_puzzles/mark_solved", methods=["POST"])
     def api_my_game_puzzles_mark_solved():
         data = request.get_json(silent=True) or {}
-        pid = int(data.get("id") or 0)
+        pid = _safe_int(data.get("id"), 0)
         if pid > 0:
             c = _conn()
             try:
@@ -775,8 +846,8 @@ def register_my_game_puzzles_routes(app):
     def api_my_game_marathon_batch():
         init_db()
         filt = str(request.args.get("filter", "unsolved")).strip().lower()
-        offset = max(0, int(request.args.get("offset", 0) or 0))
-        limit = max(1, min(100, int(request.args.get("limit", 50) or 50)))
+        offset = max(0, _safe_int(request.args.get("offset", 0), 0))
+        limit = max(1, min(100, _safe_int(request.args.get("limit", 50), 50)))
         c = _conn()
         try:
             where = "WHERE solved=0" if filt == "unsolved" else ""
@@ -801,7 +872,7 @@ def register_my_game_puzzles_routes(app):
     @app.route("/api/puzzles/my_game_puzzles/marathon/checkpoint", methods=["POST"])
     def api_my_game_marathon_checkpoint():
         data = request.get_json(silent=True) or {}
-        pid = int(data.get("puzzle_id") or 0)
+        pid = _safe_int(data.get("puzzle_id"), 0)
         filt = str(data.get("filter") or "unsolved").strip().lower()
         init_db()
         c = _conn()
@@ -821,6 +892,9 @@ def register_my_game_puzzles_routes(app):
                 req_j = request.get_json(silent=True) or {}
                 resp_j = response.get_json(silent=True) or {}
                 save_from_classify_result(req_j, resp_j)
-        except Exception:
-            pass
+        except Exception as _mgp_exc:
+            try:
+                print("[MyGamePuzzles] save skipped:", _mgp_exc)
+            except Exception:
+                pass
         return response

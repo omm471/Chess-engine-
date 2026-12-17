@@ -582,7 +582,7 @@
             ".jc-tac-btn.hint { background:#253342; border-color:#5c9ded; color:#9ecbff; }",
 
             /* MODALS (Solved Popup, Daily Popup, Compact History) */
-            "#jc-daily-puzzle-popup, #jc-solved-popup, #jc-history-modal { position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:99999; display:none; align-items:center; justify-content:center; padding:14px; }",
+            "#jc-daily-puzzle-popup, #jc-solved-popup, #jc-history-modal { position:fixed; top:0; right:0; bottom:0; left:0; background:rgba(0,0,0,0.75); z-index:99999; display:none; align-items:center; justify-content:center; padding:14px; }",
             ".jc-modal-card { background:#1e1d1a; border:1px solid #81b64c; border-radius:12px; max-width:390px; width:100%; padding:15px; box-shadow:0 12px 32px rgba(0,0,0,0.75); text-align:left; color:#fff; max-height:84vh; overflow-y:auto; }",
             ".jc-modal-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }",
             ".jc-modal-close { background:#2c2a26; border:1px solid #444; color:#ccc; width:30px; height:30px; border-radius:50%; font-size:15px; line-height:1; padding:0; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0; }",
@@ -1763,10 +1763,15 @@
         }
 
         // Keep dynamically updated opening bar hidden while Tactics Mode is active
+        var _tagT = null;  // JC_P4_PHASE4: debounce - tagClutterElements walks every div/button
         var obs = new MutationObserver(function() {
-            if (document.body.classList.contains("jc-tactics-active")) {
-                tagClutterElements();
-            }
+            if (_tagT) return;
+            _tagT = setTimeout(function() {
+                _tagT = null;
+                if (document.body.classList.contains("jc-tactics-active")) {
+                    tagClutterElements();
+                }
+            }, 220);
         });
         obs.observe(document.body, { childList: true, subtree: true });
 
@@ -1922,3 +1927,4 @@
         }
     });
 })();
+/* JC_P4_PHASE4 */

@@ -132,9 +132,11 @@ def _forward_result(puzzle_id, raw, solved, req_mode, client_time=0, used_hint=F
 
 def _is_guest_mode():
     try:
-        return engine._is_guest()
-    except Exception:
+        return bool(engine._is_guest())
+    except AttributeError:
         return False
+    except Exception:
+        return True  # JC_P4_PHASE4: fail CLOSED - never record when mode is unknowable
 
 
 @puzzle_bp.before_app_request
@@ -576,7 +578,13 @@ def api_validate():
                                      "rd": slim.get("rd"), "rated": slim.get("rated")}
 
         if raw and is_solved and not _is_guest_mode():
-            pgn_str, lvl = _save_puzzle_history(raw, solved=1)
+            _h_st = _att_get(puzzle_id)
+            if _h_st is not None and _h_st.get("history_saved"):
+                pgn_str, lvl = _h_st["history_saved"]   # JC_P4: never double-insert history on repeat validate
+            else:
+                pgn_str, lvl = _save_puzzle_history(raw, solved=1)
+                if _h_st is not None:
+                    _h_st["history_saved"] = (pgn_str, lvl)
             res["pgn"] = pgn_str
             res["level"] = lvl
 

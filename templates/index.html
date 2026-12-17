@@ -2429,7 +2429,7 @@
   #j-prog-backdrop {
     display: none;
     position: fixed;
-    inset: 0;
+    top: 0; right: 0; bottom: 0; left: 0;
     background: rgba(10, 12, 16, 0.78);
     backdrop-filter: blur(3px);
     z-index: 10080;
@@ -2725,13 +2725,23 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     window.__jToastT = setTimeout(function() { t.style.display = "none"; }, 2800);
   }
 
+  var _starScanTs = 0, _starScanVal = null;  // JC_P4_PHASE4: no full-DOM scan more than once / 2s
   function readActiveStarRating() {
+    var pill = document.getElementById("jc-tac-rating-pill");
+    if (pill && pill.offsetParent) {
+      var pm = (pill.textContent || "").trim().match(/^★\s*(\d{3,4})$/);
+      if (pm) return parseInt(pm[1], 10);
+    }
+    var nowS = new Date().getTime();
+    if (nowS - _starScanTs < 2000) return _starScanVal;
+    _starScanTs = nowS;
     var nodes = document.querySelectorAll("span, div");
     for (var i = 0; i < nodes.length; i++) {
       if (!nodes[i].offsetParent || nodes[i].children.length > 0) continue;
       var m = (nodes[i].textContent || "").trim().match(/^★\s*(\d{3,4})$/);
-      if (m) return parseInt(m[1], 10);
+      if (m) { _starScanVal = parseInt(m[1], 10); return _starScanVal; }
     }
+    _starScanVal = null;
     return null;
   }
 
@@ -3026,7 +3036,16 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   if (backdrop) backdrop.onclick = function(e) { if (e.target === backdrop) backdrop.style.display = "none"; };
 
   // --- 5. Solved Modal Enhancement (Detailed Reasoning + Checkmate Support + Guest Respect) ---
+  var _solvedScanTs = 0;
   function findAnySolvedCard() {
+    /* JC_P4_PHASE4: this walked EVERY div (+ recursive textContent) once per second, forever. Only scan while a puzzle UI is on screen, max 2x/s. */
+    var _b = document.body;
+    var _sp = document.getElementById("jc-solved-popup");
+    var _spVis = !!(_sp && _sp.style && _sp.style.display && _sp.style.display !== "none");
+    if (!(_spVis || (_b && _b.classList && (_b.classList.contains("jc-tactics-active") || _b.classList.contains("jc-daily-mode") || _b.classList.contains("jc-mygame-active"))))) return null;
+    var _nwS = new Date().getTime();
+    if (_nwS - _solvedScanTs < 500) return null;
+    _solvedScanTs = _nwS;
     var all = document.querySelectorAll("div");
     var best = null;
     for (var i = 0; i < all.length; i++) {
@@ -3127,7 +3146,12 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
   }
 
+  var _lastTickTs = 0, _lastMissRefresh = 0;  // JC_P4_PHASE4
   setInterval(function() {
+    if (document.hidden) { _lastTickTs = 0; return; }
+    var _nowTs = new Date().getTime();
+    var _dt = _lastTickTs ? Math.max(1, Math.min(5, Math.round((_nowTs - _lastTickTs) / 1000))) : 1;
+    _lastTickTs = _nowTs;
     var starR = readActiveStarRating();
     if (starR && String(starR) !== _lastSeenStar) {
       _lastSeenStar = String(starR);
@@ -3140,14 +3164,15 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     } else {
       if (_hudBar) _hudBar.style.display = "block";
       if (!_timerPaused) {
-        _timerSec++;
+        _timerSec += _dt;
         var tm = document.getElementById("j-live-timer");
         if (tm) tm.textContent = fmtTimer(_timerSec);
       }
     }
     if (_latestStats) updateOnlyPuzzleTrophyUI(_latestStats.elo, _latestStats.streak);
     enhanceSolvedModal();
-    if (!document.getElementById("j-menu-algo-box") || (starR && !document.getElementById("j-inline-puzzle-counter"))) {
+    if ((!document.getElementById("j-menu-algo-box") || (starR && !document.getElementById("j-inline-puzzle-counter"))) && (_nowTs - _lastMissRefresh) > 15000) {
+      _lastMissRefresh = _nowTs;  /* was: one /progress_stats fetch EVERY second while the box was unmounted */
       window.refreshJohnnyProgressStats();
     }
   }, 1000);
@@ -3247,6 +3272,67 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     vertical-align: middle !important;
   }
 </style>
+<script id="jc-p4-dom-hub">
+/* JC_P4_PHASE4: ONE shared MutationObserver for every inline patch block (was 5 document-wide observers).
+   ES5 only. Paused while the app/tab is hidden. IMG attribute churn (piece animation) is ignored. */
+(function () {
+  if (window.__jcDomHub) return;
+  var subs = [], pendC = false, pendA = false, tC = null, tA = null, lastA = 0, obs = null, anyAttr = false;
+  function runSubs(attrOnly) {
+    for (var i = 0; i < subs.length; i++) {
+      if (attrOnly && !subs[i].attrs) continue;
+      try { subs[i].fn(); } catch (e) {}
+    }
+  }
+  function flushC() {
+    tC = null; pendC = false;
+    if (tA) { clearTimeout(tA); tA = null; }
+    pendA = false; lastA = new Date().getTime();
+    runSubs(false);
+  }
+  function flushA() {
+    tA = null; pendA = false; lastA = new Date().getTime();
+    runSubs(true);
+  }
+  function onMut(recs) {
+    for (var i = 0; i < recs.length; i++) {
+      var r = recs[i];
+      if (r.type === "childList") { pendC = true; }
+      else if (r.type === "attributes") {
+        var tg = r.target;
+        if (tg && tg.tagName === "IMG") continue;
+        pendA = true;
+      }
+    }
+    if (pendC && !tC) tC = setTimeout(flushC, 40);
+    else if (pendA && !pendC && !tA) {
+      var wait = Math.max(40, 250 - (new Date().getTime() - lastA));
+      tA = setTimeout(flushA, wait);
+    }
+  }
+  function connect() {
+    if (typeof MutationObserver === "undefined") return;
+    if (!obs) obs = new MutationObserver(onMut);
+    try { obs.disconnect(); } catch (e) {}
+    var o = { childList: true, subtree: true };
+    if (anyAttr) { o.attributes = true; o.attributeFilter = ["class", "style"]; }
+    obs.observe(document.documentElement || document.body, o);
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!obs) return;
+    if (document.hidden) { try { obs.disconnect(); } catch (e) {} }
+    else { connect(); pendC = true; if (!tC) tC = setTimeout(flushC, 40); }
+  });
+  window.__jcDomHub = {
+    subscribe: function (fn, wantAttrs) {
+      subs.push({ fn: fn, attrs: !!wantAttrs });
+      if (wantAttrs) anyAttr = true;
+      connect();
+    },
+    count: function () { return subs.length; }
+  };
+})();
+</script>
 <script id="jc-win7-video-ui-fix-js">
 (function () {
   function fixHudAndTopBar() {
@@ -3375,8 +3461,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     scheduleUiFix();
   }
   if (typeof MutationObserver !== "undefined") {
-    var obs = new MutationObserver(scheduleUiFix);
-    obs.observe(document.documentElement || document.body, { childList: true, subtree: true });
+    if (window.__jcDomHub) { window.__jcDomHub.subscribe(scheduleUiFix, false); } else { var obs = new MutationObserver(scheduleUiFix); obs.observe(document.documentElement || document.body, { childList: true, subtree: true }); }
   }
   window.addEventListener("resize", scheduleUiFix);
 })();
@@ -3526,7 +3611,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     runPolish();
   }
   if (typeof MutationObserver !== "undefined") {
-    new MutationObserver(runPolish).observe(document.documentElement || document.body, { childList: true, subtree: true });
+    if (window.__jcDomHub) { window.__jcDomHub.subscribe(runPolish, false); } else { new MutationObserver(runPolish).observe(document.documentElement || document.body, { childList: true, subtree: true }); }
   }
 })();
 </script>
@@ -4515,6 +4600,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
             '  </button>' +
             '</div>';
         }
+        if (d && d.has_more) {
+          html += '<div class="j-card-box" style="text-align:center;color:#9aa2ae;font-size:11.5px;">Showing your latest ' + folders.length +
+                  ' of ' + (d.total_games || folders.length) + ' games. Older puzzles are all included in the <strong>All Games Marathon</strong> above.</div>';
+        }
         body.innerHTML = html;
       })
       .catch(function () {
@@ -4756,7 +4845,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
   window.addEventListener("load", installMoveInterceptor);
   if (typeof MutationObserver !== "undefined") {
-    new MutationObserver(schedule).observe(document.documentElement || document.body, { childList: true, subtree: true });
+    if (window.__jcDomHub) { window.__jcDomHub.subscribe(schedule, false); } else { new MutationObserver(schedule).observe(document.documentElement || document.body, { childList: true, subtree: true }); }
   }
 })();
 </script>
@@ -5179,10 +5268,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   setInterval(function () {
+    if (document.hidden) return;  /* JC_P4_PHASE4 */
     wrapFetchNext();
     wireSolvedObserver();
     syncSolvedPopupFreshness();
-  }, 250);
+  }, 600);
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", wireSolvedObserver);
@@ -5416,12 +5506,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     syncDailyModeButtons();
   });
   if (typeof MutationObserver !== "undefined") {
-    new MutationObserver(schedAll).observe(document.documentElement || document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["class", "style"]
-    });
+    if (window.__jcDomHub) { window.__jcDomHub.subscribe(schedAll, true); } else { new MutationObserver(schedAll).observe(document.documentElement || document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); }
   }
 })();
 </script>
@@ -5507,7 +5592,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
   window.addEventListener("load", function () { setTimeout(syncHeaderAndLiveHw, 180); });
   if (typeof MutationObserver !== "undefined") {
-    new MutationObserver(sched).observe(document.documentElement || document.body, { childList: true, subtree: true });
+    if (window.__jcDomHub) { window.__jcDomHub.subscribe(sched, false); } else { new MutationObserver(sched).observe(document.documentElement || document.body, { childList: true, subtree: true }); }
   }
 })();
 </script>
