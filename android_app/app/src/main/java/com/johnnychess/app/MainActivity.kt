@@ -1,20 +1,35 @@
 package com.johnnychess.app
 
 import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -38,8 +53,14 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
+
+// Fixed headline of the first-time extraction screen (setupSplashScroll). The startup pipeline
+// reports per-phase titles through uiUpdate(title = ...); the redesigned screen keeps this single
+// headline and shows the live phase in the green status line instead.
+private const val SETUP_HEADLINE = "Setting Up Johnny Chess"
 
 class CountingInputStream(input: InputStream) : FilterInputStream(input) {
     @Volatile
@@ -72,7 +93,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var titleText: TextView
     private lateinit var statusText: TextView
     private lateinit var detailText: TextView
-    private lateinit var explainText: TextView
+    private lateinit var counterText: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var percentText: TextView
     private lateinit var actionBox: LinearLayout
@@ -234,152 +255,7 @@ class MainActivity : AppCompatActivity() {
         quickSplashView.addView(quickProgressBar, LinearLayout.LayoutParams(dp(190), dp(6)))
 
         // 3. Detailed First-Launch Extraction Screen (Hidden on normal launches!)
-        val inner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(38), dp(22), dp(32))
-        }
-
-        val badge = TextView(this).apply {
-            text = "♟  JOHNNY CHESS  •  ONE-TIME SETUP"
-            setTextColor(Color.parseColor("#F0C15C"))
-            textSize = 12.5f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            background = roundedBox("#24221D", "#4A412C", 99)
-        }
-        inner.addView(badge)
-
-        titleText = TextView(this).apply {
-            text = "Setting Up Johnny Chess"
-            setTextColor(Color.parseColor("#FFFFFF"))
-            textSize = 22f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(18), 0, dp(6))
-        }
-        inner.addView(titleText)
-
-        statusText = TextView(this).apply {
-            text = "Preparing Stockfish ARM64 & Puzzles..."
-            setTextColor(Color.parseColor("#81B64C"))
-            textSize = 13.5f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(18))
-        }
-        inner.addView(statusText)
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBox("#1F1E1A", "#38352E", 14)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-        }
-        val cardLp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        cardLp.bottomMargin = dp(16)
-        card.layoutParams = cardLp
-
-        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 5
-            isIndeterminate = false
-            progressDrawable.setColorFilter(
-                Color.parseColor("#81B64C"),
-                android.graphics.PorterDuff.Mode.SRC_IN
-            )
-        }
-        card.addView(progressBar, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(12)
-        ))
-
-        percentText = TextView(this).apply {
-            text = "5%"
-            setTextColor(Color.parseColor("#F0C15C"))
-            textSize = 15f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            gravity = Gravity.END
-            setPadding(0, dp(8), 0, dp(4))
-        }
-        card.addView(percentText)
-
-        detailText = TextView(this).apply {
-            text = "Initializing offline files..."
-            setTextColor(Color.parseColor("#C7CCD4"))
-            textSize = 12f
-        }
-        card.addView(detailText)
-        inner.addView(card)
-
-        explainText = TextView(this).apply {
-            text = "यह Setup सिर्फ़ पहली बार (One-Time) होता है:\n" +
-                "• 59.3 Lakh ऑफ़लाइन पज़ल्स, 3,865 ECO ओपनिंग्स और Latest Stockfish ARM64 को लोकल स्टोरेज में सेट किया जा रहा है।\n" +
-                "• अगली बार से ऐप बिना इस स्क्रीन के 1–2 सेकंड में सीधे खुल जाएगा।\n" +
-                "• Uninstall करने पर यह पूरा डेटा अपने आप साफ़ हो जाएगा।"
-            setTextColor(Color.parseColor("#B8B4A8"))
-            textSize = 12.5f
-            setLineSpacing(dp(4).toFloat(), 1f)
-            background = roundedBox("#1B1A17", "#2F2C26", 12)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-        }
-        val expLp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        expLp.bottomMargin = dp(18)
-        inner.addView(explainText, expLp)
-
-        actionBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-
-        val pickBtn = Button(this).apply {
-            text = "📦  Select 59L Puzzle (.tar.gz / .tar)"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            background = roundedBox("#2E6B43", "#4FA36B", 10)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            setOnClickListener { pickArchiveLauncher.launch(arrayOf("*/*")) }
-        }
-        val btnLp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        btnLp.bottomMargin = dp(10)
-        actionBox.addView(pickBtn, btnLp)
-
-        val skipBtn = Button(this).apply {
-            text = "▶  Launch Johnny Chess Now"
-            isAllCaps = false
-            setTextColor(Color.parseColor("#D8DCE3"))
-            textSize = 13.5f
-            background = roundedBox("#252420", "#3D3A33", 10)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setOnClickListener {
-                actionBox.visibility = View.GONE
-                thread { bootPythonAndLoadUi() }
-            }
-        }
-        actionBox.addView(skipBtn, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-        inner.addView(actionBox, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-
-        setupSplashScroll = ScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(Color.parseColor("#161512"))
-            visibility = View.GONE
-            addView(inner)
-        }
+        setupSplashScroll = buildSetupSplash()
 
         rootContainer.addView(webView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -393,6 +269,324 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // First-time auto-extraction screen (setupSplashScroll)
+    // ---------------------------------------------------------------------------------------------
+
+    private fun matchWrap(): LinearLayout.LayoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    )
+
+    /** Rounded fill + 1dp stroke with a rounded press ripple (used by the fallback buttons). */
+    private fun rippleBox(
+        fillHex: String,
+        strokeHex: String,
+        radiusDp: Int,
+        rippleHex: String
+    ): RippleDrawable {
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+        return RippleDrawable(
+            ColorStateList.valueOf(Color.parseColor(rippleHex)),
+            roundedBox(fillHex, strokeHex, radiusDp),
+            mask
+        )
+    }
+
+    private fun buildSetupSplash(): ScrollView {
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(34), dp(20), dp(28))
+        }
+
+        // Top status pill
+        inner.addView(
+            buildStatusPill(),
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        // Breathing chess emblem
+        inner.addView(
+            buildEmblem(),
+            LinearLayout.LayoutParams(dp(84), dp(84)).apply {
+                topMargin = dp(26)
+                bottomMargin = dp(16)
+            }
+        )
+
+        // Headline + live green status line
+        titleText = TextView(this).apply {
+            text = SETUP_HEADLINE
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            gravity = Gravity.CENTER
+        }
+        inner.addView(titleText, matchWrap())
+
+        statusText = TextView(this).apply {
+            text = "Preparing Stockfish ARM64 & Puzzles..."
+            setTextColor(Color.parseColor("#81B64C"))
+            textSize = 13.5f
+            setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
+            gravity = Gravity.CENTER
+        }
+        inner.addView(statusText, matchWrap().apply { topMargin = dp(6) })
+
+        // Cards + fallback buttons
+        inner.addView(buildProgressCard(), matchWrap().apply { topMargin = dp(22) })
+        inner.addView(buildExplanationCard(), matchWrap().apply { topMargin = dp(14) })
+        inner.addView(buildActionButtons(), matchWrap().apply { topMargin = dp(16) })
+
+        return ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#11100E"), Color.parseColor("#1B1915"))
+            )
+            visibility = View.GONE
+            addView(inner)
+        }
+    }
+
+    private fun buildStatusPill(): TextView = TextView(this).apply {
+        text = "♟ JOHNNY CHESS • ONE-TIME OFFLINE SETUP"
+        setTextColor(Color.parseColor("#F0C15C"))
+        textSize = 10.5f
+        letterSpacing = 0.06f
+        setTypeface(Typeface.DEFAULT_BOLD)
+        gravity = Gravity.CENTER
+        setPadding(dp(14), dp(7), dp(14), dp(7))
+        background = roundedBox("#1AF0C15C", "#59B8923A", 99)
+    }
+
+    private fun buildEmblem(): TextView {
+        val emblem = PulsingEmblemView(this)
+        emblem.text = "♛"
+        emblem.setTextColor(Color.parseColor("#81B64C"))
+        emblem.textSize = 38f
+        emblem.gravity = Gravity.CENTER
+        emblem.includeFontPadding = false
+        emblem.setShadowLayer(dp(12).toFloat(), 0f, 0f, Color.parseColor("#5581B64C"))
+        emblem.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#1E1D19"))
+            setStroke(dp(2), Color.parseColor("#4081B64C"))
+        }
+        return emblem
+    }
+
+    private fun buildProgressCard(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBox("#1E1D19", "#35322B", 16)
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
+
+        // Row 1 - live counter (left) and bold gold percentage readout (right)
+        counterText = TextView(this).apply {
+            text = "0 files • 0 MB unpacked"
+            setTextColor(Color.parseColor("#C9C5B8"))
+            textSize = 12.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            fontFeatureSettings = "tnum"
+            setPadding(0, 0, dp(12), 0)
+        }
+        percentText = TextView(this).apply {
+            text = "0%"
+            setTextColor(Color.parseColor("#F0C15C"))
+            textSize = 22f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            counterText,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        header.addView(
+            percentText,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        card.addView(header, matchWrap())
+
+        // Row 2 - rounded 10dp progress bar (0% -> 100%)
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            isIndeterminate = false
+            progressDrawable = RoundedProgressDrawable(
+                Color.parseColor("#2B2924"),
+                Color.parseColor("#81B64C")
+            )
+        }
+        card.addView(
+            progressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(10)).apply {
+                topMargin = dp(12)
+            }
+        )
+
+        // Row 3 - hairline divider + current file line
+        val divider = View(this)
+        divider.setBackgroundColor(Color.parseColor("#2A2823"))
+        card.addView(
+            divider,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(14)
+                bottomMargin = dp(10)
+            }
+        )
+
+        // The current-file line is strictly single-line (middle ellipsis), so long file names can
+        // never change the card height while extracting. One-off notices (hints, errors) do not
+        // start with "File:" and are allowed to wrap so they stay fully readable.
+        val fileLine = TextView(this)
+        fileLine.text = "Initializing offline files..."
+        fileLine.setTextColor(Color.parseColor("#8F8B7F"))
+        fileLine.textSize = 12f
+        fileLine.maxLines = 1
+        fileLine.ellipsize = TextUtils.TruncateAt.MIDDLE
+        fileLine.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+
+            override fun afterTextChanged(s: Editable?) {
+                val isFileLine = s?.startsWith("File:") == true
+                val wantedLines = if (isFileLine) 1 else 8
+                if (fileLine.maxLines != wantedLines) {
+                    fileLine.maxLines = wantedLines
+                    fileLine.ellipsize = if (isFileLine) {
+                        TextUtils.TruncateAt.MIDDLE
+                    } else {
+                        TextUtils.TruncateAt.END
+                    }
+                }
+            }
+        })
+        detailText = fileLine
+        card.addView(fileLine, matchWrap())
+
+        return card
+    }
+
+    private fun buildExplanationCard(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBox("#181714", "#2C2923", 14)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        }
+
+        val points = listOf(
+            "One-Time Setup Only" to
+                "59.3 Lakh offline puzzles, 3,865 ECO openings and the latest Stockfish ARM64 engine are being installed to local storage.",
+            "Please Keep the App Open" to
+                "The game starts automatically as soon as extraction completes. From the next launch, the app opens directly.",
+            "100% Auto-Cleanup" to
+                "All of this data is removed automatically when you uninstall the app."
+        )
+
+        points.forEachIndexed { index, (heading, body) ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+            val dot = View(this)
+            dot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#F0C15C"))
+            }
+            row.addView(
+                dot,
+                LinearLayout.LayoutParams(dp(6), dp(6)).apply {
+                    topMargin = dp(6)
+                    marginEnd = dp(12)
+                }
+            )
+
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val headingView = TextView(this).apply {
+                text = heading
+                setTextColor(Color.parseColor("#EDE9DD"))
+                textSize = 13.5f
+                setTypeface(Typeface.DEFAULT_BOLD)
+            }
+            val bodyView = TextView(this).apply {
+                text = body
+                setTextColor(Color.parseColor("#A8A496"))
+                textSize = 12.5f
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setPadding(0, dp(3), 0, 0)
+            }
+            column.addView(headingView)
+            column.addView(bodyView)
+            row.addView(
+                column,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+
+            card.addView(row, matchWrap().apply { if (index > 0) topMargin = dp(14) })
+        }
+
+        return card
+    }
+
+    /** Fallback actions - only revealed when no .tar.gz / .tar archive was found in assets/. */
+    private fun buildActionButtons(): LinearLayout {
+        actionBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
+        val pickBtn = Button(this).apply {
+            text = "Select 59L Puzzle (.tar.gz / .tar)"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#11100E"))
+            textSize = 14.5f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            minHeight = dp(52)
+            stateListAnimator = null
+            background = rippleBox("#81B64C", "#97CB62", 12, "#40FFFFFF")
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener { pickArchiveLauncher.launch(arrayOf("*/*")) }
+        }
+        actionBox.addView(pickBtn, matchWrap().apply { bottomMargin = dp(10) })
+
+        val skipBtn = Button(this).apply {
+            text = "Launch Johnny Chess Now"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#D6D2C6"))
+            textSize = 14f
+            minHeight = dp(50)
+            stateListAnimator = null
+            background = rippleBox("#22211C", "#3A372F", 12, "#26FFFFFF")
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setOnClickListener {
+                actionBox.visibility = View.GONE
+                thread { bootPythonAndLoadUi() }
+            }
+        }
+        actionBox.addView(skipBtn, matchWrap())
+
+        return actionBox
     }
 
     private fun showSetupMode() {
@@ -421,6 +615,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // The extractor reports e.g. "Extracting Puzzles (128 files • 2048 MB)". The counter part is shown
+    // in the progress card; the green status line keeps the stable label.
+    private val extractCounterRegex = Regex("""\((\d+)\s+files\s+•\s+(\d+)\s+MB\)""")
+
     private fun uiUpdate(
         status: String? = null,
         detail: String? = null,
@@ -428,13 +626,27 @@ class MainActivity : AppCompatActivity() {
         title: String? = null
     ) {
         runOnUiThread {
-            if (title != null) titleText.text = title
-            if (status != null) statusText.text = status
+            // Phase titles from the pipeline simply restore the fixed setup headline.
+            if (title != null) titleText.text = SETUP_HEADLINE
+            if (status != null) {
+                val match = extractCounterRegex.find(status)
+                val files = match?.groupValues?.get(1)?.toLongOrNull()
+                val megabytes = match?.groupValues?.get(2)?.toLongOrNull()
+                if (match != null && files != null && megabytes != null) {
+                    counterText.text = String.format(
+                        Locale.US, "%,d files • %,d MB unpacked", files, megabytes
+                    )
+                    val label = status.removeRange(match.range).trim()
+                    statusText.text = if (label.isEmpty()) status else "$label..."
+                } else {
+                    statusText.text = status
+                }
+            }
             if (detail != null) detailText.text = detail
             if (pct != null) {
                 val c = pct.coerceIn(0, 100)
                 progressBar.isIndeterminate = false
-                progressBar.progress = c
+                progressBar.setProgress(c, true)
                 percentText.text = "$c%"
             }
         }
@@ -735,5 +947,90 @@ class MainActivity : AppCompatActivity() {
         } else {
             super.onBackPressed()
         }
+    }
+}
+
+/**
+ * Pill-shaped progress drawable for the first-time setup screen.
+ * ProgressBar drives it through the drawable level (0..10000); both the track and the fill have
+ * fully rounded ends, so the bar looks clean at every percentage.
+ */
+private class RoundedProgressDrawable(trackColor: Int, fillColor: Int) : Drawable() {
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+    private val rect = RectF()
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.width() <= 0 || b.height() <= 0) return
+
+        val h = b.height().toFloat()
+        val radius = h / 2f
+        rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+        canvas.drawRoundRect(rect, radius, radius, trackPaint)
+
+        val fillWidth = b.width() * (level / 10000f)
+        if (fillWidth > 0f) {
+            rect.right = rect.left + maxOf(fillWidth, h)
+            canvas.drawRoundRect(rect, radius, radius, fillPaint)
+        }
+    }
+
+    override fun onLevelChange(level: Int): Boolean {
+        invalidateSelf()
+        return true
+    }
+
+    override fun setAlpha(alpha: Int) {
+        trackPaint.alpha = alpha
+        fillPaint.alpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        trackPaint.colorFilter = colorFilter
+        fillPaint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/**
+ * Crown emblem that "breathes" (soft scale + fade pulse). The animation only runs while the view is
+ * really visible on screen, so nothing keeps animating during normal launches or after the WebView
+ * has taken over.
+ */
+private class PulsingEmblemView(context: Context) : TextView(context) {
+
+    private val pulse: ObjectAnimator = ObjectAnimator.ofPropertyValuesHolder(
+        this,
+        PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.07f),
+        PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.07f),
+        PropertyValuesHolder.ofFloat(View.ALPHA, 0.8f, 1f)
+    ).apply {
+        duration = 1600L
+        repeatCount = ValueAnimator.INFINITE
+        repeatMode = ValueAnimator.REVERSE
+        interpolator = AccelerateDecelerateInterpolator()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible) {
+            if (!pulse.isStarted) pulse.start()
+        } else {
+            pulse.cancel()
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 1f
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        pulse.cancel()
+        super.onDetachedFromWindow()
     }
 }
