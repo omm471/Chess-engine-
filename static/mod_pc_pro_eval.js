@@ -354,26 +354,15 @@
     // Sync Main Game "Show Eval Bar on Board" setting cleanly (#jc-show-main-eval-bar)
     // Main Board = ON by default; Puzzles = OFF by default (managed by mod_native_tactics.js)
     function forceMainEvalBarVisible(show) {
-        var targets = [];
         var w = document.getElementById("eval-wrapper");
-        if (w) targets.push(w);
-        var cList = document.querySelectorAll(".eval-bar-container, .jc-main-eval-bar-target");
-        for (var i = 0; i < cList.length; i++) {
-            if (targets.indexOf(cList[i]) === -1) targets.push(cList[i]);
-        }
-        for (var j = 0; j < targets.length; j++) {
-            var el = targets[j];
-            el.classList.remove("jc-mg-hide");
-            if (show) {
-                el.style.removeProperty("display");
-                el.style.removeProperty("visibility");
-                el.style.removeProperty("opacity");
-                if (window.getComputedStyle && window.getComputedStyle(el).display === "none") {
-                    el.style.setProperty("display", "flex", "important");
-                }
-            } else {
-                el.style.setProperty("display", "none", "important");
-            }
+        if (!w) return;
+        w.classList.remove("jc-mg-hide");
+        if (show) {
+            w.style.removeProperty("display");
+            w.style.removeProperty("visibility");
+            w.style.removeProperty("opacity");
+        } else {
+            w.style.setProperty("display", "none", "important");
         }
     }
 
