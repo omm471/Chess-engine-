@@ -17,6 +17,13 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
+import android.content.ContentValues
+import android.content.Intent
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -101,6 +108,69 @@ class MainActivity : AppCompatActivity() {
     private lateinit var workspaceDir: File
     private lateinit var tarMarkerFile: File
     private lateinit var codeVerFile: File
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = filePathCallback
+        filePathCallback = null
+        if (cb == null) return@registerForActivityResult
+        val data = result.data
+        val uris = if (result.resultCode == RESULT_OK && data != null) {
+            data.data?.let { arrayOf(it) }
+        } else null
+        cb.onReceiveValue(uris)
+    }
+
+    inner class AndroidBackupBridge {
+        @JavascriptInterface
+        fun saveBackup(localStorageJson: String) {
+            thread {
+                try {
+                    val conn = URL("http://127.0.0.1:5000/api/backup/export").openConnection() as HttpURLConnection
+                    conn.requestMethod = "POST"
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    val bodyBytes = ("{"local_storage":" + localStorageJson + "}").toByteArray(Charsets.UTF_8)
+                    conn.outputStream.use { it.write(bodyBytes) }
+                    if (conn.responseCode !in 200..299) {
+                        runOnUiThread { Toast.makeText(this@MainActivity, "Backup failed (${conn.responseCode})", Toast.LENGTH_LONG).show() }
+                        return@thread
+                    }
+                    val fname = conn.getHeaderField("X-Backup-Filename")
+                        ?: ("JohnnyChess_Backup_" + System.currentTimeMillis() + ".jcbackup")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val cv = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, fname)
+                            put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        }
+                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                        if (uri != null) {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                conn.inputStream.use { inp -> inp.copyTo(out) }
+                            }
+                        }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                        dlDir.mkdirs()
+                        FileOutputStream(File(dlDir, fname)).use { out ->
+                            conn.inputStream.use { inp -> inp.copyTo(out) }
+                        }
+                    }
+                    conn.disconnect()
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Saved to Downloads: $fname", Toast.LENGTH_LONG).show()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Backup error: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
 
     private val pickArchiveLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -199,7 +269,23 @@ class MainActivity : AppCompatActivity() {
                     revealWebViewSmoothly()
                 }
             }
-            webChromeClient = WebChromeClient()
+            addJavascriptInterface(AndroidBackupBridge(), "AndroidBackup")
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    this@MainActivity.filePathCallback = filePathCallback
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    fileChooserLauncher.launch(intent)
+                    return true
+                }
+            }
         }
 
         // 2. Clean Minimal Quick Splash (Used on every normal launch after 1st-time setup)

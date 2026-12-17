@@ -638,6 +638,9 @@
         <button class="sidebar-nav-item" style="border-color:#81b64c; color:#a4e066;" onclick="toggleSidebarDrawer(false); enterNativeTacticsMode();"><span>🧩 Tactics &amp; Puzzles (59.3L)</span><span>→</span></button>
           <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openPuzzleHistoryModal();"><span>📜 Solved Puzzles History</span><span>→</span></button>
 <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openMatchVaultModal();"><span>🗂 Saved Games Archive</span><span>→</span></button>
+                <button class="sidebar-nav-item" style="border-color:#5c9ded; color:#9ecbff;" onclick="window.exportJohnnyBackup()"><span>💾 Save Progress Backup</span><span>⬇</span></button>
+        <button class="sidebar-nav-item" style="border-color:#81b64c; color:#a4e066;" onclick="window.triggerJohnnyBackupImport()"><span>📥 Import Progress Backup</span><span>⬆</span></button>
+        <input type="file" id="jc-backup-file-input" accept=".jcbackup,.zip,*/*" style="display:none;" onchange="window.handleJohnnyBackupFile(this)">
         <button class="sidebar-nav-item" onclick="toggleSidebarDrawer(false); openShareModal();"><span>📤 Export / Share PGN</span><span>→</span></button>
         <button class="sidebar-nav-item" style="border-color:#ca3431; color:#ff8080; margin-top:8px;" onclick="window.shutdownJohnnyServer()"><span>⏻ Exit App (Stop Server)</span><span>✕</span></button>
     </div>
@@ -5774,5 +5777,96 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   setInterval(lockPortraitDesktopScroll, 250);
 })();
 </script>
+
+<!-- JOHNNY_OFFLINE_BACKUP_JS -->
+<script>
+(function () {
+  function collectAllLocalStorage() {
+    var out = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k) out[k] = localStorage.getItem(k);
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  window.exportJohnnyBackup = function () {
+    var lsObj = collectAllLocalStorage();
+    var lsStr = JSON.stringify(lsObj);
+    // Native Android WebView bridge -> streams directly to Downloads/ folder!
+    if (window.AndroidBackup && typeof window.AndroidBackup.saveBackup === "function") {
+      if (typeof toggleSidebarDrawer === "function") toggleSidebarDrawer(false);
+      window.AndroidBackup.saveBackup(lsStr);
+      return;
+    }
+    // PC / Browser download via fetch blob
+    fetch("/api/backup/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ local_storage: lsObj })
+    })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("Backup failed (" + resp.status + ")");
+        var fn = resp.headers.get("X-Backup-Filename") || ("JohnnyChess_Backup_" + Date.now() + ".jcbackup");
+        return resp.blob().then(function (blob) { return { blob: blob, fn: fn }; });
+      })
+      .then(function (res) {
+        var url = URL.createObjectURL(res.blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = res.fn;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+        alert("Backup saved: " + res.fn);
+      })
+      .catch(function (err) {
+        alert("Backup error: " + (err.message || err));
+      });
+  };
+
+  window.triggerJohnnyBackupImport = function () {
+    var inp = document.getElementById("jc-backup-file-input");
+    if (inp) {
+      inp.value = "";
+      inp.click();
+    }
+  };
+
+  window.handleJohnnyBackupFile = function (inputEl) {
+    var file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    if (!confirm("Restore progress from \"" + file.name + "\"? Current local progress will be replaced.")) {
+      inputEl.value = "";
+      return;
+    }
+    var fd = new FormData();
+    fd.append("file", file);
+    fetch("/api/backup/import", { method: "POST", body: fd })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) {
+          alert("Import failed: " + ((d && d.error) || "Invalid backup file"));
+          return;
+        }
+        if (d.local_storage && typeof d.local_storage === "object") {
+          try {
+            Object.keys(d.local_storage).forEach(function (k) {
+              localStorage.setItem(k, d.local_storage[k]);
+            });
+          } catch (e) {}
+        }
+        alert("Progress restored! (" + (d.restored_dbs || []).length + " databases + settings). Reloading...");
+        window.location.reload();
+      })
+      .catch(function (err) {
+        alert("Import error: " + (err.message || err));
+      });
+  };
+})();
+</script>
+<!-- END_JOHNNY_OFFLINE_BACKUP_JS -->
 </body>
 </html>

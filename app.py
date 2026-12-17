@@ -4937,5 +4937,165 @@ def _jc_bullet_panic_and_unlimited_guard():
     return None
 # === END_JOHNNY_BULLET_PANIC_AND_CUSTOM_FEN_GUARD_V1 ===
 
+
+# === JOHNNY_OFFLINE_BACKUP_RESTORE_V1 ===
+import sqlite3 as _jc_bk_sql
+from flask import send_file as _jc_send_file
+
+_JC_BACKUP_SKIP_DBS = {"starter_pack.db"}
+_JC_BACKUP_JSON_FILES = ("saved_matches_local.json", "engine_hw_config.json")
+
+
+def _jc_list_user_progress_dbs():
+    dbs = []
+    if not os.path.isdir(APP_DIR):
+        return dbs
+    for fname in sorted(os.listdir(APP_DIR)):
+        low = fname.lower()
+        if low.endswith(".db") and low not in _JC_BACKUP_SKIP_DBS:
+            fpath = os.path.join(APP_DIR, fname)
+            if os.path.isfile(fpath):
+                dbs.append((fname, fpath))
+    return dbs
+
+
+@app.route("/api/backup/export", methods=["POST"])
+def jc_backup_export():
+    payload = request.get_json(silent=True) or {}
+    ls_data = payload.get("local_storage")
+    if not isinstance(ls_data, dict):
+        raw_ls = request.form.get("local_storage", "{}")
+        try:
+            ls_data = json.loads(raw_ls) if raw_ls else {}
+        except Exception:
+            ls_data = {}
+
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    fname_out = f"JohnnyChess_Backup_{ts}.jcbackup"
+    tmp_dir = tempfile.mkdtemp(prefix="jc_bk_")
+    zip_path = os.path.join(tmp_dir, fname_out)
+
+    try:
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            manifest = {"version": 1, "created_at": ts, "dbs": [], "jsons": []}
+
+            # 1. WAL-safe SQLite snapshot of every user progress DB
+            for db_name, db_path in _jc_list_user_progress_dbs():
+                snap_path = os.path.join(tmp_dir, db_name)
+                src_conn = None
+                dst_conn = None
+                try:
+                    src_conn = _jc_bk_sql.connect(db_path, timeout=10.0)
+                    dst_conn = _jc_bk_sql.connect(snap_path)
+                    src_conn.backup(dst_conn)
+                    dst_conn.commit()
+                finally:
+                    if dst_conn:
+                        dst_conn.close()
+                    if src_conn:
+                        src_conn.close()
+                zf.write(snap_path, f"dbs/{db_name}")
+                manifest["dbs"].append(db_name)
+
+            # 2. Local JSON files (saved matches & engine hw config)
+            for jname in _JC_BACKUP_JSON_FILES:
+                jpath = os.path.join(APP_DIR, jname)
+                if os.path.isfile(jpath):
+                    zf.write(jpath, f"json/{jname}")
+                    manifest["jsons"].append(jname)
+
+            # 3. Frontend localStorage (ELO, theme, piece style, sound pack, settings)
+            zf.writestr("local_storage.json", json.dumps(ls_data))
+            zf.writestr("manifest.json", json.dumps(manifest))
+
+        resp = _jc_send_file(
+            zip_path,
+            mimetype="application/octet-stream",
+            as_attachment=True,
+            download_name=fname_out,
+        )
+        resp.headers["X-Backup-Filename"] = fname_out
+
+        @resp.call_on_close
+        def _cleanup_tmp():
+            try:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            except Exception:
+                pass
+
+        return resp
+    except Exception as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@app.route("/api/backup/import", methods=["POST"])
+def jc_backup_import():
+    up = request.files.get("file")
+    if up is None or not up.filename:
+        return jsonify({"ok": False, "error": "No backup file uploaded"}), 400
+
+    tmp_dir = tempfile.mkdtemp(prefix="jc_imp_")
+    up_path = os.path.join(tmp_dir, "upload.jcbackup")
+    try:
+        up.save(up_path)
+        if not zipfile.is_zipfile(up_path):
+            return jsonify({"ok": False, "error": "Invalid .jcbackup file format"}), 400
+
+        restored_dbs = []
+        restored_jsons = []
+        local_storage = {}
+
+        with zipfile.ZipFile(up_path, "r") as zf:
+            names = zf.namelist()
+            if "local_storage.json" in names:
+                try:
+                    local_storage = json.loads(zf.read("local_storage.json").decode("utf-8"))
+                except Exception:
+                    local_storage = {}
+
+            for member in names:
+                if ".." in member or member.startswith("/"):
+                    continue
+                if member.startswith("dbs/") and member.lower().endswith(".db"):
+                    db_base = os.path.basename(member)
+                    if not db_base or db_base.lower() in _JC_BACKUP_SKIP_DBS:
+                        continue
+                    dst_db = os.path.join(APP_DIR, db_base)
+                    tmp_db = dst_db + ".restoring"
+                    with zf.open(member) as src, open(tmp_db, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    for suffix in ("-wal", "-shm"):
+                        side = dst_db + suffix
+                        if os.path.exists(side):
+                            try:
+                                os.remove(side)
+                            except Exception:
+                                pass
+                    os.replace(tmp_db, dst_db)
+                    restored_dbs.append(db_base)
+                elif member.startswith("json/") and member.lower().endswith(".json"):
+                    jbase = os.path.basename(member)
+                    if jbase not in _JC_BACKUP_JSON_FILES:
+                        continue
+                    dst_j = os.path.join(APP_DIR, jbase)
+                    tmp_j = dst_j + ".restoring"
+                    with zf.open(member) as src, open(tmp_j, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    os.replace(tmp_j, dst_j)
+                    restored_jsons.append(jbase)
+
+        return jsonify({
+            "ok": True,
+            "restored_dbs": restored_dbs,
+            "restored_jsons": restored_jsons,
+            "local_storage": local_storage,
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+# === END_JOHNNY_OFFLINE_BACKUP_RESTORE_V1 ===
+
 if __name__ == '__main__':
     run_johnny_chess()
