@@ -4296,5 +4296,413 @@ def _jc_real_startup_engine(fallback=''):
     except Exception:
         return fallback
 
+# === JOHNNY_BOARD_EDITOR_ENGINE_API_V1 ===
+import random as _jc_be_rand
+import shutil as _jc_be_shutil
+import subprocess as _jc_be_sub
+import threading as _jc_be_thr
+import time as _jc_be_time
+
+_JC_BE_LOCK = _jc_be_thr.Lock()
+_JC_BE_PROC = None
+_JC_BE_SF_BIN = None
+_JC_BE_FAIRY_PROC = None
+_JC_BE_FAIRY_BIN = None
+
+def _jc_be_find_stockfish():
+    global _JC_BE_SF_BIN
+    if _JC_BE_SF_BIN and os.path.isfile(_JC_BE_SF_BIN):
+        return _JC_BE_SF_BIN
+    base = os.path.dirname(os.path.abspath(__file__))
+    cands = [
+        globals().get("STOCKFISH_PATH"),
+        globals().get("ENGINE_PATH"),
+        os.environ.get("STOCKFISH_PATH"),
+        os.path.join(base, "engines", "stockfish"),
+        os.path.join(base, "engines", "stockfish.exe"),
+        os.path.join(base, "stockfish"),
+        os.path.join(base, "stockfish.exe"),
+        _jc_be_shutil.which("stockfish"),
+    ]
+    for c in cands:
+        if c and isinstance(c, str) and os.path.isfile(c):
+            _JC_BE_SF_BIN = c
+            return c
+    return None
+
+def _jc_be_find_fairy():
+    global _JC_BE_FAIRY_BIN
+    if _JC_BE_FAIRY_BIN and os.path.isfile(_JC_BE_FAIRY_BIN):
+        return _JC_BE_FAIRY_BIN
+    base = os.path.dirname(os.path.abspath(__file__))
+    sf_bin = _jc_be_find_stockfish()
+    sf_dir = os.path.dirname(sf_bin) if sf_bin else ""
+    cands = [
+        os.environ.get("FAIRY_STOCKFISH_PATH"),
+        # Auto-detect inside Android APK nativeLibraryDir right beside libstockfish.so!
+        os.path.join(sf_dir, "libfairystockfish.so") if sf_dir else "",
+        os.path.join(sf_dir, "fairy-stockfish.exe") if sf_dir else "",
+        os.path.join(sf_dir, "fairy-stockfish") if sf_dir else "",
+        # Local Termux / Linux / Windows paths
+        os.path.join(base, "engines", "fairy-stockfish"),
+        os.path.join(base, "engines", "fairy-stockfish.exe"),
+        os.path.join(base, "engines", "fairy-stockfish-largeboard.exe"),
+        os.path.join(base, "engines", "fairy-stockfish-largeboard_x86-32.exe"),
+        os.path.join(base, "engines", "fairy-stockfish-largeboard_x86-64.exe"),
+        os.path.join(base, "fairy-stockfish"),
+        os.path.join(base, "fairy-stockfish.exe"),
+        _jc_be_shutil.which("fairy-stockfish"),
+    ]
+    for c in cands:
+        if c and isinstance(c, str) and os.path.isfile(c):
+            _JC_BE_FAIRY_BIN = c
+            return c
+    return None
+
+def _jc_be_kill(proc):
+    if proc is not None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=0.4)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+def _jc_be_reset_proc():
+    global _JC_BE_PROC
+    _jc_be_kill(_JC_BE_PROC)
+    _JC_BE_PROC = None
+
+def _jc_be_reset_fairy():
+    global _JC_BE_FAIRY_PROC
+    _jc_be_kill(_JC_BE_FAIRY_PROC)
+    _JC_BE_FAIRY_PROC = None
+
+def _jc_be_spawn_uci(bin_path, is_fairy=False):
+    kw = {
+        "stdin": _jc_be_sub.PIPE,
+        "stdout": _jc_be_sub.PIPE,
+        "stderr": _jc_be_sub.DEVNULL,
+        "universal_newlines": True,
+        "bufsize": 1,
+    }
+    # Hide console flash on Windows
+    if os.name == "nt" and hasattr(_jc_be_sub, "CREATE_NO_WINDOW"):
+        kw["creationflags"] = _jc_be_sub.CREATE_NO_WINDOW
+    proc = _jc_be_sub.Popen([bin_path], **kw)
+    proc.stdin.write("uci\n")
+    proc.stdin.flush()
+    while True:
+        ln = proc.stdout.readline()
+        if not ln:
+            break
+        if ln.strip() == "uciok":
+            break
+    opts = "setoption name Threads value 1\nsetoption name Hash value 16\n"
+    if is_fairy:
+        # Classical eval uses tiny RAM (~16MB) & avoids 32-piece NNUE buffer limit!
+        opts += "setoption name Use NNUE value false\nsetoption name UCI_Variant value chess\n"
+    opts += "isready\n"
+    proc.stdin.write(opts)
+    proc.stdin.flush()
+    while True:
+        ln = proc.stdout.readline()
+        if not ln:
+            break
+        if ln.strip() == "readyok":
+            break
+    return proc
+
+def _jc_be_ensure_proc():
+    global _JC_BE_PROC
+    if _JC_BE_PROC is not None and _JC_BE_PROC.poll() is None:
+        return _JC_BE_PROC
+    sf = _jc_be_find_stockfish()
+    if not sf:
+        return None
+    _JC_BE_PROC = _jc_be_spawn_uci(sf, is_fairy=False)
+    return _JC_BE_PROC
+
+def _jc_be_ensure_fairy():
+    global _JC_BE_FAIRY_PROC
+    if _JC_BE_FAIRY_PROC is not None and _JC_BE_FAIRY_PROC.poll() is None:
+        return _JC_BE_FAIRY_PROC
+    fb = _jc_be_find_fairy()
+    if not fb:
+        return None
+    _JC_BE_FAIRY_PROC = _jc_be_spawn_uci(fb, is_fairy=True)
+    return _JC_BE_FAIRY_PROC
+
+def _jc_be_run_uci_query(proc, fen, movetime, elo, engine_label):
+    if 1320 <= elo <= 2850:
+        proc.stdin.write("setoption name UCI_LimitStrength value true\n")
+        proc.stdin.write("setoption name UCI_Elo value " + str(elo) + "\n")
+        go_cmd = "go movetime " + str(min(movetime, 260)) + "\n"
+    elif 0 < elo < 1320:
+        sk = max(0, min(8, int((elo - 400) / 115)))
+        d_lim = 1 if elo <= 550 else (2 if elo <= 850 else (3 if elo <= 1100 else 5))
+        proc.stdin.write("setoption name UCI_LimitStrength value false\n")
+        proc.stdin.write("setoption name Skill Level value " + str(sk) + "\n")
+        go_cmd = "go depth " + str(d_lim) + "\n"
+    else:
+        proc.stdin.write("setoption name UCI_LimitStrength value false\n")
+        proc.stdin.write("setoption name Skill Level value 20\n")
+        go_cmd = "go movetime " + str(movetime) + "\n"
+
+    proc.stdin.write("isready\n")
+    proc.stdin.flush()
+    while True:
+        ln = proc.stdout.readline()
+        if not ln:
+            return None
+        if ln.strip() == "readyok":
+            break
+
+    proc.stdin.write("position fen " + fen + "\n")
+    proc.stdin.write(go_cmd)
+    proc.stdin.flush()
+
+    best_uci = ""
+    depth = 0
+    cp_val = None
+    mate_val = None
+    pv_str = ""
+    turn_black = (" b " in (" " + fen + " "))
+
+    while True:
+        ln = proc.stdout.readline()
+        if not ln:
+            return None
+        s = ln.strip()
+        if s.startswith("info ") and " pv " in s:
+            parts = s.split()
+            if "depth" in parts:
+                try:
+                    depth = int(parts[parts.index("depth") + 1])
+                except Exception:
+                    pass
+            if "score" in parts:
+                si = parts.index("score")
+                if si + 2 < len(parts):
+                    stype = parts[si + 1]
+                    try:
+                        sval = int(parts[si + 2])
+                        if turn_black:
+                            sval = -sval
+                        if stype == "cp":
+                            cp_val = sval
+                            mate_val = None
+                        elif stype == "mate":
+                            mate_val = sval
+                            cp_val = None
+                    except Exception:
+                        pass
+            if "pv" in parts:
+                pi = parts.index("pv")
+                pv_str = " ".join(parts[pi + 1:pi + 5])
+        elif s.startswith("bestmove"):
+            parts = s.split()
+            if len(parts) >= 2 and parts[1] != "(none)":
+                best_uci = parts[1]
+            break
+
+    if not best_uci:
+        return None
+
+    if mate_val is not None:
+        eval_text = ("+" if mate_val > 0 else "-") + "M" + str(abs(mate_val))
+    elif cp_val is not None:
+        v = cp_val / 100.0
+        eval_text = ("+" if v >= 0 else "") + ("%.2f" % v)
+    else:
+        eval_text = "0.00"
+
+    return {
+        "ok": True,
+        "uci": best_uci,
+        "best_uci": best_uci,
+        "cp": cp_val,
+        "mate": mate_val,
+        "eval_text": eval_text,
+        "depth": depth,
+        "pv": pv_str,
+        "engine": engine_label,
+    }
+
+def _jc_be_fallback_python_engine(fen, elo=0, movetime_ms=300):
+    """Tier-3 Unlimited-piece safety engine (works on all 64 squares even without Fairy-Stockfish)."""
+    import chess as _ch
+    try:
+        board = _ch.Board(fen)
+    except Exception as e:
+        return {"ok": False, "error": "Invalid FEN: " + str(e)}
+
+    legal = list(board.legal_moves)
+    if not legal:
+        return {"ok": False, "game_over": True, "error": "Game Over (No legal moves)"}
+
+    PVAL = {
+        _ch.PAWN: 100, _ch.KNIGHT: 320, _ch.BISHOP: 330,
+        _ch.ROOK: 500, _ch.QUEEN: 900, _ch.KING: 0,
+    }
+    CENTER = {_ch.D4, _ch.E4, _ch.D5, _ch.E5}
+
+    def eval_white(b):
+        if b.is_checkmate():
+            return -99999 if b.turn == _ch.WHITE else 99999
+        if b.is_stalemate() or b.is_insufficient_material():
+            return 0
+        sc = 0
+        for sq, pc in b.piece_map().items():
+            v = PVAL.get(pc.piece_type, 0)
+            if sq in CENTER:
+                v += 18
+            if pc.piece_type == _ch.PAWN:
+                rk = _ch.square_rank(sq)
+                v += (rk * 6) if pc.color == _ch.WHITE else ((7 - rk) * 6)
+            sc += v if pc.color == _ch.WHITE else -v
+        return sc
+
+    def move_order_key(b, mv):
+        score = 0
+        if b.is_capture(mv):
+            vic = b.piece_at(mv.to_square)
+            att = b.piece_at(mv.from_square)
+            score += 1000 + (PVAL.get(vic.piece_type, 100) if vic else 100) - (PVAL.get(att.piece_type, 0) // 10 if att else 0)
+        if mv.promotion:
+            score += PVAL.get(mv.promotion, 800)
+        return score
+
+    deadline = _jc_be_time.time() + max(0.15, min(movetime_ms / 1000.0, 0.85))
+    maximizing_root = (board.turn == _ch.WHITE)
+    depth = 2 if len(legal) <= 55 else 1
+
+    def alphabeta(b, d, alpha, beta, is_max):
+        if d <= 0 or _jc_be_time.time() > deadline:
+            return eval_white(b)
+        moves = list(b.legal_moves)
+        if not moves:
+            if b.is_check():
+                return (-99000 - d) if is_max else (99000 + d)
+            return 0
+        moves.sort(key=lambda m: move_order_key(b, m), reverse=True)
+        if len(moves) > 36:
+            moves = moves[:36]
+        if is_max:
+            val = -1000000
+            for m in moves:
+                b.push(m)
+                v = alphabeta(b, d - 1, alpha, beta, False)
+                b.pop()
+                if v > val:
+                    val = v
+                if val > alpha:
+                    alpha = val
+                if alpha >= beta:
+                    break
+            return val
+        else:
+            val = 1000000
+            for m in moves:
+                b.push(m)
+                v = alphabeta(b, d - 1, alpha, beta, True)
+                b.pop()
+                if v < val:
+                    val = v
+                if val < beta:
+                    beta = val
+                if alpha >= beta:
+                    break
+            return val
+
+    legal.sort(key=lambda m: move_order_key(board, m), reverse=True)
+    scored = []
+    for mv in legal[:64]:
+        board.push(mv)
+        sc = alphabeta(board, depth - 1, -1000000, 1000000, not maximizing_root)
+        board.pop()
+        scored.append((sc, mv))
+        if _jc_be_time.time() > deadline and len(scored) >= 8:
+            break
+
+    scored.sort(key=lambda x: x[0], reverse=maximizing_root)
+    chosen_sc, chosen_mv = scored[0]
+    if 0 < elo <= 1100 and len(scored) > 1:
+        pool = min(len(scored), 5 if elo <= 600 else 3)
+        chosen_sc, chosen_mv = _jc_be_rand.choice(scored[:pool])
+
+    mate_val = None
+    cp_val = int(chosen_sc)
+    if abs(chosen_sc) >= 90000:
+        mate_val = 1 if chosen_sc > 0 else -1
+        eval_text = ("+M1" if mate_val > 0 else "-M1")
+        cp_val = None
+    else:
+        v = cp_val / 100.0
+        eval_text = ("+" if v >= 0 else "") + ("%.2f" % v)
+
+    return {
+        "ok": True,
+        "uci": chosen_mv.uci(),
+        "best_uci": chosen_mv.uci(),
+        "cp": cp_val,
+        "mate": mate_val,
+        "eval_text": eval_text,
+        "depth": depth,
+        "pv": chosen_mv.uci(),
+        "engine": "unlimited-fallback",
+    }
+
+@app.route("/api/board_editor/engine", methods=["POST"])
+def jc_board_editor_engine():
+    data = request.get_json(silent=True) or {}
+    fen = str(data.get("fen", "")).strip()
+    if not fen:
+        return jsonify({"ok": False, "error": "Missing FEN"}), 400
+    try:
+        movetime = int(data.get("movetime", 280))
+    except Exception:
+        movetime = 280
+    movetime = max(80, min(movetime, 1500))
+    try:
+        elo = int(data.get("elo", 0))
+    except Exception:
+        elo = 0
+
+    placement = fen.split()[0]
+    w_cnt = sum(1 for ch in placement if ch in "KQRBNP")
+    b_cnt = sum(1 for ch in placement if ch in "kqrbnp")
+    needs_unlimited = ((w_cnt + b_cnt) > 32 or w_cnt > 16 or b_cnt > 16)
+
+    with _JC_BE_LOCK:
+        # Tier 1: Standard <=32 pieces -> Real Stockfish
+        if not needs_unlimited:
+            try:
+                proc = _jc_be_ensure_proc()
+                if proc is not None:
+                    res = _jc_be_run_uci_query(proc, fen, movetime, elo, "stockfish")
+                    if res is not None:
+                        return jsonify(res)
+                    _jc_be_reset_proc()
+            except Exception:
+                _jc_be_reset_proc()
+
+        # Tier 2: 33-64 pieces (or Stockfish rejected extreme setup) -> Real Fairy-Stockfish (largeboard)
+        try:
+            fproc = _jc_be_ensure_fairy()
+            if fproc is not None:
+                fres = _jc_be_run_uci_query(fproc, fen, movetime, elo, "fairy-stockfish")
+                if fres is not None:
+                    return jsonify(fres)
+                _jc_be_reset_fairy()
+        except Exception:
+            _jc_be_reset_fairy()
+
+    # Tier 3: Automatic Python Unlimited Fallback (zero crash guarantee on both Mobile & Windows PC)
+    return jsonify(_jc_be_fallback_python_engine(fen, elo=elo, movetime_ms=movetime))
+# === END_JOHNNY_BOARD_EDITOR_ENGINE_API_V1 ===
+
 if __name__ == '__main__':
     run_johnny_chess()
