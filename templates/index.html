@@ -3647,7 +3647,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   body.jc-mygame-active #main-eval-graph-wrap { display: none !important; }
   body.jc-mygame-active #setting-tactics-eval-bar { display: none !important; }
   body.jc-mygame-active .jc-mg-hide,
-  body.jc-tactics-active .jc-mg-hide {
+  body.jc-tactics-active:not(.jc-tactics-show-eval) .jc-mg-hide {
     display: none !important;
   }
 
@@ -3980,7 +3980,13 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         while (box && box.parentElement && box.parentElement !== document.body && box.parentElement.offsetHeight > 0 && box.parentElement.offsetHeight <= 46 && !box.parentElement.querySelector("#board")) {
           box = box.parentElement;
         }
-        if (box && !box.querySelector("#board")) box.classList.add("jc-mg-hide");
+        if (box && !box.querySelector("#board")) {
+          if (document.body && document.body.classList.contains("jc-tactics-show-eval") && !document.body.classList.contains("jc-mygame-active")) {
+            box.classList.remove("jc-mg-hide");
+          } else {
+            box.classList.add("jc-mg-hide");
+          }
+        }
       }
     }
 

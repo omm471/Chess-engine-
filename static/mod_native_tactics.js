@@ -537,7 +537,14 @@
         var wrap = document.getElementById("eval-wrapper");
         if (isTacticsEvalEnabled()) {
             document.body.classList.add("jc-tactics-show-eval");
-            if (wrap) wrap.style.removeProperty("display");
+            if (wrap) {
+                wrap.classList.remove("jc-mg-hide");
+                wrap.style.removeProperty("display");
+                var p = wrap.parentElement;
+                if (p && p.classList) p.classList.remove("jc-mg-hide");
+            }
+            var fl = document.getElementById("eval-fill");
+            if (fl) fl.classList.remove("jc-mg-hide");
             updateOptionalEvalBar(true);
         } else {
             document.body.classList.remove("jc-tactics-show-eval");

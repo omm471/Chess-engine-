@@ -351,24 +351,32 @@
         checkAndTriggerProgEval();
     });
 
-    // Sync Main Game "Show Eval Bar on Board" setting cleanly
+    // Sync Main Game "Show Eval Bar on Board" setting cleanly (#jc-show-main-eval-bar)
     function syncMainEvalBarSetting() {
         if (document.body && document.body.classList.contains("jc-tactics-active")) return;
-        var sel = document.getElementById("setting-eval-bar") || document.getElementById("setting-show-eval");
+        var sel = document.getElementById("jc-show-main-eval-bar") || document.getElementById("setting-eval-bar") || document.getElementById("setting-show-eval");
         var wrap = document.getElementById("eval-wrapper");
-        if (!sel || !wrap) return;
-        var isOn = (sel.type === "checkbox") ? !!sel.checked : (String(sel.value).toLowerCase() === "on" || String(sel.value) === "true");
+        if (!wrap) return;
+        var isOn = true;
+        if (sel) {
+            isOn = (sel.type === "checkbox") ? !!sel.checked : (String(sel.value).toLowerCase() !== "off");
+        } else {
+            try { isOn = localStorage.getItem("jc_show_main_eval_bar_v1") !== "off"; } catch (e) {}
+        }
         window.showEvalBar = isOn;
         if (isOn) {
+            if (document.body) document.body.classList.remove("jc-hide-main-eval-bar");
+            wrap.classList.remove("jc-mg-hide");
             wrap.style.removeProperty("display");
             runProgressiveEvalForCurrentPos();
         } else {
             cancelProgressiveEval();
+            if (document.body) document.body.classList.add("jc-hide-main-eval-bar");
             wrap.style.setProperty("display", "none", "important");
         }
     }
     document.addEventListener("change", function (e) {
-        if (e && e.target && (e.target.id === "setting-eval-bar" || e.target.id === "setting-show-eval")) {
+        if (e && e.target && (e.target.id === "jc-show-main-eval-bar" || e.target.id === "setting-eval-bar" || e.target.id === "setting-show-eval")) {
             syncMainEvalBarSetting();
         }
     });
