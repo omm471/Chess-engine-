@@ -375,7 +375,22 @@
         } catch (e) {}
     }
 
+    function clearAllPremovesSafe() {
+        try {
+            if (Array.isArray(window.premoveQueue)) window.premoveQueue.length = 0;
+            if (typeof premoveQueue !== "undefined" && Array.isArray(premoveQueue)) premoveQueue.length = 0;
+            if (typeof window.clearPremoves === "function") window.clearPremoves();
+            if (typeof window.cancelPremoves === "function") window.cancelPremoves();
+            window.premoveSource = null;
+        } catch (e) {}
+        var sqs = document.querySelectorAll(".premove-sq");
+        for (var i = 0; i < sqs.length; i++) sqs[i].classList.remove("premove-sq");
+        var badges = document.querySelectorAll(".premove-step-badge");
+        for (var j = 0; j < badges.length; j++) badges[j].remove();
+    }
+
     function clearTacticsVisuals() {
+        clearAllPremovesSafe();
         var svg = document.getElementById("arrow-overlay");
         if (svg) svg.innerHTML = "";
     }
