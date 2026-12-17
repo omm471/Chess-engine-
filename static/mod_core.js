@@ -416,12 +416,17 @@ function getVirtualPremoveGame() {
 }
 
 function getPieceImageUrl(color, type) {
-    if (OFFLINE_UI_MODE) {
-        return "/static/img/chesspieces/wikipedia/" + color + type.toUpperCase() + ".png";
+    let code = color + type.toUpperCase();
+    let pStyle = ((safeEl('setting-piece-style') || {}).value || localStorage.getItem('saved_chess_piece_style') || 'neo').toLowerCase();
+    if (pStyle.indexOf('neo_wood') !== -1 || pStyle.indexOf('neowood') !== -1) return "/static/pieces/neo_wood/" + code + ".png";
+    if (pStyle.indexOf('wood') !== -1) return "/static/pieces/wood/" + code + ".png";
+    if (pStyle.indexOf('glass') !== -1) return "/static/pieces/glass/" + code + ".png";
+    if (pStyle.indexOf('classic') !== -1) return "/static/pieces/classic/" + code + ".png";
+    if (pStyle.indexOf('neo') !== -1) return "/static/pieces/neo/" + code + ".png";
+    if (pStyle.indexOf('wikipedia') !== -1 || pStyle.indexOf('cburnett') !== -1 || pStyle.indexOf('merida') !== -1) {
+        return "/static/img/chesspieces/wikipedia/" + code + ".png";
     }
-    let pStyle = (safeEl('setting-piece-style') || {}).value || 'wikipedia';
-    let urlTemplate = pieceThemeUrls[pStyle] || pieceThemeUrls['wikipedia'];
-    return urlTemplate.replace('{piece}', color + type.toUpperCase());
+    return "/static/pieces/neo/" + code + ".png";
 }
 
 function updateSelectionAndDotsInPlace() {
