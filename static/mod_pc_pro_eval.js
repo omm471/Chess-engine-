@@ -350,4 +350,30 @@
         injectSidebarShortcutButton();
         checkAndTriggerProgEval();
     });
+
+    // Sync Main Game "Show Eval Bar on Board" setting cleanly
+    function syncMainEvalBarSetting() {
+        if (document.body && document.body.classList.contains("jc-tactics-active")) return;
+        var sel = document.getElementById("setting-eval-bar") || document.getElementById("setting-show-eval");
+        var wrap = document.getElementById("eval-wrapper");
+        if (!sel || !wrap) return;
+        var isOn = (sel.type === "checkbox") ? !!sel.checked : (String(sel.value).toLowerCase() === "on" || String(sel.value) === "true");
+        window.showEvalBar = isOn;
+        if (isOn) {
+            wrap.style.removeProperty("display");
+            runProgressiveEvalForCurrentPos();
+        } else {
+            cancelProgressiveEval();
+            wrap.style.setProperty("display", "none", "important");
+        }
+    }
+    document.addEventListener("change", function (e) {
+        if (e && e.target && (e.target.id === "setting-eval-bar" || e.target.id === "setting-show-eval")) {
+            syncMainEvalBarSetting();
+        }
+    });
+    window.addEventListener("load", function () {
+        setTimeout(syncMainEvalBarSetting, 400);
+    });
+
 })();

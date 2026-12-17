@@ -449,6 +449,7 @@
     var _evalReqSeq = 0;
     function applyEvalToBar(sc, txt) {
         var fill = document.getElementById("eval-fill");
+        var wrap = document.getElementById("eval-wrapper");
         var botTxt = document.getElementById("eval-text-bottom");
         var topTxt = document.getElementById("eval-text-top");
         var pct = Math.max(3, Math.min(97, Number(sc)));
@@ -456,7 +457,15 @@
         if (_rawT === "0.0" || _rawT === "0.00") { txt = "0.0"; }
         else if (pct > 50.5) { txt = "+" + _rawT; }
         else if (pct < 49.5) { txt = "-" + _rawT; }
-        if (fill) fill.style.height = pct + "%";
+        if (fill) {
+            var isHoriz = wrap && (wrap.clientWidth > wrap.clientHeight * 2);
+            if (isHoriz) {
+                fill.style.width = pct + "%";
+                fill.style.height = "100%";
+            } else {
+                fill.style.height = pct + "%";
+            }
+        }
         if (botTxt) botTxt.textContent = (sc >= 50) ? (txt || "0.0") : "";
         if (topTxt) topTxt.textContent = (sc < 50) ? (txt || "0.0") : "";
     }
@@ -466,8 +475,8 @@
         if (!forceEvenIfHidden && !isTacticsEvalEnabled()) return;
         var fenNow = game.fen();
         var mySeq = ++_evalReqSeq;
-        var bodyStr = "fen=" + encodeURIComponent(fenNow) + "&depth=12&time=0.55&mode=local_fast";
-        fetch("/deep_eval", {
+        var bodyStr = "fen=" + encodeURIComponent(fenNow) + "&depth=12&time=0.30&mpv2=0";
+        fetch("/eval", {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: bodyStr
@@ -525,11 +534,16 @@
     }
 
     function applyEvalBarVisibility() {
+        var wrap = document.getElementById("eval-wrapper");
         if (isTacticsEvalEnabled()) {
             document.body.classList.add("jc-tactics-show-eval");
-            updateOptionalEvalBar();
+            if (wrap) wrap.style.removeProperty("display");
+            updateOptionalEvalBar(true);
         } else {
             document.body.classList.remove("jc-tactics-show-eval");
+            if (wrap && document.body.classList.contains("jc-tactics-active")) {
+                wrap.style.setProperty("display", "none", "important");
+            }
         }
     }
 
@@ -1668,6 +1682,7 @@
         tacticsState.mode = "rated";
         tacticsState.theme = "";
         document.body.classList.remove("jc-tactics-active");
+        var _ew = document.getElementById("eval-wrapper"); if (_ew) _ew.style.removeProperty("display");
         document.body.classList.remove("jc-daily-mode");
         if (tacticsState.setupTimerId) {
             clearTimeout(tacticsState.setupTimerId);
