@@ -4339,11 +4339,9 @@ def _jc_be_find_fairy():
     sf_dir = os.path.dirname(sf_bin) if sf_bin else ""
     cands = [
         os.environ.get("FAIRY_STOCKFISH_PATH"),
-        # Auto-detect inside Android APK nativeLibraryDir right beside libstockfish.so!
         os.path.join(sf_dir, "libfairystockfish.so") if sf_dir else "",
         os.path.join(sf_dir, "fairy-stockfish.exe") if sf_dir else "",
         os.path.join(sf_dir, "fairy-stockfish") if sf_dir else "",
-        # Local Termux / Linux / Windows paths
         os.path.join(base, "engines", "fairy-stockfish"),
         os.path.join(base, "engines", "fairy-stockfish.exe"),
         os.path.join(base, "engines", "fairy-stockfish-largeboard.exe"),
@@ -4388,7 +4386,6 @@ def _jc_be_spawn_uci(bin_path, is_fairy=False):
         "universal_newlines": True,
         "bufsize": 1,
     }
-    # Hide console flash on Windows
     if os.name == "nt" and hasattr(_jc_be_sub, "CREATE_NO_WINDOW"):
         kw["creationflags"] = _jc_be_sub.CREATE_NO_WINDOW
     proc = _jc_be_sub.Popen([bin_path], **kw)
@@ -4402,7 +4399,6 @@ def _jc_be_spawn_uci(bin_path, is_fairy=False):
             break
     opts = "setoption name Threads value 1\nsetoption name Hash value 16\n"
     if is_fairy:
-        # Classical eval uses tiny RAM (~16MB) & avoids 32-piece NNUE buffer limit!
         opts += "setoption name Use NNUE value false\nsetoption name UCI_Variant value chess\n"
     opts += "isready\n"
     proc.stdin.write(opts)
@@ -4532,7 +4528,7 @@ def _jc_be_run_uci_query(proc, fen, movetime, elo, engine_label):
     }
 
 def _jc_be_fallback_python_engine(fen, elo=0, movetime_ms=300):
-    """Tier-3 Unlimited-piece safety engine (works on all 64 squares even without Fairy-Stockfish)."""
+    """Tier-3 Unlimited-piece safety engine."""
     import chess as _ch
     try:
         board = _ch.Board(fen)
@@ -4677,7 +4673,6 @@ def jc_board_editor_engine():
     needs_unlimited = ((w_cnt + b_cnt) > 32 or w_cnt > 16 or b_cnt > 16)
 
     with _JC_BE_LOCK:
-        # Tier 1: Standard <=32 pieces -> Real Stockfish
         if not needs_unlimited:
             try:
                 proc = _jc_be_ensure_proc()
@@ -4689,7 +4684,6 @@ def jc_board_editor_engine():
             except Exception:
                 _jc_be_reset_proc()
 
-        # Tier 2: 33-64 pieces (or Stockfish rejected extreme setup) -> Real Fairy-Stockfish (largeboard)
         try:
             fproc = _jc_be_ensure_fairy()
             if fproc is not None:
@@ -4700,7 +4694,6 @@ def jc_board_editor_engine():
         except Exception:
             _jc_be_reset_fairy()
 
-    # Tier 3: Automatic Python Unlimited Fallback (zero crash guarantee on both Mobile & Windows PC)
     return jsonify(_jc_be_fallback_python_engine(fen, elo=elo, movetime_ms=movetime))
 # === END_JOHNNY_BOARD_EDITOR_ENGINE_API_V1 ===
 
