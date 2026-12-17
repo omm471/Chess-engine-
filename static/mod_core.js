@@ -1780,9 +1780,24 @@ $(document).ready(function() {
     }
 
     let savedPieces = localStorage.getItem('saved_chess_piece_style');
-    if (savedPieces) {
-        let pSel = safeEl('setting-piece-style');
-        if (pSel) pSel.value = savedPieces;
+    let pSel = safeEl('setting-piece-style');
+    if (savedPieces && pSel) {
+        pSel.value = savedPieces;
+    } else if (!savedPieces && pSel && pSel.options && pSel.options.length > 0) {
+        let neoVal = "";
+        for (let i = 0; i < pSel.options.length; i++) {
+            let ov = String(pSel.options[i].value || "").toLowerCase();
+            let ot = String(pSel.options[i].text || "").toLowerCase();
+            if ((ov.indexOf("neo") !== -1 || ot.indexOf("chess.com neo") !== -1) && ov.indexOf("wood") === -1) {
+                neoVal = pSel.options[i].value;
+                break;
+            }
+        }
+        if (neoVal) {
+            pSel.value = neoVal;
+            try { localStorage.setItem('saved_chess_piece_style', neoVal); } catch (e) {}
+            try { pSel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+        }
     }
 
     let curElo = localStorage.getItem('chess_player_elo') || "1200";

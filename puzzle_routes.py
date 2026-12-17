@@ -464,7 +464,15 @@ def api_dashboard():
 def api_config():
     d = request.get_json(force=True)
     if "rating" in d:
-        prof = engine.set_target_rating(int(d["rating"]))
+        new_r = max(400, min(3000, int(d["rating"])))
+        prof = engine.set_target_rating(new_r)
+        try:
+            from puzzle_progress_and_elo import set_puzzle_rating_seed
+            seeded = set_puzzle_rating_seed(new_r)
+            if isinstance(prof, dict):
+                prof.update(seeded)
+        except Exception:
+            pass
         return jsonify({"ok": True, "profile": prof})
     if "bundle_path" in d:
         return jsonify(engine.set_bundle_path(d["bundle_path"]))

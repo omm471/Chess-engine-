@@ -8,7 +8,31 @@
         if (this === window.localStorage && key === "chess_active_match" && document.body && document.body.classList.contains("jc-tactics-active")) {
             return; // Never overwrite real match with a puzzle position!
         }
-        return _origSetItem.apply(this, arguments);
+        var out = _origSetItem.apply(this, arguments);
+        if (this === window.localStorage && key === "chess_player_elo" && !window.matchEnded) {
+            var picked = parseInt(val, 10);
+            if (isFinite(picked) && picked >= 400 && picked <= 3000) {
+                try {
+                    _origSetItem.call(window.localStorage, "jc_puzzle_rating_cache", String(picked));
+                    _origSetItem.call(window.localStorage, "jc_tactics_user_elo", String(picked));
+                } catch (e) {}
+                if (typeof tacticsState !== "undefined") {
+                    tacticsState.userRating = picked;
+                    tacticsState.userElo = picked;
+                    tacticsState.targetRating = picked;
+                    tacticsState.rd = 250;
+                    tacticsState.provisional = true;
+                }
+                try {
+                    fetch("/api/puzzles/config", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ rating: picked })
+                    }).then(function() { if (typeof syncBadges === "function") syncBadges(); }).catch(function() {});
+                } catch (e) {}
+            }
+        }
+        return out;
     };
 
     // PUZZLE rating only: Glicko-2 value cached from the server. NEVER the main-game Elo.
@@ -17,7 +41,9 @@
         if (cached >= 400 && cached <= 3500) return cached;
         var legacy = parseInt(localStorage.getItem("jc_tactics_user_elo") || "0", 10);
         if (legacy >= 400 && legacy <= 3500) return legacy;
-        return 1200;
+        var mainElo = parseInt(localStorage.getItem("chess_player_elo") || "0", 10);
+        if (mainElo >= 400 && mainElo <= 3500) return mainElo;
+        return 400;
     }
 
     function getTacticsLang() {

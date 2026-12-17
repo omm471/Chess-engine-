@@ -120,8 +120,8 @@ def _init_db():
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS user_rating_state (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
-                    elo INTEGER NOT NULL DEFAULT 1200,
-                    best_elo INTEGER NOT NULL DEFAULT 1200,
+                    elo INTEGER NOT NULL DEFAULT 400,
+                    best_elo INTEGER NOT NULL DEFAULT 400,
                     rated_count INTEGER NOT NULL DEFAULT 0,
                     solved_attempts INTEGER NOT NULL DEFAULT 0,
                     failed_attempts INTEGER NOT NULL DEFAULT 0,
@@ -138,9 +138,9 @@ def _init_db():
             _add_col(cur, "user_rating_state", "volatility", "REAL NOT NULL DEFAULT 0.06")
             _add_col(cur, "user_rating_state", "tau", "REAL NOT NULL DEFAULT 0.5")
             _add_col(cur, "user_rating_state", "last_rated_ts", "INTEGER NOT NULL DEFAULT 0")
-            _add_col(cur, "user_rating_state", "rating_f", "REAL NOT NULL DEFAULT 1200.0")
+            _add_col(cur, "user_rating_state", "rating_f", "REAL NOT NULL DEFAULT 400.0")
 
-            cur.execute("INSERT OR IGNORE INTO user_rating_state (id, elo, best_elo, points) VALUES (1, 1200, 1200, 0)")
+            cur.execute("INSERT OR IGNORE INTO user_rating_state (id, elo, best_elo, points) VALUES (1, 400, 400, 0)")
             if added_rd:
                 # Experienced users start with a tighter RD than brand-new players
                 cur.execute("""UPDATE user_rating_state SET
@@ -283,6 +283,29 @@ def _effective_rd(rd, vol, last_ts, now=None):
 # --------------------------------------------------------------------------
 # Recording
 # --------------------------------------------------------------------------
+def set_puzzle_rating_seed(new_elo):
+    _init_db()
+    try:
+        r = max(400, min(3000, int(round(float(new_elo)))))
+    except Exception:
+        r = 400
+    now = int(time.time())
+    with _LOCK:
+        conn = sqlite3.connect(TRACKER_DB, timeout=10)
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                UPDATE user_rating_state
+                SET elo=?, best_elo=?, rating_f=?, rd=?, last_delta=0, last_rated_ts=?
+                WHERE id=1
+            """, (r, r, float(r), float(RD_DEFAULT), now))
+            conn.commit()
+        finally:
+            conn.close()
+    _sync_legacy_elo(r, 0)
+    return {"elo": r, "rating": float(r), "rd": float(RD_DEFAULT), "provisional": True}
+
+
 def record_puzzle_event(puzzle_id, puzzle_rating, solved, hint_count=0, is_manual=False,
                         themes='', time_sec=0, rated_manual=False):
     _init_db()
