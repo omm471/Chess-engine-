@@ -4697,5 +4697,122 @@ def jc_board_editor_engine():
     return jsonify(_jc_be_fallback_python_engine(fen, elo=elo, movetime_ms=movetime))
 # === END_JOHNNY_BOARD_EDITOR_ENGINE_API_V1 ===
 
+# === JOHNNY_BULLET_PANIC_AND_CUSTOM_FEN_GUARD_V1 ===
+@app.before_request
+def _jc_bullet_panic_and_unlimited_guard():
+    try:
+        if request.method != "POST":
+            return None
+        path = (request.path or "").lower()
+        if path == "/api/board_editor/engine" or "puzzle" in path or "opening" in path or "save" in path or "pgn" in path:
+            return None
+        if not any(k in path for k in ("move", "engine", "bot", "best", "stockfish", "fairy")):
+            return None
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return None
+        fen = str(data.get("fen") or "").strip()
+        if not fen:
+            return None
+
+        # 1) If a New Game Setup match is running on a 33-64 piece Custom FEN (e.g. 16v16 Queens),
+        #    route straight to our Fairy-Stockfish LB 3-tier engine so Stockfish NNUE never crashes!
+        placement = fen.split()[0]
+        w_cnt = sum(1 for ch in placement if ch in "KQRBNP")
+        b_cnt = sum(1 for ch in placement if ch in "kqrbnp")
+        if (w_cnt + b_cnt) > 32 or w_cnt > 16 or b_cnt > 16:
+            elo_req = 0
+            for ek in ("elo", "bot_elo", "rating", "target_elo"):
+                if data.get(ek):
+                    try:
+                        elo_req = int(data.get(ek))
+                        break
+                    except Exception:
+                        pass
+            rem = None
+            try:
+                if data.get("remaining_sec") is not None:
+                    rem = float(data.get("remaining_sec"))
+            except Exception:
+                rem = None
+            mt = 260
+            if rem is not None and rem > 0:
+                if rem <= 3.0:
+                    mt = 45
+                elif rem <= 8.0:
+                    mt = 90
+                elif rem <= 16.0:
+                    mt = 150
+            with _JC_BE_LOCK:
+                fproc = _jc_be_ensure_fairy()
+                if fproc is not None:
+                    fres = _jc_be_run_uci_query(fproc, fen, mt, elo_req, "fairy-stockfish")
+                    if fres is not None:
+                        uci = fres["uci"]
+                        fres["move"] = uci
+                        fres["bestmove"] = uci
+                        fres["from"] = uci[:2]
+                        fres["to"] = uci[2:4]
+                        if len(uci) > 4:
+                            fres["promotion"] = uci[4]
+                        return jsonify(fres)
+            fb = _jc_be_fallback_python_engine(fen, elo=elo_req, movetime_ms=mt)
+            if fb.get("ok") and fb.get("uci"):
+                uci = fb["uci"]
+                fb["move"] = uci
+                fb["bestmove"] = uci
+                fb["from"] = uci[:2]
+                fb["to"] = uci[2:4]
+                if len(uci) > 4:
+                    fb["promotion"] = uci[4]
+            return jsonify(fb)
+
+        # 2) Bullet / Low-Time Panic Mode: if active side has <= 15s left, play fast & sharp
+        #    using strict movetime (prevents Depth-12 timeouts & "Engine move error"!)
+        rem = None
+        try:
+            if data.get("remaining_sec") is not None:
+                rem = float(data.get("remaining_sec"))
+        except Exception:
+            rem = None
+        if rem is not None and 0 < rem <= 15.0:
+            elo_req = 0
+            for ek in ("elo", "bot_elo", "rating", "target_elo"):
+                if data.get(ek):
+                    try:
+                        elo_req = int(data.get(ek))
+                        break
+                    except Exception:
+                        pass
+            if rem <= 2.5:
+                mt = 30
+            elif rem <= 6.0:
+                mt = 65
+            elif rem <= 10.0:
+                mt = 110
+            else:
+                mt = 170
+            eng_name = str(data.get("engine") or data.get("engine_id") or data.get("stockfish_version") or "").lower()
+            use_fairy = ("fairy" in eng_name)
+            with _JC_BE_LOCK:
+                proc = _jc_be_ensure_fairy() if use_fairy else _jc_be_ensure_proc()
+                lbl = "fairy-stockfish" if use_fairy else "stockfish"
+                if proc is not None:
+                    res = _jc_be_run_uci_query(proc, fen, mt, elo_req, lbl)
+                    if res is not None:
+                        uci = res["uci"]
+                        res["move"] = uci
+                        res["bestmove"] = uci
+                        res["from"] = uci[:2]
+                        res["to"] = uci[2:4]
+                        if len(uci) > 4:
+                            res["promotion"] = uci[4]
+                        res["time_scramble"] = True
+                        return jsonify(res)
+    except Exception:
+        pass
+    return None
+# === END_JOHNNY_BULLET_PANIC_AND_CUSTOM_FEN_GUARD_V1 ===
+
 if __name__ == '__main__':
     run_johnny_chess()

@@ -5512,5 +5512,127 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JOHNNY_HEADER_HW_SYNC -->
+<!-- JOHNNY_BOARD_EDITOR_HOOK -->
+<link rel="stylesheet" href="/static/board_editor.css?v=7">
+<script src="/static/board_editor.js?v=7"></script>
+<!-- END_JOHNNY_BOARD_EDITOR_HOOK -->
+<!-- JOHNNY_MAIN_EVAL_BAR_TOGGLE_HOOK -->
+<style>
+  body.jc-hide-main-eval-bar:not(.jc-tactics-active) .jc-main-eval-bar-target {
+    display: none !important;
+  }
+  body.jc-hide-main-eval-bar:not(.jc-tactics-active) #eval-wrapper, body.jc-hide-main-eval-bar:not(.jc-tactics-active) #eval-text-top, body.jc-hide-main-eval-bar:not(.jc-tactics-active) #eval-fill, body.jc-hide-main-eval-bar:not(.jc-tactics-active) #eval-text-bottom { display: none !important; }
+</style>
+<script>
+(function () {
+  "use strict";
+  var KEY = "jc_show_main_eval_bar_v1";
+  var KNOWN_IDS = ["eval-wrapper", "eval-text-top", "eval-fill", "eval-text-bottom"];
+  function isEvalBarEnabled() {
+    try { return localStorage.getItem(KEY) !== "off"; } catch (e) { return true; }
+  }
+  function tagMainEvalBar() {
+    var i, j, el;
+    for (i = 0; i < KNOWN_IDS.length; i++) {
+      el = document.getElementById(KNOWN_IDS[i]);
+      if (el && !(el.querySelector && el.querySelector("#board"))) {
+        el.classList.add("jc-main-eval-bar-target");
+      }
+    }
+    /* Visual detector: find the thin horizontal 0.0 / +0.5 / M2 eval bar below #board */
+    var boardEl = document.getElementById("board");
+    var boardBottom = boardEl ? boardEl.getBoundingClientRect().bottom : 0;
+    var all = document.querySelectorAll("div, span");
+    for (j = 0; j < all.length; j++) {
+      var node = all[j];
+      if (node.closest && (node.closest("#jc-be-overlay") || node.closest("#settings-modal") || node.closest("#jc-be-live-bar") || node.closest("#board"))) continue;
+      var txt = (node.textContent || "").trim();
+      if (!txt || txt.length > 8) continue;
+      if (!/^[+\-]?(\d+\.\d+|M\d+|#M?\d+)$/.test(txt)) continue;
+      var r = node.getBoundingClientRect();
+      if (r.height < 8 || r.height > 44) continue;
+      if (boardBottom > 0 && r.top < boardBottom - 40) continue;
+      /* Walk up to the horizontal bar container (wide, thin, no board/buttons/canvas inside) */
+      var cur = node;
+      var best = null;
+      for (var up = 0; up < 4 && cur && cur !== document.body; up++) {
+        var cr = cur.getBoundingClientRect();
+        if (cur.querySelector && (cur.querySelector("#board") || cur.querySelector("button") || cur.querySelector("canvas"))) break;
+        if (cr.width >= 150 && cr.height >= 12 && cr.height <= 46) best = cur;
+        cur = cur.parentElement;
+      }
+      if (best) best.classList.add("jc-main-eval-bar-target");
+    }
+  }
+  function applyEvalBarVisibility() {
+    tagMainEvalBar();
+    var on = isEvalBarEnabled();
+    if (document.body) {
+      if (on) document.body.classList.remove("jc-hide-main-eval-bar");
+      else document.body.classList.add("jc-hide-main-eval-bar");
+    }
+    var sel = document.getElementById("jc-show-main-eval-bar");
+    if (sel) sel.value = on ? "on" : "off";
+  }
+  function injectEvalBarSetting() {
+    if (document.getElementById("jc-show-main-eval-bar")) {
+      applyEvalBarVisibility();
+      return;
+    }
+    var selects = document.querySelectorAll("select");
+    var graphRow = null;
+    for (var i = 0; i < selects.length; i++) {
+      var row = selects[i].parentElement;
+      for (var d = 0; d < 3 && row && row !== document.body; d++) {
+        var t = (row.textContent || "").replace(/\s+/g, " ").trim();
+        if (t.indexOf("Show Eval Graph on Board") !== -1 && t.length < 120) { graphRow = row; break; }
+        row = row.parentElement;
+      }
+      if (graphRow) break;
+    }
+    if (!graphRow || !graphRow.parentElement) return;
+    var clone = graphRow.cloneNode(true);
+    clone.id = "jc-row-main-eval-bar";
+    var walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT, null, false);
+    var n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue && n.nodeValue.indexOf("Show Eval Graph on Board") !== -1) {
+        n.nodeValue = n.nodeValue.replace("Show Eval Graph on Board", "Show Eval Bar on Board");
+      }
+    }
+    var sel = clone.querySelector("select");
+    if (!sel) return;
+    sel.id = "jc-show-main-eval-bar";
+    sel.removeAttribute("onchange");
+    sel.innerHTML = '<option value="on">ON</option><option value="off">OFF</option>';
+    sel.value = isEvalBarEnabled() ? "on" : "off";
+    sel.onchange = function () {
+      try { localStorage.setItem(KEY, sel.value); } catch (e) {}
+      applyEvalBarVisibility();
+    };
+    graphRow.parentElement.insertBefore(clone, graphRow);
+    applyEvalBarVisibility();
+  }
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+    if (!btn) return;
+    if (/Save\s*&\s*Apply/i.test((btn.textContent || "").trim())) {
+      var sel = document.getElementById("jc-show-main-eval-bar");
+      if (sel) { try { localStorage.setItem(KEY, sel.value); } catch (e) {} }
+      setTimeout(applyEvalBarVisibility, 60);
+    }
+  }, false);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { applyEvalBarVisibility(); setTimeout(injectEvalBarSetting, 160); });
+  } else {
+    applyEvalBarVisibility(); setTimeout(injectEvalBarSetting, 160);
+  }
+  window.addEventListener("load", function () { setTimeout(function () { injectEvalBarSetting(); applyEvalBarVisibility(); }, 350); });
+})();
+</script>
+<!-- END_JOHNNY_MAIN_EVAL_BAR_TOGGLE_HOOK -->
+<!-- JOHNNY_MASTER_FIX_V6_HOOK -->
+<script src="/static/jc_be_master_fix.js?v=7"></script>
+<!-- END_JOHNNY_MASTER_FIX_V6_HOOK -->
 </body>
 </html>

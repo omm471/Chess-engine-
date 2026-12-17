@@ -1798,3 +1798,14 @@ $(document).ready(function() {
         updateStatus();
     }
 });
+
+/* JC_BULLET_DELAY_HELPER */
+window.__jcGetPanicDelay = function(baseMs) {
+  try {
+    var rem = (typeof window.__jcGetActiveClockSec === 'function') ? window.__jcGetActiveClockSec() : 999;
+    if (rem > 0 && rem <= 3) return Math.min(baseMs, 20);
+    if (rem > 0 && rem <= 8) return Math.min(baseMs, 45);
+    if (rem > 0 && rem <= 15) return Math.min(baseMs, 110);
+  } catch(e) {}
+  return baseMs;
+};
