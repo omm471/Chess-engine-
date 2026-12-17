@@ -5739,5 +5739,23 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     visibility: hidden !important;
   }
 </style>
+<style id="jc-desktop-portrait-fit">
+  @media (min-width: 780px) and (max-aspect-ratio: 10/9) {
+    :root {
+      --desk-board: min(360px, calc(100vw - 240px)) !important;
+    }
+    html, body {
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      max-width: 100vw !important;
+    }
+    .main-wrapper {
+      width: 100% !important;
+      max-width: 100vw !important;
+      grid-template-columns: auto minmax(170px, 1fr) !important;
+      column-gap: 8px !important;
+    }
+  }
+</style>
 </body>
 </html>
