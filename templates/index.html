@@ -5726,5 +5726,18 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 <script src="/static/jc_be_master_fix.js?v=7"></script>
 <!-- END_JOHNNY_MASTER_FIX_V6_HOOK -->
   <script src="/static/mod_pc_pro_eval.js"></script>
+<style id="jc-eval-smooth-and-tactics-hide">
+  #eval-fill {
+    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+  html body.jc-tactics-active:not(.jc-tactics-show-eval) #eval-wrapper,
+  html body.jc-tactics-active:not(.jc-tactics-show-eval) .jc-main-eval-bar-target,
+  html body.jc-tactics-active:not(.jc-tactics-show-eval) #eval-text-top,
+  html body.jc-tactics-active:not(.jc-tactics-show-eval) #eval-text-bottom,
+  html body.jc-tactics-active:not(.jc-tactics-show-eval) #eval-fill {
+    display: none !important;
+    visibility: hidden !important;
+  }
+</style>
 </body>
 </html>

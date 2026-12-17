@@ -20,16 +20,16 @@
         // Low-RAM 1GB 32-bit PC -> safe ladder up to 16; modern phone/PC -> up to 22
         if ((mem > 0 && mem <= 2) || cores <= 2) {
             return [
-                { depth: 12, time: 0.25 },
-                { depth: 14, time: 0.45 },
-                { depth: 16, time: 0.80 }
+                { depth: 8,  time: 0.05 },
+                { depth: 12, time: 0.22 },
+                { depth: 16, time: 0.70 }
             ];
         }
         return [
-            { depth: 12, time: 0.22 },
-            { depth: 15, time: 0.45 },
-            { depth: 18, time: 0.85 },
-            { depth: 22, time: 1.40 }
+            { depth: 8,  time: 0.04 },
+            { depth: 12, time: 0.18 },
+            { depth: 16, time: 0.50 },
+            { depth: 20, time: 1.10 }
         ];
     }
 
@@ -108,12 +108,12 @@
                     if (eb) eb.title = "Eval: " + (data.text || "0.0") + " (depth: " + dVal + ")";
 
                     // Deepen to next stage smoothly
-                    _progTimer = setTimeout(function () { step(stageIdx + 1); }, 180);
+                    _progTimer = setTimeout(function () { step(stageIdx + 1); }, 90);
                 }
             });
         }
 
-        _progTimer = setTimeout(function () { step(0); }, 120);
+        step(0);
     }
 
     // Hook into renderBoard / navigation so progressive eval auto-runs on every move
