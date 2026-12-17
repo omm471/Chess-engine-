@@ -134,7 +134,7 @@ def _init_db():
             _add_col(cur, "user_rating_state", "points", "INTEGER NOT NULL DEFAULT 0")
 
             # ---- Glicko-2 migration (existing Elo history is preserved) ----
-            added_rd = _add_col(cur, "user_rating_state", "rd", "REAL NOT NULL DEFAULT 250.0")
+            added_rd = _add_col(cur, "user_rating_state", "rd", "REAL NOT NULL DEFAULT 115.0")
             _add_col(cur, "user_rating_state", "volatility", "REAL NOT NULL DEFAULT 0.06")
             _add_col(cur, "user_rating_state", "tau", "REAL NOT NULL DEFAULT 0.5")
             _add_col(cur, "user_rating_state", "last_rated_ts", "INTEGER NOT NULL DEFAULT 0")

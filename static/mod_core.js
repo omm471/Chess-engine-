@@ -1120,8 +1120,12 @@ function processMoveVisuals(moveObj, targetIndex) {
     try { if (window.updateOpeningExplorer) window.updateOpeningExplorer(); } catch (e) {}
     try { if (window.classifyMoveByEval) window.classifyMoveByEval(targetIndex); } catch (e) {}
 
-    // Lightweight background MultiPV-2 + FEN Book eval (Pentium 32-bit safe)
-    $.post('/eval', { fen: rec.fen, depth: (isAutoBotMode() ? 8 : 10), time: 0.14, mpv2: 1, _t: Date.now() }, function(data) {
+    // Instant eval bar update (0ms latency) + abort stale /eval requests
+    if (historyIndex === targetIndex) updateEvalBar(targetIndex);
+    if (window._activeEvalXhr && window._activeEvalXhr.abort) {
+        try { window._activeEvalXhr.abort(); } catch (e) {}
+    }
+    window._activeEvalXhr = $.post('/eval', { fen: rec.fen, depth: 8, time: 0.06, mpv2: 0, _t: Date.now() }, function(data) {
         if (data && gameHistory[targetIndex]) {
             let cur = gameHistory[targetIndex];
             cur.evalScore = data.score;
@@ -1776,12 +1780,13 @@ $(document).ready(function() {
         </style>
     `);
 
-    let savedTheme = localStorage.getItem('saved_chess_theme');
-    if (savedTheme) {
-        let sel = safeEl('setting-board-theme');
-        if (sel) sel.value = savedTheme;
-        document.body.className = document.body.className.replace(/\btheme-[^\s]+\b/g, '').trim();
-        document.body.classList.add(savedTheme);
+    let savedTheme = localStorage.getItem('saved_chess_theme') || 'theme-green';
+    let sel = safeEl('setting-board-theme');
+    if (sel) sel.value = savedTheme;
+    document.body.className = document.body.className.replace(/\btheme-[^\s]+\b/g, '').trim();
+    document.body.classList.add(savedTheme);
+    if (!localStorage.getItem('saved_chess_piece_style')) {
+        localStorage.setItem('saved_chess_piece_style', 'neo');
     }
 
     let savedPieces = localStorage.getItem('saved_chess_piece_style');

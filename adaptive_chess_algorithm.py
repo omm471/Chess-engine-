@@ -30,8 +30,8 @@ _READY = {"path": None}
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GLICKO_DEFAULT_RATING = 1200.0
-RD_DEFAULT = 250.0
+GLICKO_DEFAULT_RATING = 400.0
+RD_DEFAULT = 115.0
 RD_MIN = 45.0
 RD_MAX = 350.0
 VOL_DEFAULT = 0.06
@@ -42,7 +42,7 @@ PUZZLE_RD = 75.0
 GLICKO_SCALE = 173.7178
 RATING_FLOOR = 400.0
 RATING_CEIL = 3500.0
-PROVISIONAL_RD = 110.0
+PROVISIONAL_RD = 95.0
 
 HINT_SCORES = {0: 1.0, 1: 0.65, 2: 0.35}  # hint 3 => unrated
 
@@ -295,6 +295,12 @@ def rate_puzzle_attempt(rating, rd, vol, solved, hint_count, puzzle_rating,
         new_r = rating + 1.0                # a clean solve always gains
     if (not solved) and new_r > rating - 1.0:
         new_r = rating - 1.0                # a real fail always costs
+    max_step = 28.0 if rd_eff >= PROVISIONAL_RD else 18.0
+    raw_diff = new_r - rating
+    if raw_diff > max_step:
+        new_r = rating + max_step
+    elif raw_diff < -max_step:
+        new_r = rating - max_step
     new_r = _clamp(new_r, RATING_FLOOR, RATING_CEIL)
     delta = int(round(new_r)) - int(round(rating))
     return {"rating": new_r, "rd": new_rd, "vol": new_vol, "delta": delta,
