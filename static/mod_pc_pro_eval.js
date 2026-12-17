@@ -1,0 +1,317 @@
+/* ============================================================================
+   static/mod_pc_pro_eval.js
+   1. Chessis-Style Progressive Auto-Depth Eval Bar (12 -> 15 -> 18 -> 22, RAM-aware)
+   2. PC Streamer Right-Click Arrows & Highlights + Left-Click Clear All
+   3. PC Keyboard Shortcuts + Sidebar "Keyboard Shortcuts" Modal
+   ============================================================================ */
+(function () {
+    "use strict";
+
+    // =========================================================================
+    // 1. PROGRESSIVE AUTO-DEPTH EVAL BAR (Depth 12 -> 15 -> 18 -> 22)
+    // =========================================================================
+    var _progXhr = null;
+    var _progTimer = null;
+    var _progSeq = 0;
+
+    function getDeviceDepthLadder() {
+        var mem = Number(navigator.deviceMemory || 0);
+        var cores = Number(navigator.hardwareConcurrency || 2);
+        // Low-RAM 1GB 32-bit PC -> safe ladder up to 16; modern phone/PC -> up to 22
+        if ((mem > 0 && mem <= 2) || cores <= 2) {
+            return [
+                { depth: 12, time: 0.25 },
+                { depth: 14, time: 0.45 },
+                { depth: 16, time: 0.80 }
+            ];
+        }
+        return [
+            { depth: 12, time: 0.22 },
+            { depth: 15, time: 0.45 },
+            { depth: 18, time: 0.85 },
+            { depth: 22, time: 1.40 }
+        ];
+    }
+
+    function cancelProgressiveEval() {
+        _progSeq++;
+        if (_progTimer) { clearTimeout(_progTimer); _progTimer = null; }
+        if (_progXhr && _progXhr.abort) {
+            try { _progXhr.abort(); } catch (e) {}
+        }
+        _progXhr = null;
+    }
+
+    function runProgressiveEvalForCurrentPos() {
+        if (typeof game === "undefined" || typeof gameHistory === "undefined") return;
+        if (document.body && document.body.classList.contains("jc-tactics-active")) return;
+
+        cancelProgressiveEval();
+        var mySeq = _progSeq;
+        var idx = (typeof historyIndex === "number") ? historyIndex : (gameHistory.length - 1);
+        var rec = gameHistory[idx];
+        var fen = (rec && rec.fen) ? rec.fen : game.fen();
+        var ladder = getDeviceDepthLadder();
+
+        function step(stageIdx) {
+            if (mySeq !== _progSeq || stageIdx >= ladder.length) return;
+            var cfg = ladder[stageIdx];
+            _progXhr = $.ajax({
+                url: "/eval",
+                method: "POST",
+                data: { fen: fen, depth: cfg.depth, time: cfg.time, mpv2: (stageIdx === 0 ? 1 : 0), _t: Date.now() },
+                timeout: 8000,
+                success: function (data) {
+                    if (mySeq !== _progSeq || !data) return;
+                    if (gameHistory[idx]) {
+                        gameHistory[idx].evalScore = data.score;
+                        gameHistory[idx].evalText = data.text;
+                        if (data.cp !== undefined) gameHistory[idx].cp = data.cp;
+                        if (data.best_san) {
+                            gameHistory[idx].nextBestSan = data.best_san;
+                            gameHistory[idx].nextBestUci = data.best_uci || "";
+                        }
+                    }
+                    if (historyIndex === idx && typeof updateEvalBar === "function") {
+                        updateEvalBar(idx);
+                    }
+                    // Show live depth badge in status/eval tooltip
+                    var dVal = data.depth || cfg.depth;
+                    var eb = document.getElementById("eval-wrapper");
+                    if (eb) eb.title = "Eval: " + (data.text || "0.0") + " (Depth " + dVal + ")";
+
+                    // Deepen to next stage smoothly
+                    _progTimer = setTimeout(function () { step(stageIdx + 1); }, 180);
+                }
+            });
+        }
+
+        _progTimer = setTimeout(function () { step(0); }, 120);
+    }
+
+    // Hook into renderBoard / navigation so progressive eval auto-runs on every move
+    var _lastFenProg = "";
+    function checkAndTriggerProgEval() {
+        if (typeof gameHistory === "undefined" || typeof historyIndex !== "number") return;
+        var rec = gameHistory[historyIndex];
+        var fen = rec ? rec.fen : "";
+        if (fen && fen !== _lastFenProg) {
+            _lastFenProg = fen;
+            runProgressiveEvalForCurrentPos();
+        }
+    }
+
+    window.addEventListener("load", function () {
+        if (typeof window.renderBoard === "function" && !window.renderBoard._jcProgEvalWrapped) {
+            var origRB = window.renderBoard;
+            window.renderBoard = function () {
+                var r = origRB.apply(this, arguments);
+                checkAndTriggerProgEval();
+                return r;
+            };
+            window.renderBoard._jcProgEvalWrapped = true;
+        }
+    });
+
+    // =========================================================================
+    // 2. PC STREAMER RIGHT-CLICK ARROWS & HIGHLIGHTS + LEFT-CLICK CLEAR
+    // =========================================================================
+    var pcArrows = [];      // [{from, to, color}]
+    var pcHighlights = {};  // { "e4": "rgba(...)" }
+    var rcStartSq = null;
+
+    function getPcArrowColor(e) {
+        if (e && e.shiftKey) return "rgba(235, 97, 80, 0.88)";   // Shift+Right = Red
+        if (e && e.ctrlKey)  return "rgba(92, 157, 237, 0.88)";  // Ctrl+Right  = Blue
+        if (e && e.altKey)   return "rgba(129, 182, 76, 0.88)";  // Alt+Right   = Green
+        return "rgba(255, 170, 0, 0.88)";                        // Default     = Chess.com Orange
+    }
+
+    function ensurePcSvgLayer() {
+        var boardEl = document.getElementById("board");
+        if (!boardEl) return null;
+        var svg = document.getElementById("jc-pc-arrow-layer");
+        if (!svg) {
+            svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("id", "jc-pc-arrow-layer");
+            svg.setAttribute("viewBox", "0 0 320 320");
+            svg.style.cssText = "position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:45;";
+            boardEl.style.position = "relative";
+            boardEl.appendChild(svg);
+        }
+        return svg;
+    }
+
+    function sqCenter(sq) {
+        var orient = (typeof currentBoardOrientation !== "undefined") ? currentBoardOrientation : "w";
+        var file = sq.charCodeAt(0) - 97;
+        var rank = parseInt(sq[1], 10) - 1;
+        var col = (orient === "w") ? file : (7 - file);
+        var row = (orient === "w") ? (7 - rank) : rank;
+        return { x: col * 40 + 20, y: row * 40 + 20, col: col, row: row };
+    }
+
+    function renderPcAnnotations() {
+        var svg = ensurePcSvgLayer();
+        if (!svg) return;
+        var html = "";
+        // Highlights
+        Object.keys(pcHighlights).forEach(function (sq) {
+            var p = sqCenter(sq);
+            html += '<rect x="' + (p.col * 40) + '" y="' + (p.row * 40) + '" width="40" height="40" fill="' + pcHighlights[sq] + '" opacity="0.55" />';
+        });
+        // Arrows
+        pcArrows.forEach(function (a, i) {
+            var p1 = sqCenter(a.from), p2 = sqCenter(a.to);
+            var dx = p2.x - p1.x, dy = p2.y - p1.y;
+            var ang = Math.atan2(dy, dx), len = Math.hypot(dx, dy);
+            var ex = p1.x + Math.max(8, len - 11) * Math.cos(ang);
+            var ey = p1.y + Math.max(8, len - 11) * Math.sin(ang);
+            var mid = "jc-pc-ah-" + i;
+            html += '<defs><marker id="' + mid + '" markerWidth="4.5" markerHeight="4.5" refX="2.8" refY="2.25" orient="auto">' +
+                    '<polygon points="0 0, 4.5 2.25, 0 4.5" fill="' + a.color + '" /></marker></defs>' +
+                    '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + ex + '" y2="' + ey + '" ' +
+                    'stroke="' + a.color + '" stroke-width="7.2" stroke-linecap="round" marker-end="url(#' + mid + ')" />';
+        });
+        svg.innerHTML = html;
+    }
+
+    window.clearAllPcAnnotations = function () {
+        pcArrows = [];
+        pcHighlights = {};
+        var svg = document.getElementById("jc-pc-arrow-layer");
+        if (svg) svg.innerHTML = "";
+        if (typeof clearArrows === "function") clearArrows();
+    };
+
+    function bindPcRightClickArrows() {
+        var boardEl = document.getElementById("board");
+        if (!boardEl || boardEl.dataset.pcArrowsBound === "1") return;
+        boardEl.dataset.pcArrowsBound = "1";
+
+        boardEl.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+        boardEl.addEventListener("mousedown", function (e) {
+            if (e.button === 0) {
+                // Left-click anywhere on board immediately clears all drawn arrows & highlights!
+                if (pcArrows.length > 0 || Object.keys(pcHighlights).length > 0) {
+                    window.clearAllPcAnnotations();
+                }
+                return;
+            }
+            if (e.button === 2 && typeof getSquareAtPoint === "function") {
+                e.preventDefault();
+                rcStartSq = getSquareAtPoint(e.clientX, e.clientY);
+            }
+        });
+
+        window.addEventListener("mouseup", function (e) {
+            if (e.button !== 2 || !rcStartSq) return;
+            var endSq = (typeof getSquareAtPoint === "function") ? getSquareAtPoint(e.clientX, e.clientY) : null;
+            var col = getPcArrowColor(e);
+            if (endSq) {
+                if (endSq === rcStartSq) {
+                    if (pcHighlights[endSq]) delete pcHighlights[endSq];
+                    else pcHighlights[endSq] = col;
+                } else {
+                    var existsIdx = pcArrows.findIndex(function (a) { return a.from === rcStartSq && a.to === endSq; });
+                    if (existsIdx >= 0) pcArrows.splice(existsIdx, 1);
+                    else pcArrows.push({ from: rcStartSq, to: endSq, color: col });
+                }
+                renderPcAnnotations();
+            }
+            rcStartSq = null;
+        });
+    }
+
+    // =========================================================================
+    // 3. PC KEYBOARD SHORTCUTS + SIDEBAR "SHORTCUTS" MODAL
+    // =========================================================================
+    function buildShortcutsModal() {
+        if (document.getElementById("jc-shortcuts-modal")) return;
+        var div = document.createElement("div");
+        div.id = "jc-shortcuts-modal";
+        div.className = "modal-overlay";
+        div.style.cssText = "display:none;position:fixed;inset:0;background:rgba(0,0,0,0.78);z-index:99999;align-items:center;justify-content:center;padding:14px;";
+        div.innerHTML = [
+            '<div style="background:#1e1d1a;border:1px solid #81b64c;border-radius:12px;max-width:420px;width:100%;padding:16px;color:#eee;box-shadow:0 12px 32px rgba(0,0,0,0.75);">',
+            '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">',
+            '    <div style="font-size:16px;font-weight:800;color:#81b64c;">⌨️ PC Keyboard &amp; Mouse Shortcuts</div>',
+            '    <button type="button" onclick="closeShortcutsModal()" style="background:#2c2a26;border:1px solid #444;color:#ccc;width:28px;height:28px;border-radius:50%;cursor:pointer;">✕</button>',
+            '  </div>',
+            '  <div style="font-size:12.5px;line-height:1.75;color:#ddd;">',
+            '    <div><b>Right-Click Drag:</b> Draw Orange Arrow (Shift=Red, Ctrl=Blue, Alt=Green)</div>',
+            '    <div><b>Right-Click Square:</b> Highlight / Unhighlight Square</div>',
+            '    <div><b>Left-Click Board:</b> Clear All Arrows &amp; Highlights</div>',
+            '    <hr style="border:0;border-top:1px solid #333;margin:8px 0;">',
+            '    <div><b>← / → Arrow Keys:</b> Previous / Next Move</div>',
+            '    <div><b>↑ / ↓ Arrow Keys:</b> Jump to Start / Live Move</div>',
+            '    <div><b>F :</b> Flip Board Orientation</div>',
+            '    <div><b>H :</b> Engine Hint Arrow</div>',
+            '    <div><b>Z :</b> Takeback / Undo Move</div>',
+            '    <div><b>N :</b> Open New Game Setup</div>',
+            '    <div><b>Esc :</b> Clear Arrows &amp; Close Open Popups</div>',
+            '    <div><b>? :</b> Open / Close this Shortcuts Guide</div>',
+            '  </div>',
+            '</div>'
+        ].join("");
+        div.addEventListener("click", function (e) { if (e.target === div) window.closeShortcutsModal(); });
+        document.body.appendChild(div);
+    }
+
+    window.openShortcutsModal = function () {
+        buildShortcutsModal();
+        if (typeof toggleSidebarDrawer === "function") toggleSidebarDrawer(false);
+        var m = document.getElementById("jc-shortcuts-modal");
+        if (m) m.style.display = "flex";
+    };
+
+    window.closeShortcutsModal = function () {
+        var m = document.getElementById("jc-shortcuts-modal");
+        if (m) m.style.display = "none";
+    };
+
+    function injectSidebarShortcutButton() {
+        if (document.getElementById("jc-sidebar-shortcuts-btn")) return;
+        var drawer = document.getElementById("chess-sidebar-drawer");
+        if (!drawer) return;
+        var btn = document.createElement("button");
+        btn.id = "jc-sidebar-shortcuts-btn";
+        btn.type = "button";
+        btn.className = "sidebar-nav-item";
+        btn.style.cssText = "width:100%;text-align:left;background:#262421;border:1px solid #3c3934;color:#f0f0f0;padding:10px 12px;border-radius:8px;margin-top:6px;font-size:13px;font-weight:700;cursor:pointer;";
+        btn.innerHTML = "⌨️ Keyboard Shortcuts";
+        btn.onclick = function () { window.openShortcutsModal(); };
+        drawer.appendChild(btn);
+    }
+
+    document.addEventListener("keydown", function (e) {
+        var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+
+        if (e.key === "ArrowLeft")  { e.preventDefault(); if (typeof goBackward === "function") goBackward(); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); if (typeof goForward === "function") goForward(); }
+        else if (e.key === "ArrowUp")    { e.preventDefault(); if (typeof goToStart === "function") goToStart(); }
+        else if (e.key === "ArrowDown")  { e.preventDefault(); if (typeof goLive === "function") goLive(); }
+        else if (e.key === "f" || e.key === "F") { if (typeof flipBoardUI === "function") flipBoardUI(); }
+        else if (e.key === "h" || e.key === "H") { if (typeof requestHint === "function") requestHint(); }
+        else if (e.key === "z" || e.key === "Z") { if (typeof takebackMove === "function") takebackMove(); }
+        else if (e.key === "n" || e.key === "N") { if (typeof openSetupModal === "function") openSetupModal(); }
+        else if (e.key === "?") {
+            var m = document.getElementById("jc-shortcuts-modal");
+            if (m && m.style.display === "flex") window.closeShortcutsModal();
+            else window.openShortcutsModal();
+        }
+        else if (e.key === "Escape") {
+            window.clearAllPcAnnotations();
+            window.closeShortcutsModal();
+        }
+    });
+
+    window.addEventListener("load", function () {
+        bindPcRightClickArrows();
+        buildShortcutsModal();
+        injectSidebarShortcutButton();
+        checkAndTriggerProgEval();
+    });
+})();
