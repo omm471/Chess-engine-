@@ -5301,21 +5301,28 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       modal.style.setProperty("z-index", "99999", "important");
     }
 
-    /* 3. Ensure the 5th child (Cancel box) ALWAYS shows a crisp red X (never blank white!) */
+    /* 3. Style ONLY the real Cancel box (matched by X text or 0.45x height — NEVER touches Queen!) */
     var kids = modal.children || [];
     if (kids.length >= 5) {
       var cancelBox = null;
       for (var i = 0; i < kids.length; i++) {
-        if (!kids[i].querySelector("img") && !kids[i].querySelector("svg")) {
+        var kt = (kids[i].textContent || "").trim();
+        var kMeta = ((kids[i].id || "") + " " + (kids[i].className || "")).toLowerCase();
+        if (/^[✕×✖xX]$/.test(kt) || /cancel|close/.test(kMeta)) {
           cancelBox = kids[i];
           break;
         }
       }
-      if (!cancelBox) cancelBox = kids[kids.length - 1];
+      if (!cancelBox) {
+        var minH = 99999;
+        for (var j = 0; j < kids.length; j++) {
+          var kh = kids[j].offsetHeight || parseFloat(kids[j].style.height) || 99999;
+          if (kh < minH) { minH = kh; cancelBox = kids[j]; }
+        }
+      }
       if (cancelBox) {
         cancelBox.classList.add("jc-promo-red-x");
-        var ct = (cancelBox.textContent || "").trim();
-        if (!ct || ct === "x" || ct === "X") cancelBox.textContent = "✕";
+        cancelBox.textContent = "✕";
       }
     }
 
