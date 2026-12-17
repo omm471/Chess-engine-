@@ -11,6 +11,10 @@ on:
   push:
     branches: [ main ]
     paths:
+      - '*.py'
+      - 'templates/**'
+      - 'static/**'
+      - 'sound/**'
       - 'android_app/**'
       - '.github/workflows/build_android_apk.yml'
 
