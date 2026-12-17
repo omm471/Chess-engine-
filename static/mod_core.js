@@ -687,7 +687,7 @@ function hideGhostPiece() {
 function ensureBranchReadyForMove() {
     if (historyIndex < gameHistory.length - 1) {
         if (!isMatchOver() && !isAnalysisBranchMode) {
-            $('#status').text("Viewing past move — Click 'Live' button to continue match");
+            $('#status').text("Viewing past move — Tap '>|' to return to Live match");
             return false;
         }
         if (!window._jcMainlineBackup) {

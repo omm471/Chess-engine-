@@ -33,6 +33,32 @@
         ];
     }
 
+
+    function formatSideEvalWithDepth(rawTxt, depthVal) {
+        var clean = String(rawTxt || "0.0").trim().replace(/^[+-]/, "");
+        if (!clean) clean = "0.0";
+        var prefix = (clean === "0.0" || clean === "0.00" || clean.charAt(0).toUpperCase() === "M") ? "" : "+";
+        var dStr = (depthVal && Number(depthVal) > 0) ? (" (depth: " + depthVal + ")") : "";
+        return prefix + clean + dStr;
+    }
+
+    function paintEvalBarWithDepth(idx) {
+        if (typeof gameHistory === "undefined" || !gameHistory[idx]) return;
+        var rec = gameHistory[idx];
+        var whitePct = (rec.evalScore !== undefined) ? Number(rec.evalScore) : 50.0;
+        var label = formatSideEvalWithDepth(rec.evalText || "0.0", rec.evalDepth || 0);
+        var orient = (typeof currentBoardOrientation !== "undefined") ? currentBoardOrientation : "w";
+        var botEl = document.getElementById("eval-text-bottom");
+        var topEl = document.getElementById("eval-text-top");
+        if (orient === "w") {
+            if (botEl) botEl.textContent = (whitePct >= 50) ? label : "";
+            if (topEl) topEl.textContent = (whitePct < 50) ? label : "";
+        } else {
+            if (topEl) topEl.textContent = (whitePct >= 50) ? label : "";
+            if (botEl) botEl.textContent = (whitePct < 50) ? label : "";
+        }
+    }
+
     function cancelProgressiveEval() {
         _progSeq++;
         if (_progTimer) { clearTimeout(_progTimer); _progTimer = null; }
@@ -72,13 +98,14 @@
                             gameHistory[idx].nextBestUci = data.best_uci || "";
                         }
                     }
-                    if (historyIndex === idx && typeof updateEvalBar === "function") {
-                        updateEvalBar(idx);
-                    }
-                    // Show live depth badge in status/eval tooltip
                     var dVal = data.depth || cfg.depth;
+                    if (gameHistory[idx]) gameHistory[idx].evalDepth = dVal;
+                    if (historyIndex === idx) {
+                        if (typeof updateEvalBar === "function") updateEvalBar(idx);
+                        paintEvalBarWithDepth(idx);
+                    }
                     var eb = document.getElementById("eval-wrapper");
-                    if (eb) eb.title = "Eval: " + (data.text || "0.0") + " (Depth " + dVal + ")";
+                    if (eb) eb.title = "Eval: " + (data.text || "0.0") + " (depth: " + dVal + ")";
 
                     // Deepen to next stage smoothly
                     _progTimer = setTimeout(function () { step(stageIdx + 1); }, 180);
@@ -102,6 +129,15 @@
     }
 
     window.addEventListener("load", function () {
+        if (typeof window.updateEvalBar === "function" && !window.updateEvalBar._jcDepthWrapped) {
+            var origUEB = window.updateEvalBar;
+            window.updateEvalBar = function (idx) {
+                var out = origUEB.apply(this, arguments);
+                paintEvalBarWithDepth(idx);
+                return out;
+            };
+            window.updateEvalBar._jcDepthWrapped = true;
+        }
         if (typeof window.renderBoard === "function" && !window.renderBoard._jcProgEvalWrapped) {
             var origRB = window.renderBoard;
             window.renderBoard = function () {
