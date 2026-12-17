@@ -352,36 +352,47 @@
     });
 
     // Sync Main Game "Show Eval Bar on Board" setting cleanly (#jc-show-main-eval-bar)
-    function syncMainEvalBarSetting() {
+    // Main Board = ON by default; Puzzles = OFF by default (managed by mod_native_tactics.js)
+    function syncMainEvalBarSetting(fromUser) {
         if (document.body && document.body.classList.contains("jc-tactics-active")) return;
         var sel = document.getElementById("jc-show-main-eval-bar") || document.getElementById("setting-eval-bar") || document.getElementById("setting-show-eval");
         var wrap = document.getElementById("eval-wrapper");
-        if (!wrap) return;
         var isOn = true;
-        if (sel) {
+        if (fromUser && sel) {
             isOn = (sel.type === "checkbox") ? !!sel.checked : (String(sel.value).toLowerCase() !== "off");
+            try { localStorage.setItem("jc_show_main_eval_bar_v1", isOn ? "on" : "off"); } catch (e) {}
         } else {
             try { isOn = localStorage.getItem("jc_show_main_eval_bar_v1") !== "off"; } catch (e) {}
+            if (sel && sel.type !== "checkbox") sel.value = isOn ? "on" : "off";
         }
         window.showEvalBar = isOn;
-        if (isOn) {
-            if (document.body) document.body.classList.remove("jc-hide-main-eval-bar");
+        if (document.body) {
+            if (isOn) document.body.classList.remove("jc-hide-main-eval-bar");
+            else document.body.classList.add("jc-hide-main-eval-bar");
+        }
+        if (wrap) {
             wrap.classList.remove("jc-mg-hide");
             wrap.style.removeProperty("display");
-            runProgressiveEvalForCurrentPos();
-        } else {
-            cancelProgressiveEval();
-            if (document.body) document.body.classList.add("jc-hide-main-eval-bar");
-            wrap.style.setProperty("display", "none", "important");
+            if (isOn) {
+                if (typeof updateEvalBar === "function" && typeof historyIndex === "number") updateEvalBar(historyIndex);
+                runProgressiveEvalForCurrentPos();
+            } else {
+                cancelProgressiveEval();
+            }
         }
     }
     document.addEventListener("change", function (e) {
         if (e && e.target && (e.target.id === "jc-show-main-eval-bar" || e.target.id === "setting-eval-bar" || e.target.id === "setting-show-eval")) {
-            syncMainEvalBarSetting();
+            syncMainEvalBarSetting(true);
         }
-    });
+    }, true);
+    document.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("button") : null;
+        if (btn && /Save\s*&\s*Apply/i.test((btn.textContent || "").trim())) {
+            setTimeout(function () { syncMainEvalBarSetting(true); }, 90);
+        }
+    }, true);
     window.addEventListener("load", function () {
-        setTimeout(syncMainEvalBarSetting, 400);
+        setTimeout(function () { syncMainEvalBarSetting(false); }, 450);
     });
-
 })();
