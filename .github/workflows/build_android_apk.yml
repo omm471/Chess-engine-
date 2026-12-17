@@ -162,6 +162,14 @@ jobs:
           ext = os.path.splitext(src_img)[1].lower() or ".webp"
           res_root = os.path.join("android_app", "app", "src", "main", "res")
           os.makedirs(res_root, exist_ok=True)
+          anydpi_dir = os.path.join(res_root, "mipmap-anydpi-v26")
+          if os.path.isdir(anydpi_dir):
+              for xf in os.listdir(anydpi_dir):
+                  if "ic_launcher" in xf:
+                      try:
+                          os.remove(os.path.join(anydpi_dir, xf))
+                      except OSError:
+                          pass
           replaced = 0
 
           # 1. Replace existing launcher/icon images across res/
