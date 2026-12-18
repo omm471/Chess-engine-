@@ -561,14 +561,7 @@ def _reset_analysis_strength(eng):
 
 def apply_hardware_settings_to_engine():
     applied = {}
-    if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
-        safe_t, safe_h, _ = custom_personality_engine.clamp_safe_engine_resources(
-            engine_state.get("threads", 1),
-            engine_state.get("hash", 32),
-            dual_engine=(_chessis_bot_engine is not None),
-        )
-        engine_state["threads"] = safe_t
-        engine_state["hash"] = safe_h
+    # Respect user Manual/RAM-tier caps via _jc_hw_caps() below
     # JC_P4_HW_APPLY: RAM-tier caps (replaces blanket 16MB Hash), per-option isolation, honest reporting
     _t_cap, _h_cap, _tier = _jc_hw_caps()
     _ct, _ch = _jc_clamp_hw(engine_state.get("threads", 1), engine_state.get("hash", 32))

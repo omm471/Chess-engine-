@@ -5868,5 +5868,61 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JOHNNY_OFFLINE_BACKUP_JS -->
+
+<!-- JC_EVAL_CLEAN_AND_LIVE_SPOILER_FIX -->
+<style>
+  #eval-fill {
+    transition: width 0.90s cubic-bezier(0.22, 1, 0.36, 1), height 0.90s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    will-change: width, height;
+  }
+</style>
+<script>
+(function () {
+  // 1. Strip "(depth: X)" from #eval-text permanently
+  function stripDepthText(el) {
+    if (!el || !el.textContent) return;
+    var cleaned = el.textContent.replace(/\s*\(depth:\s*\d+\)/gi, "").trim();
+    if (cleaned !== el.textContent) el.textContent = cleaned;
+  }
+
+  // 2. Hide "(Blunder ??) • Best: ..." spoiler text in status bar during LIVE match
+  function hideLiveSpoilerText(el) {
+    if (!el || !el.textContent) return;
+    var matchOver = (typeof isMatchOver === "function" && isMatchOver());
+    var inAnalysis = (typeof isAnalysisBranchMode !== "undefined" && isAnalysisBranchMode);
+    if (matchOver || inAnalysis) return;
+    var txt = el.textContent;
+    if (/\((Blunder|Mistake|Inaccuracy|Miss|Best|Great|Brilliant|Book)[^)]*\)/i.test(txt) || /•\s*Best:/i.test(txt)) {
+      el.textContent = "Viewing past move — Tap '>|' to return to Live match";
+    }
+  }
+
+  function attachObservers() {
+    var evalEl = document.getElementById("eval-text");
+    if (evalEl && !evalEl._jcDepthObs) {
+      evalEl._jcDepthObs = true;
+      stripDepthText(evalEl);
+      new MutationObserver(function () { stripDepthText(evalEl); })
+        .observe(evalEl, { childList: true, characterData: true, subtree: true });
+    }
+    ["status", "game-status", "move-feedback", "coach-bubble"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && !el._jcSpoilerObs) {
+        el._jcSpoilerObs = true;
+        new MutationObserver(function () { hideLiveSpoilerText(el); })
+          .observe(el, { childList: true, characterData: true, subtree: true });
+      }
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", attachObservers);
+  } else {
+    attachObservers();
+  }
+  setTimeout(attachObservers, 800);
+})();
+</script>
+<!-- END_JC_EVAL_CLEAN_AND_LIVE_SPOILER_FIX -->
 </body>
 </html>
