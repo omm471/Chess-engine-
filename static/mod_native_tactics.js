@@ -611,7 +611,7 @@
             ".jc-tac-msg.err { border-left-color:#e63946; color:#ffb3b8; }",
             ".jc-tac-msg.win { border-left-color:#f0c15c; background:#232016; color:#ffe69c; }",
             ".jc-tac-msg.ana { border-left-color:#5c9ded; background:#17202b; color:#cfe5ff; }",
-            ".jc-tac-controls { display:grid; grid-template-columns:1.15fr 0.9fr 0.9fr 1.25fr; gap:6px; }",
+            ".jc-tac-controls { display:grid; grid-template-columns:0.65fr 0.65fr 1.15fr 0.85fr 0.85fr 1.15fr; gap:5px; }",
             ".jc-tac-btn { background:#2b2926; border:1px solid #45423d; color:#fff; padding:9px 4px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer; text-align:center; }",
             ".jc-tac-btn:active { transform:scale(0.97); }",
             ".jc-tac-btn.primary { background:#81b64c; border-color:#81b64c; color:#111; }",
@@ -736,6 +736,8 @@
             bar.innerHTML = [
                 '<div class="jc-tac-msg" id="jc-tac-coach-msg">Loading puzzle...</div>',
                 '<div class="jc-tac-controls">',
+                '  <button type="button" class="jc-tac-btn" id="jc-tac-back-btn" onclick="if(typeof goBackward===\'function\')goBackward();" title="Previous Move">◀</button>',
+                '  <button type="button" class="jc-tac-btn" id="jc-tac-fwd-btn" onclick="if(typeof goForward===\'function\')goForward();" title="Next Move">▶</button>',
                 '  <button type="button" class="jc-tac-btn hint" id="jc-tac-hint-btn" onclick="requestHint()">💡 Hint 1/3</button>',
                 '  <button type="button" class="jc-tac-btn" onclick="retryCurrentPuzzle()">↺ Retry</button>',
                 '  <button type="button" class="jc-tac-btn" id="jc-tac-mid-btn" onclick="skipNativePuzzle()">⏭ Skip</button>',

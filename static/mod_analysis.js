@@ -777,8 +777,7 @@ window.renderBoardMoveBadge = function() {
     // Show badges ONLY after game ends, during analysis/review, or if Live Move Badges is explicitly ON
     var liveSel = document.getElementById('setting-live-feedback');
     var liveOn = liveSel ? (liveSel.value === 'on') : (localStorage.getItem('chess_live_feedback') === 'on');
-    var isReviewing = (historyIndex < gameHistory.length - 1) ||
-                      (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
+    var isReviewing = (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
                       (typeof isMatchOver === 'function' && isMatchOver());
 
     if (!liveOn && !isReviewing) return;
@@ -806,13 +805,13 @@ window.updateCoachReasoningBanner = function() {
     var bubble = document.getElementById('coach-bubble');
     if (!bubble || typeof gameHistory === 'undefined' || !gameHistory || typeof historyIndex === 'undefined') return;
 
-    var isReviewing = (historyIndex < gameHistory.length - 1) ||
-                      (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
+    var isReviewing = (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
                       (typeof isMatchOver === 'function' && isMatchOver());
     var liveSel = document.getElementById('setting-live-feedback');
     var liveOn = liveSel ? (liveSel.value === 'on') : (localStorage.getItem('chess_live_feedback') === 'on');
 
     if (historyIndex <= 0 || historyIndex >= gameHistory.length || (!isReviewing && !liveOn)) {
+        bubble.style.display = 'none';
         return;
     }
 
@@ -848,8 +847,7 @@ window.syncMoveHistoryBadges = function() {
     var liveSel = document.getElementById('setting-live-feedback');
     var liveOn = liveSel ? (liveSel.value === 'on') : (localStorage.getItem('chess_live_feedback') === 'on');
     var isReviewing = (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
-                      (typeof isMatchOver === 'function' && isMatchOver()) ||
-                      (typeof historyIndex !== 'undefined' && historyIndex < gameHistory.length - 1);
+                      (typeof isMatchOver === 'function' && isMatchOver());
     var chips = box.querySelectorAll('.d-move-chip');
     if (!liveOn && !isReviewing) {
         for (var r = 0; r < chips.length; r++) {
