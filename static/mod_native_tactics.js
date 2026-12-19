@@ -50,8 +50,10 @@
         return localStorage.getItem("jc_tactics_lang") || "en";
     }
 
+    var _tacticsEvalSessionOn = false;
+    try { localStorage.setItem("jc_tactics_eval_bar", "off"); } catch (e) {}
     function isTacticsEvalEnabled() {
-        return localStorage.getItem("jc_tactics_eval_bar") === "on";
+        return _tacticsEvalSessionOn === true;
     }
 
     var savedRatingPref = "auto"; // legacy fixed-target pref retired: the server owns the Glicko-2 rating
@@ -965,6 +967,9 @@
             tacticsState.setupTimerId = null;
         }
         tacticsState.freeAnalysis = false;
+        _tacticsEvalSessionOn = false;
+        try { localStorage.setItem("jc_tactics_eval_bar", "off"); } catch (e) {}
+        document.body.classList.remove("jc-tactics-show-eval");
         tacticsState.currentPuzzle = pzData;
         if (pushToStack !== false) {
             tacticsState.sessionStack = tacticsState.sessionStack.slice(0, tacticsState.sessionIdx + 1);
@@ -1665,7 +1670,8 @@
     };
 
     window.onTacticsEvalBarToggle = function(chk) {
-        localStorage.setItem("jc_tactics_eval_bar", chk.checked ? "on" : "off");
+        _tacticsEvalSessionOn = !!(chk && chk.checked);
+        try { localStorage.setItem("jc_tactics_eval_bar", _tacticsEvalSessionOn ? "on" : "off"); } catch (e) {}
         applyEvalBarVisibility();
         syncBadges();
     };

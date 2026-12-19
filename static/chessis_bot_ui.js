@@ -651,8 +651,9 @@
         }
 
         var sndType = window.detectMoveSoundType(game, moveObj);
-        var instantEv = window.computeInstantEvalFromFen
-            ? window.computeInstantEvalFromFen(game.fen())
+        var prevEvRec = (Array.isArray(gameHistory) && gameHistory.length > 0) ? gameHistory[gameHistory.length - 1] : null;
+        var instantEv = (prevEvRec && prevEvRec.evalScore !== undefined)
+            ? { score: prevEvRec.evalScore, text: prevEvRec.evalText || "0.0", cp: prevEvRec.cp || 0 }
             : { score: 50.0, text: "0.0", cp: 0 };
 
         var displayOpening = data.opening_name_localized || data.opening_name || "";
@@ -1471,7 +1472,7 @@
                     if (typeof updateTimer === "function") updateTimer();
                 }
                 var sndType = (typeof detectMoveSoundType === "function") ? detectMoveSoundType(game, moveObj) : "move";
-                var instantEv = window.computeInstantEvalFromFen ? window.computeInstantEvalFromFen(game.fen()) : { score: 50.0, text: "0.0", cp: 0 };
+                var _prevBve = (Array.isArray(gameHistory) && gameHistory.length > 0) ? gameHistory[gameHistory.length - 1] : null; var instantEv = (_prevBve && _prevBve.evalScore !== undefined) ? { score: _prevBve.evalScore, text: _prevBve.evalText || "0.0", cp: _prevBve.cp || 0 } : { score: 50.0, text: "0.0", cp: 0 };
                 gameHistory.push({
                     fen: game.fen(),
                     move: { from: moveObj.from, to: moveObj.to },

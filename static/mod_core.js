@@ -1121,7 +1121,7 @@ function processMoveVisuals(moveObj, targetIndex) {
     try { if (window.classifyMoveByEval) window.classifyMoveByEval(targetIndex); } catch (e) {}
 
     // Instant eval bar update (0ms latency) + abort stale /eval requests
-    if (historyIndex === targetIndex) updateEvalBar(targetIndex);
+    /* Hold bar smoothly at previous value until /eval returns (zero flicker) */
     if (window._activeEvalXhr && window._activeEvalXhr.abort) {
         try { window._activeEvalXhr.abort(); } catch (e) {}
     }
