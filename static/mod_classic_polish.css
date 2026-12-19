@@ -162,7 +162,8 @@ body.jc-mygame-active #eval-wrapper {
   height: 100% !important;
   background: #f0eee9 !important;
   transform-origin: left center !important;
-  transition: transform 0.62s cubic-bezier(0.32, 0.05, 0.22, 1) !important;
+  transform: scaleX(0.5) translateZ(0);
+  transition: none !important;
   will-change: transform !important;
   backface-visibility: hidden !important;
 }
@@ -171,7 +172,9 @@ body.jc-mygame-active #eval-wrapper {
   height: 100% !important;
   top: 0 !important;
   bottom: 0 !important;
-  transition: transform 0.62s cubic-bezier(0.32, 0.05, 0.22, 1) !important;
+  transform-origin: center bottom;
+  transform: scaleY(0.5) translateZ(0);
+  transition: none !important;
   will-change: transform !important;
   backface-visibility: hidden !important;
 }
