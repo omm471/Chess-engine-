@@ -105,7 +105,7 @@
                         paintEvalBarWithDepth(idx);
                     }
                     var eb = document.getElementById("eval-wrapper");
-                    if (eb) eb.title = "Eval: " + (data.text || "0.0") + " (depth: " + dVal + ")";
+                    if (eb) eb.title = "Eval: " + (data.text || "0.0");
 
                     // Deepen to next stage smoothly
                     _progTimer = setTimeout(function () { step(stageIdx + 1); }, 90);

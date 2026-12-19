@@ -416,7 +416,7 @@ def _jc_hw_caps():
         return (1 if gb <= 1.2 else min(2, cores)), 16, "low"
     if gb <= 4.5:
         return min(2, cores), 64, "mid"
-    if gb <= 6.5:
+    if gb <= 5.2:
         return min(MAX_SAFE_THREADS, cores), MAX_SAFE_HASH, "high"
     return max(1, min(8, cores)), 512, "xl"
 
@@ -1250,17 +1250,17 @@ def _get_or_init_chessis_engine(bot_id=None, dual_engine=False):
                 bot_id=initial_id,
                 auto_hardware=False,
             )
-        if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
-            safe_t, safe_h, meta = custom_personality_engine.clamp_safe_engine_resources(
-                getattr(_chessis_bot_engine, "threads", 2),
-                getattr(_chessis_bot_engine, "hash_mb", 64),
-                dual_engine=(dual_engine or engine is not None),
-            )
+        _t_cap_b, _h_cap_b, _tier_b = _jc_hw_caps()
+        safe_t, safe_h = _jc_clamp_hw(
+            engine_state.get("threads", getattr(_chessis_bot_engine, "threads", 2)),
+            engine_state.get("hash", getattr(_chessis_bot_engine, "hash_mb", 64)),
+        )
+        if True:
             try:
                 _chessis_bot_engine.configure_engine(
                     threads=safe_t,
                     hash_mb=safe_h,
-                    use_nnue=(False if meta.get("low_spec_pc") else getattr(_chessis_bot_engine, "use_nnue", True)),
+                    use_nnue=(False if _tier_b == "low" else engine_state.get("use_nnue", getattr(_chessis_bot_engine, "use_nnue", True))),
                 )
             except (BrokenPipeError, OSError, EOFError, RuntimeError):
                 pass
@@ -1721,15 +1721,16 @@ def api_chessis_engine_config():
                 depth_ov = payload.get("depth_override")
                 mt_ov = payload.get("movetime_override")
 
-            if custom_personality_engine is not None and hasattr(custom_personality_engine, "clamp_safe_engine_resources"):
-                safe_t, safe_h, mem_meta = custom_personality_engine.clamp_safe_engine_resources(
-                    req_t, req_h, dual_engine=dual_engine
-                )
-                if mem_meta.get("low_spec_pc"):
-                    req_nnue = False
-            else:
-                safe_t = max(1, min(2, int(req_t or 2)))
-                safe_h = max(8, min(64, int(req_h or 32)))
+            _t_cap_c, _h_cap_c, _tier_c = _jc_hw_caps()
+            safe_t, safe_h = _jc_clamp_hw(req_t, req_h)
+            mem_meta = {"tier": _tier_c, "max_threads": _t_cap_c, "max_hash_mb": _h_cap_c, "low_spec_pc": (_tier_c == "low")}
+            if _tier_c == "low":
+                req_nnue = False
+            engine_state["threads"] = safe_t
+            engine_state["hash"] = safe_h
+            if req_nnue is not None:
+                engine_state["use_nnue"] = bool(req_nnue)
+            save_hw_config()
 
             try:
                 eng.configure_engine(

@@ -5869,60 +5869,204 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 </script>
 <!-- END_JOHNNY_OFFLINE_BACKUP_JS -->
 
-<!-- JC_EVAL_CLEAN_AND_LIVE_SPOILER_FIX -->
+
+
+<!-- JC_PRO_FIX_V2 -->
 <style>
-  #eval-fill {
-    transition: width 0.90s cubic-bezier(0.22, 1, 0.36, 1), height 0.90s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  /* Smooth Chess.com-style Eval Bar glide on BOTH Mobile (width) & Desktop (height) */
+  #eval-fill, .eval-fill, #eval-bar-fill, #v-eval-fill, #eval-white-bar {
+    transition: width 1.05s cubic-bezier(0.22, 1, 0.36, 1),
+                height 1.05s cubic-bezier(0.22, 1, 0.36, 1) !important;
     will-change: width, height;
   }
 </style>
 <script>
 (function () {
-  // 1. Strip "(depth: X)" from #eval-text permanently
-  function stripDepthText(el) {
-    if (!el || !el.textContent) return;
-    var cleaned = el.textContent.replace(/\s*\(depth:\s*\d+\)/gi, "").trim();
-    if (cleaned !== el.textContent) el.textContent = cleaned;
+  "use strict";
+
+  function isLiveUnfinishedMatch() {
+    var over = (typeof window.isMatchOver === "function" && window.isMatchOver());
+    var analysis = (typeof window.isAnalysisBranchMode !== "undefined" && !!window.isAnalysisBranchMode);
+    var tactics = !!(document.body && document.body.classList.contains("jc-tactics-active"));
+    return !over && !analysis && !tactics;
   }
 
-  // 2. Hide "(Blunder ??) • Best: ..." spoiler text in status bar during LIVE match
-  function hideLiveSpoilerText(el) {
-    if (!el || !el.textContent) return;
-    var matchOver = (typeof isMatchOver === "function" && isMatchOver());
-    var inAnalysis = (typeof isAnalysisBranchMode !== "undefined" && isAnalysisBranchMode);
-    if (matchOver || inAnalysis) return;
-    var txt = el.textContent;
-    if (/\((Blunder|Mistake|Inaccuracy|Miss|Best|Great|Brilliant|Book)[^)]*\)/i.test(txt) || /•\s*Best:/i.test(txt)) {
-      el.textContent = "Viewing past move — Tap '>|' to return to Live match";
-    }
+  function currentPlyCount() {
+    try {
+      if (typeof window.gameHistory !== "undefined" && Array.isArray(window.gameHistory)) {
+        return Math.max(0, window.gameHistory.length - 1);
+      }
+      if (window.game && typeof window.game.history === "function") {
+        return window.game.history().length;
+      }
+    } catch (e) {}
+    return 0;
   }
 
-  function attachObservers() {
-    var evalEl = document.getElementById("eval-text");
-    if (evalEl && !evalEl._jcDepthObs) {
-      evalEl._jcDepthObs = true;
-      stripDepthText(evalEl);
-      new MutationObserver(function () { stripDepthText(evalEl); })
-        .observe(evalEl, { childList: true, characterData: true, subtree: true });
+  function isViewingPastMove() {
+    try {
+      if (typeof window.historyIndex === "number" && Array.isArray(window.gameHistory)) {
+        return window.historyIndex < window.gameHistory.length - 1;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  // ------------------------------------------------------------------
+  // 1. EVAL BAR: Never snap back to 50%/0.0 mid-game + strip "(depth: X)"
+  // ------------------------------------------------------------------
+  var lastValidPct = 50;
+  var lastValidText = "0.0";
+  var evalGuardActive = false;
+
+  function cleanEvalText(raw) {
+    if (!raw) return "";
+    return String(raw).replace(/\s*\(depth:\s*\d+\)/gi, "").trim();
+  }
+
+  function installEvalBarGuards() {
+    var fill = document.getElementById("eval-fill") || document.querySelector(".eval-fill");
+    var txtEl = document.getElementById("eval-text");
+    if (!fill || !txtEl || fill._jcProEvalGuarded) return;
+    fill._jcProEvalGuarded = true;
+
+    // Intercept inline style.width / style.height to block bogus 50% middle snaps mid-game
+    function isBogusCenterReset(val) {
+      if (currentPlyCount() === 0) return false; // Allow 50% on brand-new starting position
+      var num = parseFloat(val);
+      if (isNaN(num) || Math.abs(num - 50) > 0.05) return false;
+      var curTxt = cleanEvalText(txtEl.textContent || "");
+      // If game is active and previous eval wasn't already near 0.0, block sudden 50% reset
+      return (curTxt === "" || curTxt === "0.0" || curTxt === "+0.0" || curTxt === "0.00") && Math.abs(lastValidPct - 50) > 3.5;
     }
-    ["status", "game-status", "move-feedback", "coach-bubble"].forEach(function (id) {
-      var el = document.getElementById(id);
-      if (el && !el._jcSpoilerObs) {
-        el._jcSpoilerObs = true;
-        new MutationObserver(function () { hideLiveSpoilerText(el); })
-          .observe(el, { childList: true, characterData: true, subtree: true });
+
+    var obs = new MutationObserver(function () {
+      if (evalGuardActive) return;
+      evalGuardActive = true;
+      try {
+        // Strip "(depth: X)" immediately
+        var rawTxt = txtEl.textContent || "";
+        var cleaned = cleanEvalText(rawTxt);
+        if (cleaned !== rawTxt) txtEl.textContent = cleaned;
+
+        var isDesktop = window.innerWidth >= 780 && window.innerHeight <= window.innerWidth;
+        var curVal = isDesktop ? fill.style.height : fill.style.width;
+        var num = parseFloat(curVal);
+
+        if (currentPlyCount() === 0) {
+          lastValidPct = isNaN(num) ? 50 : num;
+          lastValidText = cleaned || "0.0";
+        } else if (!isNaN(num)) {
+          if (isBogusCenterReset(curVal)) {
+            // Restore previous smooth bar position instead of snapping to 50% middle
+            if (isDesktop) fill.style.height = lastValidPct + "%";
+            else fill.style.width = lastValidPct + "%";
+            if (lastValidText) txtEl.textContent = lastValidText;
+          } else {
+            lastValidPct = num;
+            if (cleaned) lastValidText = cleaned;
+          }
+        }
+      } finally {
+        evalGuardActive = false;
       }
     });
+
+    obs.observe(fill, { attributes: true, attributeFilter: ["style"] });
+    obs.observe(txtEl, { childList: true, characterData: true, subtree: true });
+
+    // Wrap updateEvalBar if global so noisy 50/0.0 mid-game resets never even touch the DOM
+    if (typeof window.updateEvalBar === "function" && !window.updateEvalBar._jcWrapped) {
+      var origUpdate = window.updateEvalBar;
+      window.updateEvalBar = function (score, text) {
+        var cleanT = cleanEvalText(text);
+        var scNum = parseFloat(score);
+        if (
+          currentPlyCount() > 0 &&
+          !isNaN(scNum) && Math.abs(scNum - 50) < 0.05 &&
+          (cleanT === "" || cleanT === "0.0" || cleanT === "+0.0" || cleanT === "0.00") &&
+          Math.abs(lastValidPct - 50) > 3.5
+        ) {
+          return; // Skip mid-game 0.0/50% flicker reset
+        }
+        if (!isNaN(scNum)) lastValidPct = scNum;
+        if (cleanT) lastValidText = cleanT;
+        return origUpdate.call(this, score, cleanT);
+      };
+      window.updateEvalBar._jcWrapped = true;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 2. LIVE MATCH BACK-STEP: Block Blunder/Best/Book status text & arrows
+  // ------------------------------------------------------------------
+  var SPOILER_RE = /\((Blunder|Mistake|Inaccuracy|Miss|Best|Great|Brilliant|Genius|Book)[^)]*\)|•\s*Best:|Opening Theory:/i;
+  var spoilerGuardBusy = false;
+
+  function sanitizeLiveSpoilers() {
+    if (spoilerGuardBusy || !isLiveUnfinishedMatch()) return;
+    spoilerGuardBusy = true;
+    try {
+      // Hide Coach bubble during live match
+      var coach = document.getElementById("coach-bubble");
+      if (coach) coach.style.display = "none";
+
+      // Sanitize ANY status bar / banner showing Move X: ... (Blunder ??) • Best: ...
+      var candidates = document.querySelectorAll(
+        "#status, #game-status, #move-status, #turn-status, #move-feedback, #status-text, .status-bar, .game-status, .move-banner"
+      );
+      var list = Array.prototype.slice.call(candidates);
+      // Fallback: also scan short text divs right below the eval bar
+      document.querySelectorAll("div, p, span").forEach(function (el) {
+        if (el.children.length === 0 && el.textContent && el.textContent.length < 180 && SPOILER_RE.test(el.textContent)) {
+          list.push(el);
+        }
+      });
+
+      list.forEach(function (el) {
+        if (!el || !el.textContent) return;
+        if (SPOILER_RE.test(el.textContent)) {
+          el.textContent = isViewingPastMove()
+            ? "Viewing past move — Tap '>|' to return to Live match"
+            : "Your turn";
+        }
+      });
+
+      // Suppress best-move analysis arrows when stepping backward in a live match
+      if (isViewingPastMove()) {
+        document.querySelectorAll(".best-move-arrow, [data-arrow-type='best'], [data-arrow-type='analysis']").forEach(function (a) {
+          a.remove();
+        });
+        if (typeof window.clearBoardArrows === "function") {
+          try { window.clearBoardArrows(); } catch (e) {}
+        }
+      }
+    } finally {
+      spoilerGuardBusy = false;
+    }
+  }
+
+  function bootGuards() {
+    installEvalBarGuards();
+    sanitizeLiveSpoilers();
+    if (!document.body._jcLiveSpoilerObs) {
+      document.body._jcLiveSpoilerObs = true;
+      new MutationObserver(function () {
+        installEvalBarGuards();
+        sanitizeLiveSpoilers();
+      }).observe(document.body, { childList: true, characterData: true, subtree: true });
+    }
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", attachObservers);
+    document.addEventListener("DOMContentLoaded", bootGuards);
   } else {
-    attachObservers();
+    bootGuards();
   }
-  setTimeout(attachObservers, 800);
+  setTimeout(bootGuards, 500);
+  setTimeout(bootGuards, 1500);
 })();
 </script>
-<!-- END_JC_EVAL_CLEAN_AND_LIVE_SPOILER_FIX -->
+<!-- END_JC_PRO_FIX_V2 -->
 </body>
 </html>
