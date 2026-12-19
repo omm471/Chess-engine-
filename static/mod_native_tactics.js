@@ -483,6 +483,16 @@
         }
         if (botTxt) botTxt.textContent = (sc >= 50) ? (txt || "0.0") : "";
         if (topTxt) topTxt.textContent = (sc < 50) ? (txt || "0.0") : "";
+        var hFill = document.getElementById("jc-h-eval-fill");
+        var hLeft = document.getElementById("jc-h-eval-left");
+        var hRight = document.getElementById("jc-h-eval-right");
+        if (hFill) {
+            hFill.style.width = pct + "%";
+            if (hLeft && hRight) {
+                hLeft.textContent = (sc >= 50) ? (txt || "0.0") : "";
+                hRight.textContent = (sc < 50) ? (txt || "0.0") : "";
+            }
+        }
     }
 
     function updateOptionalEvalBar(forceEvenIfHidden, onDone) {
@@ -1680,12 +1690,15 @@
                 gameMode: window.gameMode || "pvb"
             };
         }
+        if (typeof window.cancelProgressiveEval === "function") window.cancelProgressiveEval();
+        if (window._activeEvalXhr && window._activeEvalXhr.abort) { try { window._activeEvalXhr.abort(); } catch (e) {} }
         tacticsState.active = true;
         tacticsState.freeAnalysis = false;
-        document.body.classList.add("jc-tactics-active");
-        applyEvalBarVisibility();
-
         var nextMode = (opts && opts.mode) ? opts.mode : "rated";
+        document.body.classList.add("jc-tactics-active");
+        if (nextMode === "daily") document.body.classList.add("jc-daily-mode");
+        applyEvalToBar(50, "0.0");
+        applyEvalBarVisibility();
         tacticsState.mode = nextMode;
         tacticsState.theme = (opts && opts.theme) ? opts.theme : "";
         if (nextMode !== "daily") {

@@ -461,10 +461,10 @@
     var txt = String(scoreText || "0.0");
 
     /* 1. Try native Johnny Chess updater if present */
-    try { if (typeof window.updateEvalBar === "function") window.updateEvalBar(p, txt); } catch (e) {}
+    /* Do NOT call updateEvalBar(p, txt) with percentage — mod_core expects historyIndex! */
 
     /* 2. Direct DOM update for all known fill/text/thumb elements */
-    var fillIds = ["eval-fill", "eval-bar-fill", "evalBarFill", "eval-white-bar", "eval-white"];
+    var fillIds = ["jc-h-eval-fill", "eval-bar-fill", "evalBarFill"];
     for (var i = 0; i < fillIds.length; i++) {
       var fe = document.getElementById(fillIds[i]);
       if (fe) fe.style.width = p + "%";
@@ -554,7 +554,7 @@
     .catch(function () {});
   }
 
-  setInterval(function () { refreshMainEvalBarNow(false); }, 350);
+  /* Disabled rogue 350ms eval poller — mod_pc_pro_eval.js owns main Eval Bar cleanly */
 
   /* =========================================================================
      FIX 5: BULLET / LOW-TIME PANIC MODE (Auto-Speed When Clock <= 15s!)
@@ -639,11 +639,7 @@
               if (!d || typeof d !== "object") return;
               var cp = (d.cp !== undefined ? d.cp : (d.eval_cp !== undefined ? d.eval_cp : null));
               var mate = (d.mate !== undefined ? d.mate : null);
-              if (cp !== null || mate !== null) {
-                var pct = evalToPct(cp, mate);
-                var txt = d.eval_text || d.score_text || (mate !== null ? ((mate > 0 ? "+" : "-") + "M" + Math.abs(mate)) : ((cp >= 0 ? "+" : "") + (cp / 100).toFixed(1)));
-                paintMainEvalBar(pct, txt);
-              }
+              /* Ignored side-to-move eval_cp from bot-move — White-POV /eval drives the Eval Bar */
             }).catch(function () {});
           } catch (e) {}
         }).catch(function () {});

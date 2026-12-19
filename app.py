@@ -1304,11 +1304,11 @@ def _build_hardware_response(eng=None):
         hw = detect_device_profile() if detect_device_profile else {}
         rec = hw.get("recommended", {})
         active = {
-            "engine_path": rec.get("engine_pref", ""),
-            "engine_label": _engine_label_from_path(rec.get("engine_pref", "")),
-            "threads": rec.get("threads", 1),
-            "hash_mb": rec.get("hash_mb", 16),
-            "use_nnue": rec.get("use_nnue", False),
+            "engine_path": engine_state.get("path") or rec.get("engine_pref", ""),
+            "engine_label": engine_state.get("real_name") or _engine_label_from_path(rec.get("engine_pref", "")),
+            "threads": engine_state.get("threads", rec.get("threads", 1)),
+            "hash_mb": engine_state.get("hash", rec.get("hash_mb", 16)),
+            "use_nnue": engine_state.get("use_nnue", rec.get("use_nnue", False)),
             "depth_override": None,
             "movetime_override": None,
             "active_bot_id": None,

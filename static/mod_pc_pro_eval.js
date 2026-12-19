@@ -20,43 +20,34 @@
         // Low-RAM 1GB 32-bit PC -> safe ladder up to 16; modern phone/PC -> up to 22
         if ((mem > 0 && mem <= 2) || cores <= 2) {
             return [
-                { depth: 6,  time: 0.02 },
-                { depth: 12, time: 0.22 },
-                { depth: 16, time: 0.70 }
+                { depth: 10, time: 0.16 },
+                { depth: 14, time: 0.55 }
             ];
         }
         return [
-            { depth: 6,  time: 0.02 },
             { depth: 12, time: 0.18 },
-            { depth: 16, time: 0.50 },
-            { depth: 20, time: 1.10 }
+            { depth: 16, time: 0.48 },
+            { depth: 20, time: 1.05 }
         ];
     }
 
 
     function formatSideEvalWithDepth(rawTxt, depthVal) {
-        var clean = String(rawTxt || "0.0").trim().replace(/^[+-]/, "");
+        var clean = String(rawTxt || "0.0").replace(/\s*\(depth:\s*\d+\)/gi, "").trim();
         if (!clean) clean = "0.0";
-        var prefix = (clean === "0.0" || clean === "0.00" || clean.charAt(0).toUpperCase() === "M") ? "" : "+";
-        var dStr = (depthVal && Number(depthVal) > 0) ? (" (depth: " + depthVal + ")") : "";
-        return prefix + clean + dStr;
+        return clean;
+    }
+
+    function isAnyPuzzleActiveNow() {
+        return !!(document.body && (
+            document.body.classList.contains("jc-tactics-active") ||
+            document.body.classList.contains("jc-daily-mode") ||
+            document.body.classList.contains("jc-mygame-active")
+        ));
     }
 
     function paintEvalBarWithDepth(idx) {
-        if (typeof gameHistory === "undefined" || !gameHistory[idx]) return;
-        var rec = gameHistory[idx];
-        var whitePct = (rec.evalScore !== undefined) ? Number(rec.evalScore) : 50.0;
-        var label = formatSideEvalWithDepth(rec.evalText || "0.0", rec.evalDepth || 0);
-        var orient = (typeof currentBoardOrientation !== "undefined") ? currentBoardOrientation : "w";
-        var botEl = document.getElementById("eval-text-bottom");
-        var topEl = document.getElementById("eval-text-top");
-        if (orient === "w") {
-            if (botEl) botEl.textContent = (whitePct >= 50) ? label : "";
-            if (topEl) topEl.textContent = (whitePct < 50) ? label : "";
-        } else {
-            if (topEl) topEl.textContent = (whitePct >= 50) ? label : "";
-            if (botEl) botEl.textContent = (whitePct < 50) ? label : "";
-        }
+        if (isAnyPuzzleActiveNow() && !(document.body && document.body.classList.contains("jc-tactics-show-eval"))) return;
     }
 
     function cancelProgressiveEval() {
@@ -67,10 +58,11 @@
         }
         _progXhr = null;
     }
+    window.cancelProgressiveEval = cancelProgressiveEval;
 
     function runProgressiveEvalForCurrentPos() {
         if (typeof game === "undefined" || typeof gameHistory === "undefined") return;
-        if (document.body && document.body.classList.contains("jc-tactics-active")) return;
+        if (isAnyPuzzleActiveNow()) { cancelProgressiveEval(); return; }
 
         cancelProgressiveEval();
         var mySeq = _progSeq;
@@ -88,7 +80,7 @@
                 data: { fen: fen, depth: cfg.depth, time: cfg.time, mpv2: (stageIdx === 0 ? 1 : 0), _t: Date.now() },
                 timeout: 8000,
                 success: function (data) {
-                    if (mySeq !== _progSeq || !data) return;
+                    if (mySeq !== _progSeq || !data || isAnyPuzzleActiveNow()) return;
                     if (gameHistory[idx]) {
                         gameHistory[idx].evalScore = data.score;
                         gameHistory[idx].evalText = data.text;
@@ -355,14 +347,20 @@
     // Main Board = ON by default; Puzzles = OFF by default (managed by mod_native_tactics.js)
     function forceMainEvalBarVisible(show) {
         var w = document.getElementById("eval-wrapper");
-        if (!w) return;
-        w.classList.remove("jc-mg-hide");
-        if (show) {
-            w.style.removeProperty("display");
-            w.style.removeProperty("visibility");
-            w.style.removeProperty("opacity");
-        } else {
-            w.style.setProperty("display", "none", "important");
+        if (w) {
+            w.classList.remove("jc-mg-hide");
+            if (show) {
+                w.style.removeProperty("display");
+                w.style.removeProperty("visibility");
+                w.style.removeProperty("opacity");
+            } else {
+                w.style.setProperty("display", "none", "important");
+            }
+        }
+        var mw = document.getElementById("jc-mobile-eval-wrap");
+        if (mw) {
+            if (show) mw.style.removeProperty("display");
+            else mw.style.setProperty("display", "none", "important");
         }
     }
 

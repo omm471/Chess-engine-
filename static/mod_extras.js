@@ -675,11 +675,23 @@ window.refreshEngineListInSettings = function() {
         availableEnginesList = data.engines || [];
         safeText('active-engine-realname', data.real_name || 'Stockfish 15');
         safeText('active-engine-proto', data.protocol || 'UCI');
-        let threads = Math.min(4, Math.max(1, parseInt(data.threads || 1)));
-        let hash = Math.min(256, Math.max(16, parseInt(data.hash || 32)));
+        let threads = Math.min(8, Math.max(1, parseInt(data.threads || 1)));
+        let hash = Math.min(512, Math.max(16, parseInt(data.hash || 32)));
         let nnue = Boolean(data.use_nnue === true);
-        if (safeEl('engine-threads')) safeEl('engine-threads').value = String(threads);
-        if (safeEl('engine-hash')) safeEl('engine-hash').value = String(hash);
+        if (safeEl('engine-threads')) {
+            let tSel = safeEl('engine-threads');
+            if (!Array.from(tSel.options).some(o => o.value === String(threads))) {
+                let opt = document.createElement('option'); opt.value = String(threads); opt.textContent = threads + ' Cores'; tSel.appendChild(opt);
+            }
+            tSel.value = String(threads);
+        }
+        if (safeEl('engine-hash')) {
+            let hSel = safeEl('engine-hash');
+            if (!Array.from(hSel.options).some(o => o.value === String(hash))) {
+                let opt = document.createElement('option'); opt.value = String(hash); opt.textContent = hash + ' MB'; hSel.appendChild(opt);
+            }
+            hSel.value = String(hash);
+        }
         if (safeEl('setting-use-nnue')) safeEl('setting-use-nnue').checked = nnue;
         updateHardwarePillsUI(data.real_name || 'Stockfish 15', threads, hash, nnue);
 
@@ -711,8 +723,8 @@ function updateHardwarePillsUI(name, threads, hash, nnue) {
 }
 
 window.applyLiveEngineHardware = function() {
-    let threads = Math.min(4, Math.max(1, parseInt((safeEl('engine-threads') || {}).value || 1)));
-    let hash = Math.min(256, Math.max(16, parseInt((safeEl('engine-hash') || {}).value || 32)));
+    let threads = Math.min(8, Math.max(1, parseInt((safeEl('engine-threads') || {}).value || 1)));
+    let hash = Math.min(512, Math.max(16, parseInt((safeEl('engine-hash') || {}).value || 32)));
     let nnue = safeEl('setting-use-nnue') ? Boolean(safeEl('setting-use-nnue').checked) : false;
     localStorage.setItem('pro_chess_hw_threads', String(threads));
     localStorage.setItem('pro_chess_hw_hash', String(hash));
@@ -825,12 +837,7 @@ window.startEndgameDrill = function() {
 
 $(document).ready(function() {
     // Clamp old high mobile RAM values down to safe 1GB PC range
-    if (parseInt(localStorage.getItem('pro_chess_hw_hash') || '32') > 256) {
-        localStorage.setItem('pro_chess_hw_hash', '32');
-    }
-    if (parseInt(localStorage.getItem('pro_chess_hw_threads') || '1') > 4) {
-        localStorage.setItem('pro_chess_hw_threads', '1');
-    }
+    /* Backend _jc_hw_caps() enforces 1C/16MB on 1GB PC and allows 8C/512MB on 8GB phones */
     safeDisplay('btn-board-hint', showHintButton ? 'inline-block' : 'none');
     updateCareerBannerUI();
     refreshEngineListInSettings();

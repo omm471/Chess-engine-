@@ -189,6 +189,9 @@
   }
 
   function syncHorizontalEvalBar() {
+    if (document.body && (document.body.classList.contains("jc-tactics-active") || document.body.classList.contains("jc-daily-mode") || document.body.classList.contains("jc-mygame-active"))) {
+      if (!document.body.classList.contains("jc-tactics-show-eval")) return;
+    }
     var fillSrc = document.getElementById("eval-fill");
     var topTxt = document.getElementById("eval-text-top");
     var botTxt = document.getElementById("eval-text-bottom");
@@ -204,7 +207,7 @@
     }
     hFill.style.width = pct + "%";
 
-    var scoreTxt = ((botTxt && botTxt.textContent) || (topTxt && topTxt.textContent) || "0.0").trim();
+    var scoreTxt = ((botTxt && botTxt.textContent) || (topTxt && topTxt.textContent) || "0.0").replace(/\s*\(depth:\s*\d+\)/gi, "").trim();
     if (pct >= 50) {
       hLeft.textContent = scoreTxt || "0.0";
       hRight.textContent = "";
@@ -384,7 +387,9 @@
     var curPref = localStorage.getItem("jc_tactics_eval_bar");
     if (curPref !== _lastTacticsEvalPref) {
       _lastTacticsEvalPref = curPref;
-      applyEvalVisibility(curPref === "on", true);
+      if (document.body && document.body.classList.contains("jc-tactics-active")) {
+        document.body.classList.toggle("jc-tactics-show-eval", curPref === "on");
+      }
     }
   }, 400);
 

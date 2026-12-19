@@ -459,7 +459,7 @@ function renderBoard() {
 
     let liveSel = safeEl('setting-live-feedback');
     let liveOn = liveSel ? (liveSel.value === 'on') : liveFeedbackEnabled;
-    let isReviewing = (!isLiveTip) || isMatchOver() || isAnalysisBranchMode;
+    let isReviewing = isMatchOver() || isAnalysisBranchMode;
     let showBadgesNow = isReviewing || liveOn;
 
     for (let r = 0; r < 8; r++) {
@@ -966,7 +966,7 @@ function executeHumanMove(fromSq, toSq, promoPiece = null) {
         updateTimer();
     }
     let sndType = detectMoveSoundType(game, moveObj);
-    let instantEv = window.computeInstantEvalFromFen ? window.computeInstantEvalFromFen(game.fen()) : { score: 50.0, text: "0.0", cp: 0 };
+    let instantEv = (prevRec && prevRec.evalScore !== undefined) ? { score: prevRec.evalScore, text: prevRec.evalText || "0.0", cp: prevRec.cp || 0 } : { score: 50.0, text: "0.0", cp: 0 };
     gameHistory.push({
         fen: game.fen(), move: { from: moveObj.from, to: moveObj.to }, moveObj: moveObj,
         soundType: sndType,
@@ -1053,7 +1053,7 @@ function makeAiMove() {
             }
 
             let sndType = detectMoveSoundType(game, moveObj);
-            let instantEv = window.computeInstantEvalFromFen ? window.computeInstantEvalFromFen(game.fen()) : { score: 50.0, text: "0.0", cp: 0 };
+            let instantEv = (prevRec && prevRec.evalScore !== undefined) ? { score: prevRec.evalScore, text: prevRec.evalText || "0.0", cp: prevRec.cp || 0 } : { score: 50.0, text: "0.0", cp: 0 };
             gameHistory.push({
                 fen: game.fen(), move: { from: moveObj.from, to: moveObj.to }, moveObj: moveObj,
                 soundType: sndType,
@@ -1125,7 +1125,7 @@ function processMoveVisuals(moveObj, targetIndex) {
     if (window._activeEvalXhr && window._activeEvalXhr.abort) {
         try { window._activeEvalXhr.abort(); } catch (e) {}
     }
-    window._activeEvalXhr = $.post('/eval', { fen: rec.fen, depth: 8, time: 0.06, mpv2: 0, _t: Date.now() }, function(data) {
+    window._activeEvalXhr = $.post('/eval', { fen: rec.fen, depth: 10, time: 0.14, mpv2: 1, _t: Date.now() }, function(data) {
         if (data && gameHistory[targetIndex]) {
             let cur = gameHistory[targetIndex];
             cur.evalScore = data.score;
@@ -1169,18 +1169,42 @@ function processMoveVisuals(moveObj, targetIndex) {
 
 function updateEvalBar(idx) {
     if (!showEvalBar) return;
-    let rec = gameHistory[idx] || { evalScore: 50.0, evalText: "0.0", cp: 0 };
-    let whitePct = rec.evalScore !== undefined ? rec.evalScore : 50.0;
-    let txt = rec.evalText || "0.0";
+    if (document.body && (document.body.classList.contains('jc-tactics-active') || document.body.classList.contains('jc-daily-mode') || document.body.classList.contains('jc-mygame-active'))) {
+        if (!document.body.classList.contains('jc-tactics-show-eval')) return;
+    }
+    let rec = (typeof idx === 'number' && gameHistory[idx]) ? gameHistory[idx] : (gameHistory[historyIndex] || { evalScore: 50.0, evalText: "0.0", cp: 0 });
+    let rawPct = (rec.evalScore !== undefined && !isNaN(Number(rec.evalScore))) ? Number(rec.evalScore) : 50.0;
+    let whitePct = Math.max(2, Math.min(98, rawPct));
+    let txt = String(rec.evalText || "0.0").replace(/\s*\(depth:\s*\d+\)/gi, "").trim() || "0.0";
+    let displayTxt = txt.replace(/^\+/, "");
+    if (whitePct >= 50 && displayTxt !== "0.0" && displayTxt !== "0.00" && displayTxt.charAt(0) !== "-" && displayTxt.charAt(0).toUpperCase() !== "M") {
+        displayTxt = "+" + displayTxt;
+    }
 
     if (currentBoardOrientation === 'w') {
-        $('#eval-fill').css({ top: 'auto', bottom: '0', height: whitePct + '%' });
-        $('#eval-text-bottom').text(whitePct >= 50 ? txt : '').css('color', '#161512');
-        $('#eval-text-top').text(whitePct < 50 ? txt : '').css('color', '#e0e0e0');
+        $('#eval-fill').css({ top: 'auto', bottom: '0', width: '100%', height: whitePct + '%' });
+        $('#eval-text-bottom').text(whitePct >= 50 ? displayTxt : '').css('color', '#161512');
+        $('#eval-text-top').text(whitePct < 50 ? displayTxt : '').css('color', '#e0e0e0');
     } else {
-        $('#eval-fill').css({ top: '0', bottom: 'auto', height: whitePct + '%' });
-        $('#eval-text-top').text(whitePct >= 50 ? txt : '').css('color', '#161512');
-        $('#eval-text-bottom').text(whitePct < 50 ? txt : '').css('color', '#e0e0e0');
+        $('#eval-fill').css({ top: '0', bottom: 'auto', width: '100%', height: whitePct + '%' });
+        $('#eval-text-top').text(whitePct >= 50 ? displayTxt : '').css('color', '#161512');
+        $('#eval-text-bottom').text(whitePct < 50 ? displayTxt : '').css('color', '#e0e0e0');
+    }
+
+    var hFill = document.getElementById('jc-h-eval-fill');
+    var hLeft = document.getElementById('jc-h-eval-left');
+    var hRight = document.getElementById('jc-h-eval-right');
+    if (hFill) {
+        hFill.style.width = whitePct + '%';
+        if (hLeft && hRight) {
+            if (whitePct >= 50) {
+                hLeft.textContent = displayTxt;
+                hRight.textContent = '';
+            } else {
+                hLeft.textContent = '';
+                hRight.textContent = displayTxt;
+            }
+        }
     }
 }
 
@@ -1499,13 +1523,23 @@ window.goLive = function() {
 function showAnalysisStatus() {
     clearArrows(); updateEvalBar(historyIndex); updateMaterial(gameHistory[historyIndex].fen);
     if (window.updateOpeningExplorer) window.updateOpeningExplorer();
-    if (historyIndex === 0) { $('#status').text("Start of Game (Click Hint or move a piece to analyze)"); return; }
+    let isLiveUnfinished = !isMatchOver() && !isAnalysisBranchMode;
+    let liveSel = safeEl('setting-live-feedback');
+    let liveOn = liveSel ? (liveSel.value === 'on') : liveFeedbackEnabled;
+    if (historyIndex === 0) {
+        $('#status').text(isLiveUnfinished ? "Start of Game — Tap '>|' to return to Live" : "Start of Game (Click Hint or move a piece to analyze)");
+        return;
+    }
     let rec = gameHistory[historyIndex];
     if (rec && rec.opening_book) {
         let opBar = safeEl('opening-bar');
         if (opBar) opBar.innerText = rec.opening_book;
     }
     if (rec && rec.moveObj) {
+        if (isLiveUnfinished && !liveOn) {
+            $('#status').text(`Move ${historyIndex}: ${rec.moveObj.san} — Tap '>|' for Live`);
+            return;
+        }
         let cls = rec.classification;
         let clsTxt = cls ? ` (${cls.label}${cls.symbol ? ' ' + cls.symbol : ''})` : "";
         let bestTxt = (rec.bestMoveSan && (!cls || (cls.key !== 'book' && cls.key !== 'best' && cls.key !== 'brilliant' && cls.key !== 'great')))

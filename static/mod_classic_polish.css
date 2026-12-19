@@ -119,7 +119,9 @@ body.jc-eval-hidden #jc-mobile-eval-wrap {
     height: 100%;
     width: 50%;
     background: #f0eee9;
-    transition: width 0.25s ease;
+    transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    will-change: width;
+    transform: translateZ(0);
   }
   #jc-h-eval-left, #jc-h-eval-right {
     position: absolute;
@@ -136,4 +138,20 @@ body.jc-eval-hidden #jc-mobile-eval-wrap {
   }
   #jc-h-eval-left { left: 0; color: #1c1a18; }
   #jc-h-eval-right { right: 0; color: #f0eee9; }
+}
+
+#eval-fill {
+  transition: height 0.85s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  will-change: height;
+  transform: translateZ(0);
+}
+body.jc-tactics-active:not(.jc-tactics-show-eval) #jc-mobile-eval-wrap,
+body.jc-daily-mode:not(.jc-tactics-show-eval) #jc-mobile-eval-wrap,
+body.jc-mygame-active #jc-mobile-eval-wrap,
+body.jc-hide-main-eval-bar:not(.jc-tactics-active) #jc-mobile-eval-wrap,
+body.jc-tactics-active:not(.jc-tactics-show-eval) #eval-wrapper,
+body.jc-daily-mode:not(.jc-tactics-show-eval) #eval-wrapper,
+body.jc-mygame-active #eval-wrapper {
+  display: none !important;
+  visibility: hidden !important;
 }
