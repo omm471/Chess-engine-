@@ -577,7 +577,7 @@
         .vault-card { background:#1e1e1e; border:1px solid #333; border-radius:8px; padding:10px; margin-bottom:8px; text-align:left; }
         .eval-graph-canvas { display: block; width: 100%; cursor: pointer; background: #181715; border-radius: 4px; }
     </style>
-  <link rel="stylesheet" href="/static/mod_classic_polish.css?v=20">
+  <link rel="stylesheet" href="/static/mod_classic_polish.css?v=22">
   <link rel="stylesheet" href="/static/opening_academy_ui.css?v=19">
 </head>
 <body class="theme-green">
@@ -1336,7 +1336,7 @@
     <script src="/static/js/chess.min.js"></script>
     <script src="/static/mod_core.js?v=pc32r11"></script>
     <script src="/static/mod_openings.js?v=pc32r5"></script>
-    <script src="/static/mod_analysis.js?v=pc32r5"></script>
+    <script src="/static/mod_analysis.js?v=pc32r7"></script>
     <script src="/static/mod_drawing.js?v=pc32r5"></script>
     <script src="/static/mod_extras.js?v=pc32r5"></script>
     <script src="/static/mod_share_vault.js?v=pc32r5"></script>
@@ -5728,7 +5728,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 <!-- JOHNNY_MASTER_FIX_V6_HOOK -->
 <script src="/static/jc_be_master_fix.js?v=7"></script>
 <!-- END_JOHNNY_MASTER_FIX_V6_HOOK -->
-  <script src="/static/mod_pc_pro_eval.js?v=20"></script>
+  <script src="/static/mod_pc_pro_eval.js?v=22"></script>
 <style id="jc-eval-smooth-and-tactics-hide">
   #eval-fill { transition: none !important; }
   html body.jc-tactics-active:not(.jc-tactics-show-eval) #jc-mobile-eval-wrap,
@@ -5875,6 +5875,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
 
 
+
+
 <!-- JC_CHESSIS_SPRING_EVAL_V1 -->
 <style id="jc-eval-spring-gpu-inline">
   #jc-h-eval-fill {
@@ -5882,8 +5884,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     height: 100% !important;
     background: #f0eee9 !important;
     transform-origin: left center !important;
-    transform: scaleX(0.5) translateZ(0);
-    transition: none !important;
+    transition: transform 0.62s cubic-bezier(0.32, 0.05, 0.22, 1) !important;
     will-change: transform !important;
     backface-visibility: hidden !important;
   }
@@ -5892,7 +5893,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     height: 100% !important;
     top: 0 !important;
     bottom: 0 !important;
-    transition: none !important;
+    transition: transform 0.62s cubic-bezier(0.32, 0.05, 0.22, 1) !important;
     will-change: transform !important;
     backface-visibility: hidden !important;
   }
@@ -5903,40 +5904,21 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
   window.__jcEvalSpringActive = true;
 
-  // Critically-damped spring (omega=5.2 -> Chessis Pro liquid glide, zero overshoot, zero snap)
-  var OMEGA = 3.6;
-  var curPct = 50.0;
-  var targetPct = 50.0;
-  var vel = 0.0;
-  var rafId = null;
-  var lastTs = 0;
+  var lastPct = 50.0;
   var lastLabel = "0.0";
 
-  function applyGpuFrame(pct) {
+  function applyGpuCompositorBar(pct, displayTxt) {
     var clamped = Math.max(2, Math.min(98, pct));
     var scale = (clamped / 100.0).toFixed(4);
     var orient = (typeof window.currentBoardOrientation !== "undefined") ? window.currentBoardOrientation : "w";
+    var isWhiteAdv = clamped >= 50;
 
-    // Mobile Horizontal Eval Bar (White left -> Black right, 100% GPU scaleX)
     var hFill = document.getElementById("jc-h-eval-fill");
     if (hFill) {
       hFill.setAttribute("data-jc-spring-init", "1");
       hFill.style.transformOrigin = "left center";
       hFill.style.transform = "scaleX(" + scale + ") translateZ(0)";
     }
-
-    // Desktop Vertical Eval Bar (flips cleanly with board orientation, 100% GPU scaleY)
-    var vFill = document.getElementById("eval-fill");
-    if (vFill) {
-      vFill.style.transformOrigin = (orient === "b") ? "center top" : "center bottom";
-      vFill.style.transform = "scaleY(" + scale + ") translateZ(0)";
-    }
-  }
-
-  function applyEvalLabels(pct, displayTxt) {
-    var orient = (typeof window.currentBoardOrientation !== "undefined") ? window.currentBoardOrientation : "w";
-    var isWhiteAdv = pct >= 50;
-
     var hLeft = document.getElementById("jc-h-eval-left");
     var hRight = document.getElementById("jc-h-eval-right");
     if (hLeft && hRight) {
@@ -5944,6 +5926,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       hRight.textContent = isWhiteAdv ? "" : displayTxt;
     }
 
+    var vFill = document.getElementById("eval-fill");
+    if (vFill) {
+      vFill.style.transformOrigin = (orient === "b") ? "center top" : "center bottom";
+      vFill.style.transform = "scaleY(" + scale + ") translateZ(0)";
+    }
     var botEl = document.getElementById("eval-text-bottom");
     var topEl = document.getElementById("eval-text-top");
     if (botEl && topEl) {
@@ -5961,31 +5948,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
   }
 
-  function springStep(ts) {
-    if (!lastTs) lastTs = ts;
-    // Clamp dt <= 22ms so a heavy renderBoard() DOM rebuild NEVER causes a sudden jump!
-    var dt = Math.min(0.017, Math.max(0.003, (ts - lastTs) / 1000.0));
-    lastTs = ts;
-
-    var disp = targetPct - curPct;
-    var acc = (OMEGA * OMEGA) * disp - (2.0 * OMEGA) * vel;
-    vel += acc * dt;
-    curPct += vel * dt;
-
-    if (Math.abs(targetPct - curPct) < 0.04 && Math.abs(vel) < 0.12) {
-      curPct = targetPct;
-      vel = 0.0;
-      applyGpuFrame(curPct);
-      rafId = null;
-      lastTs = 0;
-      return;
-    }
-
-    applyGpuFrame(curPct);
-    rafId = requestAnimationFrame(springStep);
-  }
-
-  function setSpringTarget(pct, rawTxt, instant) {
+  function setEvalBarSmooth(pct, rawTxt) {
     var safePct = Math.max(2, Math.min(98, isNaN(Number(pct)) ? 50 : Number(pct)));
     var txt = String(rawTxt || "0.0").replace(/\s*\(depth:\s*\d+\)/gi, "").trim() || "0.0";
     var displayTxt = txt.replace(/^\+/, "");
@@ -5994,29 +5957,18 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
 
     var plyNow = (typeof window.gameHistory !== "undefined" && Array.isArray(window.gameHistory)) ? (window.gameHistory.length - 1) : 0;
-    if (plyNow > 1 && Math.abs(safePct - 50) < 0.05 && (displayTxt === "0.0" || displayTxt === "0.00") && Math.abs(curPct - 50) > 6) {
-      return; // Ignore transient 0.0 center-snap mid-game
-    }
-    targetPct = safePct;
-    lastLabel = displayTxt;
-    applyEvalLabels(safePct, displayTxt);
-
-    if (instant) {
-      curPct = safePct;
-      vel = 0.0;
-      applyGpuFrame(curPct);
+    if (plyNow > 1 && Math.abs(safePct - 50) < 0.05 && (displayTxt === "0.0" || displayTxt === "0.00") && Math.abs(lastPct - 50) > 6) {
       return;
     }
 
-    if (!rafId) {
-      lastTs = 0;
-      rafId = requestAnimationFrame(springStep);
-    }
+    lastPct = safePct;
+    lastLabel = displayTxt;
+    applyGpuCompositorBar(safePct, displayTxt);
   }
 
-  window.jcSmoothSetEvalBar = setSpringTarget;
+  window.jcSmoothSetEvalBar = setEvalBarSmooth;
 
-  function installSpringOverride() {
+  function installOverride() {
     window.updateEvalBar = function (idx) {
       if (typeof window.showEvalBar !== "undefined" && !window.showEvalBar) return;
       if (document.body && (
@@ -6026,33 +5978,29 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       )) {
         if (!document.body.classList.contains("jc-tactics-show-eval")) return;
       }
-
       var hist = (typeof window.gameHistory !== "undefined") ? window.gameHistory : [];
       var hIdx = (typeof idx === "number" && hist[idx]) ? idx : ((typeof window.historyIndex === "number") ? window.historyIndex : 0);
       var rec = hist[hIdx] || { evalScore: 50.0, evalText: "0.0", cp: 0 };
       var pct = (rec.evalScore !== undefined && !isNaN(Number(rec.evalScore))) ? Number(rec.evalScore) : 50.0;
-      setSpringTarget(pct, rec.evalText || "0.0", false);
+      setEvalBarSmooth(pct, rec.evalText || "0.0");
     };
     window.updateEvalBar._jcSpringOwned = true;
-    applyGpuFrame(curPct);
-    applyEvalLabels(targetPct, lastLabel);
+    applyGpuCompositorBar(lastPct, lastLabel);
   }
 
-  // Catch #jc-h-eval-fill the instant mod_classic_polish.js mounts it
   var mountCheck = setInterval(function () {
     var hFill = document.getElementById("jc-h-eval-fill");
     if (hFill && !hFill.getAttribute("data-jc-spring-init")) {
-      applyGpuFrame(curPct);
-      applyEvalLabels(targetPct, lastLabel);
+      applyGpuCompositorBar(lastPct, lastLabel);
     }
   }, 250);
   setTimeout(function () { clearInterval(mountCheck); }, 6000);
 
-  installSpringOverride();
-  window.addEventListener("DOMContentLoaded", installSpringOverride);
+  installOverride();
+  window.addEventListener("DOMContentLoaded", installOverride);
   window.addEventListener("load", function () {
-    setTimeout(installSpringOverride, 200);
-    setTimeout(installSpringOverride, 750);
+    setTimeout(installOverride, 200);
+    setTimeout(installOverride, 750);
   });
 })();
 </script>

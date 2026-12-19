@@ -1765,7 +1765,13 @@ $(document).ready(function() {
             var out = _prevRender.apply(this, arguments);
             try {
                 if (typeof historyIndex !== 'undefined' && historyIndex > 0) {
-                    window.classifyMoveFromServer(historyIndex);
+                    if (window._jcClassifyDeb) clearTimeout(window._jcClassifyDeb);
+                    var _cIdx = historyIndex;
+                    window._jcClassifyDeb = setTimeout(function() {
+                        if (typeof historyIndex !== 'undefined' && historyIndex === _cIdx) {
+                            window.classifyMoveFromServer(_cIdx);
+                        }
+                    }, 220);
                 }
                 window.renderBoardMoveBadge();
                 window.updateCoachReasoningBanner();

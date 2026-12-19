@@ -15,13 +15,22 @@
     var _progSeq = 0;
 
     function getDeviceDepthLadder() {
+        var tEl = document.getElementById("engine-threads");
+        var hEl = document.getElementById("engine-hash");
+        var userCores = tEl ? parseInt(tEl.value, 10) : parseInt(localStorage.getItem("pro_chess_hw_threads") || "2", 10);
+        var userHash  = hEl ? parseInt(hEl.value, 10) : parseInt(localStorage.getItem("pro_chess_hw_hash") || "64", 10);
         var mem = Number(navigator.deviceMemory || 0);
-        var cores = Number(navigator.hardwareConcurrency || 2);
-        // Low-RAM 1GB 32-bit PC -> safe ladder up to 16; modern phone/PC -> up to 22
-        if ((mem > 0 && mem <= 2) || cores <= 2) {
+        if ((mem > 0 && mem <= 2) || userCores <= 1 || userHash <= 32) {
             return [
-                { depth: 10, time: 0.16 },
-                { depth: 14, time: 0.55 }
+                { depth: 10, time: 0.14 },
+                { depth: 14, time: 0.45 }
+            ];
+        }
+        if (userCores >= 6 && userHash >= 256) {
+            return [
+                { depth: 14, time: 0.18 },
+                { depth: 18, time: 0.48 },
+                { depth: 24, time: 1.35 }
             ];
         }
         return [
@@ -110,13 +119,19 @@
 
     // Hook into renderBoard / navigation so progressive eval auto-runs on every move
     var _lastFenProg = "";
+    var _scrubDebounce = null;
     function checkAndTriggerProgEval() {
         if (typeof gameHistory === "undefined" || typeof historyIndex !== "number") return;
         var rec = gameHistory[historyIndex];
         var fen = rec ? rec.fen : "";
         if (fen && fen !== _lastFenProg) {
             _lastFenProg = fen;
-            runProgressiveEvalForCurrentPos();
+            cancelProgressiveEval();
+            if (_scrubDebounce) clearTimeout(_scrubDebounce);
+            _scrubDebounce = setTimeout(function () {
+                _scrubDebounce = null;
+                runProgressiveEvalForCurrentPos();
+            }, 160);
         }
     }
 
