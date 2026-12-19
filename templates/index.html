@@ -6068,5 +6068,211 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_PRO_FIX_V2 -->
+
+<!-- JC_DAILY_PUZZLE_EVAL_AND_60FPS_SMOOTH_V3 -->
+<style id="jc-daily-smooth-v3-css">
+  /* 60 FPS Chessis-Pro / Chess.com smooth glide for BOTH Mobile (horizontal) & Desktop (vertical) */
+  [data-jc-eval-fill="1"],
+  #eval-fill, .eval-fill, #eval-bar-fill, #pc-eval-fill, #jc-eval-fill, #eval-white, .eval-white {
+    transition: width 0.78s cubic-bezier(0.22, 1, 0.36, 1),
+                height 0.78s cubic-bezier(0.22, 1, 0.36, 1),
+                flex-basis 0.78s cubic-bezier(0.22, 1, 0.36, 1),
+                transform 0.78s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    will-change: width, height, transform;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+  }
+
+  /* Hide Eval Bar by default in BOTH Regular Puzzles AND Daily Puzzle */
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) [data-jc-eval-wrap="1"],
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) #eval-bar-container,
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) #eval-bar-wrap,
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) #eval-container,
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) #eval-bar,
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) .eval-bar-container,
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) .eval-bar-wrap,
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) .eval-bar,
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) #pc-pro-eval-bar,
+  html.jc-any-puzzle-active:not(.jc-puzzle-eval-user-on) .pc-pro-eval-wrap {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+</style>
+<script id="jc-daily-smooth-v3-js">
+(function () {
+  "use strict";
+
+  var EVAL_TEXT_RE = /^[+-]?(?:\d+\.\d+|M\d+)(?:\s*\(depth:\s*\d+\))?$/i;
+  var PUZZLE_HDR_RE = /(daily\s*puzzle|puzzle\s*of\s*the\s*day|puzzle\s*elo|🧩\s*puzzles|tactics\s*puzzle)/i;
+
+  function isElVisible(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var cs = window.getComputedStyle(el);
+    if (!cs || cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) return false;
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function detectAnyPuzzleActive() {
+    if (document.body && (
+      document.body.classList.contains("jc-tactics-active") ||
+      document.body.classList.contains("daily-puzzle-active") ||
+      document.body.classList.contains("puzzle-mode")
+    )) return true;
+
+    if (window.isTacticsActive || window.isPuzzleMode || window.isDailyPuzzleActive || window.dailyPuzzleActive) {
+      return true;
+    }
+
+    var known = document.querySelectorAll(
+      "#jc-tac-bar, .jc-tac-bar, .jc-tac-header, .jc-tac-panel, .jc-tac-controls, " +
+      "[id*='daily-puzzle'], [id*='dailyPuzzle'], [class*='daily-puzzle'], [class*='dailyPuzzle'], " +
+      "[id*='puzzle-elo'], [class*='puzzle-elo']"
+    );
+    for (var i = 0; i < known.length; i++) {
+      if (isElVisible(known[i])) return true;
+    }
+
+    var hdrs = document.querySelectorAll("header, h1, h2, h3, .header, .top-bar, .modal, .card, .badge, span, div");
+    for (var j = 0; j < hdrs.length; j++) {
+      var el = hdrs[j];
+      if (el.children.length > 2) continue;
+      var txt = (el.textContent || "").trim();
+      if (txt.length >= 6 && txt.length <= 60 && PUZZLE_HDR_RE.test(txt)) {
+        if (el.closest("[id*='sidebar' i], [class*='sidebar' i], [id*='drawer' i], [class*='drawer' i], nav")) continue;
+        if (isElVisible(el)) return true;
+      }
+    }
+    return false;
+  }
+
+  function tagRealEvalBarElements() {
+    var wraps = new Set();
+    [
+      "#eval-bar-container", "#eval-bar-wrap", "#eval-container", "#eval-bar",
+      ".eval-bar-container", ".eval-bar-wrap", ".eval-bar", "#pc-pro-eval-bar", ".pc-pro-eval-wrap"
+    ].forEach(function (sel) {
+      document.querySelectorAll(sel).forEach(function (el) { wraps.add(el); });
+    });
+
+    // Auto-discover dynamically created eval bar by score text ("+9.1 (depth: 14)", "-M1", etc.)
+    var nodes = document.querySelectorAll("div, span");
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.children.length > 0) continue;
+      var t = (n.textContent || "").trim();
+      if (!t || t.length > 28 || !EVAL_TEXT_RE.test(t)) continue;
+      var bar = n.closest("[id*='eval' i], [class*='eval' i]") || n.parentElement;
+      if (bar) {
+        var r = bar.getBoundingClientRect();
+        if ((r.width > 120 && r.height > 8 && r.height <= 48) || (r.height > 120 && r.width > 8 && r.width <= 48)) {
+          wraps.add(bar);
+        }
+      }
+    }
+
+    wraps.forEach(function (w) {
+      w.setAttribute("data-jc-eval-wrap", "1");
+      w.querySelectorAll("div").forEach(function (child) {
+        var idc = ((child.id || "") + " " + (child.className || "")).toLowerCase();
+        var st = child.getAttribute("style") || "";
+        if (
+          idc.indexOf("fill") !== -1 ||
+          idc.indexOf("white") !== -1 ||
+          idc.indexOf("bar") !== -1 ||
+          /width\s*:\s*[\d.]+%|height\s*:\s*[\d.]+%/i.test(st)
+        ) {
+          child.setAttribute("data-jc-eval-fill", "1");
+        }
+      });
+    });
+  }
+
+  var wasInPuzzle = false;
+
+  function syncPuzzleEvalState() {
+    tagRealEvalBarElements();
+    var inPuzzle = detectAnyPuzzleActive();
+    var root = document.documentElement;
+
+    if (inPuzzle) {
+      if (!wasInPuzzle) {
+        root.classList.remove("jc-puzzle-eval-user-on");
+      }
+      root.classList.add("jc-any-puzzle-active");
+    } else {
+      root.classList.remove("jc-any-puzzle-active");
+      root.classList.remove("jc-puzzle-eval-user-on");
+      if (wasInPuzzle) {
+        setTimeout(function () {
+          try {
+            if (typeof window.requestEval === "function") window.requestEval();
+            else if (typeof window.updateEval === "function") window.updateEval();
+          } catch (e) {}
+        }, 120);
+      }
+    }
+    wasInPuzzle = inPuzzle;
+  }
+
+  // Block stale Main Match /eval responses from leaking into Daily Puzzle or Regular Puzzles
+  if (typeof window.fetch === "function" && !window.fetch._jcPuzzleEvalGuard) {
+    var origFetch = window.fetch;
+    window.fetch = function (input, init) {
+      var url = (typeof input === "string") ? input : (input && input.url ? input.url : "");
+      var isEvalCall = /\/(eval|deep_eval|multipv)(\?|$)/i.test(url);
+
+      if (isEvalCall) {
+        var inPuzNow = detectAnyPuzzleActive();
+        var manualOn = document.documentElement.classList.contains("jc-puzzle-eval-user-on");
+        if (inPuzNow && !manualOn) {
+          return Promise.resolve(new Response(JSON.stringify({
+            skipped: true, puzzle_eval_off: true
+          }), { status: 200, headers: { "Content-Type": "application/json" } }));
+        }
+        var startedInPuzzle = inPuzNow;
+        return origFetch.apply(this, arguments).then(function (resp) {
+          var nowInPuzzle = detectAnyPuzzleActive();
+          var nowManualOn = document.documentElement.classList.contains("jc-puzzle-eval-user-on");
+          if (!startedInPuzzle && nowInPuzzle && !nowManualOn) {
+            return new Response(JSON.stringify({
+              skipped: true, stale_match_eval_dropped: true
+            }), { status: 200, headers: { "Content-Type": "application/json" } });
+          }
+          return resp;
+        });
+      }
+      return origFetch.apply(this, arguments);
+    };
+    window.fetch._jcPuzzleEvalGuard = true;
+  }
+
+  function boot() {
+    syncPuzzleEvalState();
+    if (!document.body._jcDailySmoothObs) {
+      document.body._jcDailySmoothObs = true;
+      var rafPending = false;
+      new MutationObserver(function () {
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(function () {
+          rafPending = false;
+          syncPuzzleEvalState();
+        });
+      }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+    }
+    setInterval(syncPuzzleEvalState, 400);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+<!-- END_JC_DAILY_PUZZLE_EVAL_AND_60FPS_SMOOTH_V3 -->
 </body>
 </html>
