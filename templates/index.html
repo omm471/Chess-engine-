@@ -577,7 +577,7 @@
         .vault-card { background:#1e1e1e; border:1px solid #333; border-radius:8px; padding:10px; margin-bottom:8px; text-align:left; }
         .eval-graph-canvas { display: block; width: 100%; cursor: pointer; background: #181715; border-radius: 4px; }
     </style>
-  <link rel="stylesheet" href="/static/mod_classic_polish.css?v=17">
+  <link rel="stylesheet" href="/static/mod_classic_polish.css?v=20">
   <link rel="stylesheet" href="/static/opening_academy_ui.css?v=19">
 </head>
 <body class="theme-green">
@@ -1334,7 +1334,7 @@
     <!-- SCRIPTS -->
     <script src="/static/js/jquery-3.5.1.min.js"></script>
     <script src="/static/js/chess.min.js"></script>
-    <script src="/static/mod_core.js?v=pc32r6"></script>
+    <script src="/static/mod_core.js?v=pc32r9"></script>
     <script src="/static/mod_openings.js?v=pc32r5"></script>
     <script src="/static/mod_analysis.js?v=pc32r5"></script>
     <script src="/static/mod_drawing.js?v=pc32r5"></script>
@@ -2160,7 +2160,7 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis47"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=1210"></script>
+    <script src="/static/mod_native_tactics.js?v=1213"></script>
     <script src="/static/mod_move_timing.js?v=2"></script>
 
 <!-- JOHNNY_V3_RESTORED_UI_ADDON -->
@@ -3184,7 +3184,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 
-  <script src="/static/mod_classic_polish.js?v=17"></script>
+  <script src="/static/mod_classic_polish.js?v=20"></script>
   <script src="/static/opening_academy_ui.js?v=19"></script>
 
 
@@ -5728,11 +5728,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 <!-- JOHNNY_MASTER_FIX_V6_HOOK -->
 <script src="/static/jc_be_master_fix.js?v=7"></script>
 <!-- END_JOHNNY_MASTER_FIX_V6_HOOK -->
-  <script src="/static/mod_pc_pro_eval.js"></script>
+  <script src="/static/mod_pc_pro_eval.js?v=20"></script>
 <style id="jc-eval-smooth-and-tactics-hide">
-  #eval-fill {
-    transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1), height 0.85s cubic-bezier(0.22, 1, 0.36, 1) !important;
-  }
+  #eval-fill { transition: none !important; }
   html body.jc-tactics-active:not(.jc-tactics-show-eval) #jc-mobile-eval-wrap,
   html body.jc-daily-mode:not(.jc-tactics-show-eval) #jc-mobile-eval-wrap,
   html body.jc-tactics-active:not(.jc-tactics-show-eval) #eval-wrapper,
@@ -5876,5 +5874,184 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
 
 
+
+<!-- JC_CHESSIS_SPRING_EVAL_V1 -->
+<style id="jc-eval-spring-gpu-inline">
+  #jc-h-eval-fill {
+    width: 100% !important;
+    height: 100% !important;
+    background: #f0eee9 !important;
+    transform-origin: left center !important;
+    transform: scaleX(0.5) translateZ(0);
+    transition: none !important;
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
+  #eval-fill {
+    width: 100% !important;
+    height: 100% !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    transition: none !important;
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
+</style>
+<script id="jc-eval-spring-engine">
+(function () {
+  "use strict";
+
+  window.__jcEvalSpringActive = true;
+
+  // Critically-damped spring (omega=5.2 -> Chessis Pro liquid glide, zero overshoot, zero snap)
+  var OMEGA = 5.2;
+  var curPct = 50.0;
+  var targetPct = 50.0;
+  var vel = 0.0;
+  var rafId = null;
+  var lastTs = 0;
+  var lastLabel = "0.0";
+
+  function applyGpuFrame(pct) {
+    var clamped = Math.max(2, Math.min(98, pct));
+    var scale = (clamped / 100.0).toFixed(4);
+    var orient = (typeof window.currentBoardOrientation !== "undefined") ? window.currentBoardOrientation : "w";
+
+    // Mobile Horizontal Eval Bar (White left -> Black right, 100% GPU scaleX)
+    var hFill = document.getElementById("jc-h-eval-fill");
+    if (hFill) {
+      hFill.setAttribute("data-jc-spring-init", "1");
+      hFill.style.transformOrigin = "left center";
+      hFill.style.transform = "scaleX(" + scale + ") translateZ(0)";
+    }
+
+    // Desktop Vertical Eval Bar (flips cleanly with board orientation, 100% GPU scaleY)
+    var vFill = document.getElementById("eval-fill");
+    if (vFill) {
+      vFill.style.transformOrigin = (orient === "b") ? "center top" : "center bottom";
+      vFill.style.transform = "scaleY(" + scale + ") translateZ(0)";
+    }
+  }
+
+  function applyEvalLabels(pct, displayTxt) {
+    var orient = (typeof window.currentBoardOrientation !== "undefined") ? window.currentBoardOrientation : "w";
+    var isWhiteAdv = pct >= 50;
+
+    var hLeft = document.getElementById("jc-h-eval-left");
+    var hRight = document.getElementById("jc-h-eval-right");
+    if (hLeft && hRight) {
+      hLeft.textContent = isWhiteAdv ? displayTxt : "";
+      hRight.textContent = isWhiteAdv ? "" : displayTxt;
+    }
+
+    var botEl = document.getElementById("eval-text-bottom");
+    var topEl = document.getElementById("eval-text-top");
+    if (botEl && topEl) {
+      if (orient === "w") {
+        botEl.textContent = isWhiteAdv ? displayTxt : "";
+        botEl.style.color = "#161512";
+        topEl.textContent = isWhiteAdv ? "" : displayTxt;
+        topEl.style.color = "#e0e0e0";
+      } else {
+        topEl.textContent = isWhiteAdv ? displayTxt : "";
+        topEl.style.color = "#161512";
+        botEl.textContent = isWhiteAdv ? "" : displayTxt;
+        botEl.style.color = "#e0e0e0";
+      }
+    }
+  }
+
+  function springStep(ts) {
+    if (!lastTs) lastTs = ts;
+    // Clamp dt <= 22ms so a heavy renderBoard() DOM rebuild NEVER causes a sudden jump!
+    var dt = Math.min(0.022, Math.max(0.004, (ts - lastTs) / 1000.0));
+    lastTs = ts;
+
+    var disp = targetPct - curPct;
+    var acc = (OMEGA * OMEGA) * disp - (2.0 * OMEGA) * vel;
+    vel += acc * dt;
+    curPct += vel * dt;
+
+    if (Math.abs(targetPct - curPct) < 0.08 && Math.abs(vel) < 0.25) {
+      curPct = targetPct;
+      vel = 0.0;
+      applyGpuFrame(curPct);
+      rafId = null;
+      lastTs = 0;
+      return;
+    }
+
+    applyGpuFrame(curPct);
+    rafId = requestAnimationFrame(springStep);
+  }
+
+  function setSpringTarget(pct, rawTxt, instant) {
+    var safePct = Math.max(2, Math.min(98, isNaN(Number(pct)) ? 50 : Number(pct)));
+    var txt = String(rawTxt || "0.0").replace(/\s*\(depth:\s*\d+\)/gi, "").trim() || "0.0";
+    var displayTxt = txt.replace(/^\+/, "");
+    if (safePct >= 50 && displayTxt !== "0.0" && displayTxt !== "0.00" && displayTxt.charAt(0) !== "-" && displayTxt.charAt(0).toUpperCase() !== "M") {
+      displayTxt = "+" + displayTxt;
+    }
+
+    targetPct = safePct;
+    lastLabel = displayTxt;
+    applyEvalLabels(safePct, displayTxt);
+
+    if (instant) {
+      curPct = safePct;
+      vel = 0.0;
+      applyGpuFrame(curPct);
+      return;
+    }
+
+    if (!rafId) {
+      lastTs = 0;
+      rafId = requestAnimationFrame(springStep);
+    }
+  }
+
+  window.jcSmoothSetEvalBar = setSpringTarget;
+
+  function installSpringOverride() {
+    window.updateEvalBar = function (idx) {
+      if (typeof window.showEvalBar !== "undefined" && !window.showEvalBar) return;
+      if (document.body && (
+        document.body.classList.contains("jc-tactics-active") ||
+        document.body.classList.contains("jc-daily-mode") ||
+        document.body.classList.contains("jc-mygame-active")
+      )) {
+        if (!document.body.classList.contains("jc-tactics-show-eval")) return;
+      }
+
+      var hist = (typeof window.gameHistory !== "undefined") ? window.gameHistory : [];
+      var hIdx = (typeof idx === "number" && hist[idx]) ? idx : ((typeof window.historyIndex === "number") ? window.historyIndex : 0);
+      var rec = hist[hIdx] || { evalScore: 50.0, evalText: "0.0", cp: 0 };
+      var pct = (rec.evalScore !== undefined && !isNaN(Number(rec.evalScore))) ? Number(rec.evalScore) : 50.0;
+      setSpringTarget(pct, rec.evalText || "0.0", false);
+    };
+    window.updateEvalBar._jcSpringOwned = true;
+    applyGpuFrame(curPct);
+    applyEvalLabels(targetPct, lastLabel);
+  }
+
+  // Catch #jc-h-eval-fill the instant mod_classic_polish.js mounts it
+  var mountCheck = setInterval(function () {
+    var hFill = document.getElementById("jc-h-eval-fill");
+    if (hFill && !hFill.getAttribute("data-jc-spring-init")) {
+      applyGpuFrame(curPct);
+      applyEvalLabels(targetPct, lastLabel);
+    }
+  }, 250);
+  setTimeout(function () { clearInterval(mountCheck); }, 6000);
+
+  installSpringOverride();
+  window.addEventListener("DOMContentLoaded", installSpringOverride);
+  window.addEventListener("load", function () {
+    setTimeout(installSpringOverride, 200);
+    setTimeout(installSpringOverride, 750);
+  });
+})();
+</script>
+<!-- END_JC_CHESSIS_SPRING_EVAL_V1 -->
 </body>
 </html>

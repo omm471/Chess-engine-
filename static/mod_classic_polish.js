@@ -189,6 +189,7 @@
   }
 
   function syncHorizontalEvalBar() {
+    if (window.__jcEvalSpringActive) return;
     if (document.body && (document.body.classList.contains("jc-tactics-active") || document.body.classList.contains("jc-daily-mode") || document.body.classList.contains("jc-mygame-active"))) {
       if (!document.body.classList.contains("jc-tactics-show-eval")) return;
     }

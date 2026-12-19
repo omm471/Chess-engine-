@@ -155,3 +155,27 @@ body.jc-mygame-active #eval-wrapper {
   display: none !important;
   visibility: hidden !important;
 }
+
+/* === JC_EVAL_SPRING_GPU_V1 === */
+#jc-h-eval-fill {
+  width: 100% !important;
+  height: 100% !important;
+  background: #f0eee9 !important;
+  transform-origin: left center !important;
+  transform: scaleX(0.5) translateZ(0);
+  transition: none !important;
+  will-change: transform !important;
+  backface-visibility: hidden !important;
+}
+#eval-fill {
+  width: 100% !important;
+  height: 100% !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  transform-origin: center bottom;
+  transform: scaleY(0.5) translateZ(0);
+  transition: none !important;
+  will-change: transform !important;
+  backface-visibility: hidden !important;
+}
+/* === END_JC_EVAL_SPRING_GPU_V1 === */

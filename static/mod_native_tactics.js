@@ -463,6 +463,7 @@
 
     var _evalReqSeq = 0;
     function applyEvalToBar(sc, txt) {
+        if (typeof window.jcSmoothSetEvalBar === 'function') { window.jcSmoothSetEvalBar(sc, txt, false); return; }
         var fill = document.getElementById("eval-fill");
         var wrap = document.getElementById("eval-wrapper");
         var botTxt = document.getElementById("eval-text-bottom");
