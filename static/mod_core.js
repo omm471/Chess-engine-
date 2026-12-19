@@ -1820,7 +1820,7 @@ $(document).ready(function() {
     document.body.className = document.body.className.replace(/\btheme-[^\s]+\b/g, '').trim();
     document.body.classList.add(savedTheme);
     if (!localStorage.getItem('saved_chess_piece_style')) {
-        localStorage.setItem('saved_chess_piece_style', 'neo');
+        localStorage.setItem('saved_chess_piece_style', 'chesscom_neo');
     }
 
     let savedPieces = localStorage.getItem('saved_chess_piece_style');

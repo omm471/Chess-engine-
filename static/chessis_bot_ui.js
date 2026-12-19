@@ -189,7 +189,13 @@
         if (ChessisState.autoHardware && hw.recommended) {
             var rec = hw.recommended;
             var tSel = byId("engine-threads");
-            if (tSel && rec.threads) tSel.value = String(rec.threads);
+            if (tSel && rec.threads) {
+                var targetT = String(rec.threads);
+                if (!Array.from(tSel.options).some(function(o) { return o.value === targetT; })) {
+                    var optT = document.createElement("option"); optT.value = targetT; optT.textContent = targetT + " Cores"; tSel.appendChild(optT);
+                }
+                tSel.value = targetT;
+            }
             var hSel = byId("engine-hash");
             if (hSel && rec.hash_mb) {
                 var targetH = String(rec.hash_mb);
@@ -321,10 +327,18 @@
     // =========================================================================
     window.getPieceImageUrl = function(color, type) {
         var sel = byId("setting-piece-style");
-        var theme = (sel && sel.value) ? sel.value : (ChessisState.pieceTheme || "chessis");
+        var saved = localStorage.getItem("jc_user_piece_style_v2") || localStorage.getItem("jc_last_piece_style") || localStorage.getItem("saved_chess_piece_style");
+        var theme = (sel && sel.value && sel.value !== "neo") ? sel.value : (saved || ChessisState.pieceTheme || "chesscom_neo");
+        if (theme === "neo") theme = "chesscom_neo";
         var code = String(color || "w").toLowerCase() + String(type || "p").toUpperCase();
         if (theme === "wikipedia") {
             return "/static/img/chesspieces/wikipedia/" + code + ".png";
+        }
+        if (theme.indexOf("chesscom_") === 0) {
+            return "/static/pieces/" + encodeURIComponent(theme) + "/" + code + ".png";
+        }
+        if (theme === "classic_neo") {
+            return "/static/pieces/classic_neo/" + code + ".svg";
         }
         return "/api/piece/" + encodeURIComponent(theme) + "/" + encodeURIComponent(code);
     };
@@ -335,6 +349,7 @@
         if (pSel && pSel.value) {
             ChessisState.pieceTheme = pSel.value;
             localStorage.setItem("saved_chess_piece_style", pSel.value);
+            localStorage.setItem("jc_last_piece_style", pSel.value);
         }
         if (typeof _origApplyThemeAndPieces === "function") {
             _origApplyThemeAndPieces();
@@ -1128,7 +1143,9 @@
         ChessisState.pieceThemes = manifest.piece_themes || {};
         var pSel = byId("setting-piece-style");
         if (pSel) {
+            var existingChesscomGrp = pSel.querySelector('optgroup[data-jc="chesscom"]');
             pSel.innerHTML = "";
+            if (existingChesscomGrp) pSel.appendChild(existingChesscomGrp);
             var priority = { "chessis": 0, "cburnett": 1, "merida": 2, "3d-staunton": 3 };
             var keys = Object.keys(ChessisState.pieceThemes).sort(function(a, b) {
                 var pa = (priority[a] !== undefined) ? priority[a] : 99;
@@ -1146,9 +1163,13 @@
             wikiOpt.textContent = "Classic (Offline)";
             pSel.appendChild(wikiOpt);
 
-            var savedPiece = localStorage.getItem("saved_chess_piece_style") || "chessis";
-            if (!ChessisState.pieceThemes[savedPiece] && savedPiece !== "wikipedia") savedPiece = keys[0] || "wikipedia";
-            pSel.value = savedPiece;
+            var savedPiece = localStorage.getItem("jc_user_piece_style_v2") || localStorage.getItem("jc_last_piece_style") || localStorage.getItem("saved_chess_piece_style") || "chesscom_neo";
+            if (savedPiece === "neo") savedPiece = "chesscom_neo";
+            if (pSel.querySelector('option[value="' + savedPiece + '"]')) {
+                pSel.value = savedPiece;
+            } else if (ChessisState.pieceThemes[savedPiece] || savedPiece === "wikipedia") {
+                pSel.value = savedPiece;
+            }
             ChessisState.pieceTheme = savedPiece;
         }
 

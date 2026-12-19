@@ -392,7 +392,7 @@
         document.body.classList.toggle("jc-tactics-show-eval", curPref === "on");
       }
     }
-  }, 400);
+  }, 1200);
 
   window.addEventListener("load", function () {
     setTimeout(function () {
@@ -493,9 +493,16 @@
         grp.appendChild(opt);
       });
       dd.pieceSel.insertBefore(grp, dd.pieceSel.firstChild);
-      var savedP = localStorage.getItem("jc_last_piece_style");
+      var savedP = localStorage.getItem("jc_user_piece_style_v2") || localStorage.getItem("jc_last_piece_style") || "chesscom_neo";
+      if (savedP === "neo") savedP = "chesscom_neo";
       if (savedP && dd.pieceSel.querySelector('option[value="' + savedP + '"]')) {
         dd.pieceSel.value = savedP;
+        try {
+          localStorage.setItem("saved_chess_piece_style", savedP);
+          localStorage.setItem("jc_last_piece_style", savedP);
+        } catch (e) {}
+        if (window.ChessisState) window.ChessisState.pieceTheme = savedP;
+        if (typeof window.renderBoard === "function") window.renderBoard();
       } else if (prev) {
         dd.pieceSel.value = prev;
       }
@@ -504,7 +511,7 @@
     if (dd.pieceSel && !dd.pieceSel.__jcBoundV9) {
       dd.pieceSel.__jcBoundV9 = true;
       dd.pieceSel.addEventListener("change", function () {
-        localStorage.setItem("jc_last_piece_style", dd.pieceSel.value);
+        localStorage.setItem("jc_last_piece_style", dd.pieceSel.value); localStorage.setItem("saved_chess_piece_style", dd.pieceSel.value);
         setTimeout(applySelectedAssets, 50);
       });
     }
@@ -603,7 +610,7 @@
     if (!btn) return;
     if (/Save & Apply/i.test((btn.textContent || "").trim())) {
       var dd = findDropdowns();
-      if (dd.pieceSel) localStorage.setItem("jc_last_piece_style", dd.pieceSel.value);
+      if (dd.pieceSel) localStorage.setItem("jc_last_piece_style", dd.pieceSel.value); localStorage.setItem("saved_chess_piece_style", dd.pieceSel.value);
       if (dd.boardSel) localStorage.setItem("jc_last_board_style", dd.boardSel.value);
       setTimeout(applySelectedAssets, 90);
       setTimeout(applySelectedAssets, 320);
@@ -613,7 +620,7 @@
   setInterval(function () {
     bindDropdowns();
     applySelectedAssets();
-  }, 450);
+  }, 1400);
 })();
 
 

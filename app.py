@@ -433,14 +433,39 @@ def _jc_clamp_hw(threads, hash_mb):
     return max(1, min(mt, _jc_safe_int(threads, 1))), max(16, min(mh, _jc_safe_int(hash_mb, 32)))
 # === END_JC_P4_HW_CAPS ===
 
+def _jc_smart_default_hw():
+    """Auto-pick smooth defaults by device RAM/cores (1C/16MB on 1GB PC; 4C/256MB on 8GB phone)."""
+    gb = _jc_total_ram_gb()
+    try:
+        cores = max(1, int(os.environ.get("JOHNNY_CORES", "") or os.cpu_count() or 1))
+    except Exception:
+        cores = 1
+    if gb <= 2.2:
+        return 1, 16, False, "low"
+    if gb <= 4.5:
+        return min(2, cores), 64, True, "mid"
+    if gb <= 5.2:
+        return min(4, cores), 128, True, "high"
+    return min(4, cores), 256, True, "xl"
+
+def _jc_clean_engine_name(raw_name, preset_key=""):
+    if preset_key and preset_key in PRESET_NAMES:
+        return PRESET_NAMES[preset_key]
+    rn = str(raw_name or "").strip()
+    if not rn or "dev-" in rn.lower() or "nogit" in rn.lower():
+        return PRESET_NAMES.get("sf19", "Stockfish 19 (Next-Gen NNUE)")
+    return rn
+
+_jc_def_t, _jc_def_h, _jc_def_nnue, _jc_def_tier = _jc_smart_default_hw()
+
 engine_state = {
     "path": DEFAULT_ENGINE_PATH,
     "protocol": "uci",
-    "real_name": "Stockfish 15 (Classical)",
-    "preset": "sf15",
-    "hash": 32,
-    "threads": 1,
-    "use_nnue": False,
+    "real_name": PRESET_NAMES.get("sf19", "Stockfish 19 (Next-Gen NNUE)"),
+    "preset": "sf19",
+    "hash": _jc_def_h,
+    "threads": _jc_def_t,
+    "use_nnue": _jc_def_nnue,
     "last_nps": 0,
     "last_depth": 0,
     "last_seldepth": 0
@@ -464,7 +489,7 @@ if os.path.exists(HW_CONFIG_FILE):
                         if os.path.isfile(rel_saved):
                             engine_state["path"] = rel_saved
                             break
-            engine_state["preset"] = saved_hw.get("preset", "sf15")
+            engine_state["preset"] = saved_hw.get("preset", "sf19")
     except Exception:
         pass
 
@@ -648,7 +673,7 @@ def _boot_initial_engine():
 
     if engine is not None:
         engine_state["protocol"] = proto
-        engine_state["real_name"] = PRESET_NAMES.get(engine_state["preset"], engine.id.get("name", "Stockfish"))
+        engine_state["real_name"] = _jc_clean_engine_name(engine.id.get("name", "Stockfish"), engine_state.get("preset", "sf19"))
         with engine_lock:
             apply_hardware_settings_to_engine()
     else:
@@ -688,11 +713,9 @@ def ensure_Engine_Loaded(req_path, req_preset):
     if engine is not None:
         if req_preset:
             engine_state["preset"] = req_preset
-            engine_state["real_name"] = PRESET_NAMES.get(
-                req_preset, engine.id.get("name", os.path.basename(engine_state["path"]))
-            )
+            engine_state["real_name"] = _jc_clean_engine_name(engine.id.get("name", ""), req_preset)
         else:
-            engine_state["real_name"] = engine.id.get("name", os.path.basename(engine_state["path"]))
+            engine_state["real_name"] = _jc_clean_engine_name(engine.id.get("name", ""), engine_state.get("preset", "sf19"))
 
 
 ELO_CONFIG = {
@@ -1288,8 +1311,12 @@ def _get_manifest_bot(bot_id):
 
 
 def _build_hardware_response(eng=None):
+    _dt, _dh, _dn, _dtier = _jc_smart_default_hw()
+    _smart_ram_mb = int(round(_jc_total_ram_gb() * 1024))
+    _smart_cores = max(1, int(os.cpu_count() or 1))
+    _smart_rec = {"threads": _dt, "hash_mb": _dh, "use_nnue": _dn, "engine_pref": "lib_sf19.so"}
     if eng is not None:
-        hw = eng.hardware_profile
+        hw = dict(eng.hardware_profile or {})
         active = {
             "engine_path": eng.stockfish_path,
             "engine_label": _engine_label_from_path(eng.stockfish_path),
@@ -1313,6 +1340,13 @@ def _build_hardware_response(eng=None):
             "movetime_override": None,
             "active_bot_id": None,
         }
+    if not isinstance(hw, dict):
+        hw = {}
+    hw["ram_mb"] = max(int(hw.get("ram_mb") or 0), _smart_ram_mb)
+    hw["cores"] = max(int(hw.get("cores") or 0), _smart_cores)
+    hw["tier"] = "high" if _dtier in ("high", "xl") else ("mid" if _dtier == "mid" else "low")
+    hw["recommended"] = _smart_rec
+    active["engine_label"] = _jc_clean_engine_name(active.get("engine_label"), engine_state.get("preset", "sf19")).split("(")[0].strip()
     return {"status": "ok", "hardware": hw, "active_config": active, "maia": (maia_engine.maia_status() if maia_engine is not None else {"available": False})}
 
 
@@ -1704,9 +1738,7 @@ def api_chessis_engine_config():
             eng = _get_or_init_chessis_engine(req_bot_id, dual_engine=dual_engine)
             if payload.get("auto_hardware") is True:
                 rec = eng.hardware_profile.get("recommended", {})
-                req_t = rec.get("threads", 1)
-                req_h = rec.get("hash_mb", 16)
-                req_nnue = rec.get("use_nnue", False)
+                req_t, req_h, req_nnue, _ = _jc_smart_default_hw()
                 eng_name = shutil.which("stockfish") or _scan_dir_for_engine(ENGINES_DIR) or rec.get("engine_pref")
                 depth_ov = 0
                 mt_ov = 0

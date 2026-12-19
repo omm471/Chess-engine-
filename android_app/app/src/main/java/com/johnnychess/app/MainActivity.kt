@@ -2379,41 +2379,64 @@ class MainActivity : AppCompatActivity() {
         tarMarkerFile.writeText("$label|$filesDone")
     }
 
+    private fun isLocalServerAlive(): Boolean {
+        return try {
+            val conn = URL("http://127.0.0.1:5000/ping_johnny").openConnection() as HttpURLConnection
+            conn.connectTimeout = 350
+            conn.readTimeout = 350
+            val ok = conn.responseCode in 200..399
+            conn.disconnect()
+            ok
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun bootPythonAndLoadUi() {
         try {
+            if (isLocalServerAlive()) {
+                runOnUiThread { webView.loadUrl("http://127.0.0.1:5000/") }
+                return
+            }
+
+            runOnUiThread { quickStatusText.text = "Starting Python & Stockfish ARM64..." }
             if (!Python.isStarted()) {
                 Python.start(AndroidPlatform(this))
             }
             val sfPath = File(applicationInfo.nativeLibraryDir, "libstockfish.so").absolutePath
 
-            thread(name = "JohnnyFlaskServer") {
-                val py = Python.getInstance()
-                val mod = py.getModule("android_entry")
-                mod.callAttr("start_server", workspaceDir.absolutePath, sfPath)
+            if (!isLocalServerAlive()) {
+                thread(name = "JohnnyFlaskServer") {
+                    try {
+                        val py = Python.getInstance()
+                        val mod = py.getModule("android_entry")
+                        mod.callAttr("start_server", workspaceDir.absolutePath, sfPath)
+                    } catch (_: Exception) {}
+                }
             }
 
             var ready = false
-            for (i in 1..60) {
-                try {
-                    val conn = URL("http://127.0.0.1:5000/").openConnection() as HttpURLConnection
-                    conn.connectTimeout = 400
-                    conn.readTimeout = 400
-                    val code = conn.responseCode
-                    conn.disconnect()
-                    if (code in 200..399) {
-                        ready = true
-                        break
-                    }
-                } catch (_: Exception) {
-                    Thread.sleep(200)
+            for (i in 1..220) {
+                if (isLocalServerAlive()) {
+                    ready = true
+                    break
                 }
+                if (i == 28) runOnUiThread { quickStatusText.text = "Warming up Stockfish & Openings..." }
+                else if (i == 64) runOnUiThread { quickStatusText.text = "Almost ready (first-time init)..." }
+                Thread.sleep(250)
             }
 
             runOnUiThread {
                 if (ready) {
                     webView.loadUrl("http://127.0.0.1:5000/")
                 } else {
-                    quickStatusText.text = "Server taking longer — please reopen app."
+                    showSetupMode()
+                    uiUpdate(
+                        title = "Starting Arena",
+                        status = "Engine took longer than usual",
+                        detail = "Tap Launch Johnny Chess Now to retry."
+                    )
+                    showLaunchFallbackButton()
                 }
             }
         } catch (e: Exception) {

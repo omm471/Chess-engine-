@@ -717,9 +717,10 @@ window.refreshEngineListInSettings = function() {
 };
 
 function updateHardwarePillsUI(name, threads, hash, nnue) {
-    let shortName = (name || 'Stockfish').split('(')[0].trim();
+    let rawNm = String(name || 'Stockfish 19').split('(')[0].trim();
+    let shortName = (/dev-|nogit/i.test(rawNm) || !rawNm) ? 'Stockfish 19' : rawNm;
     safeText('live-hw-status', `${threads} Core${threads > 1 ? 's' : ''} • ${hash} MB Hash • NNUE ${nnue ? 'ON' : 'OFF'}`);
-    safeText('top-engine-pill', `${shortName} • ${threads}C/${hash}MB`);
+    safeText('top-engine-pill', `${shortName} • ${threads}C/${hash}MB${nnue ? ' NNUE' : ''}`);
 }
 
 window.applyLiveEngineHardware = function() {
