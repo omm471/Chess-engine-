@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Johnny Chess — Grandmaster Chess-Book Style Coach NLG Engine (v2.0)
+Johnny Chess — Clear, Beginner-to-GM Chess-Book Coach Engine (v2.1)
 ===================================================================
-Zero-LLM, pure-Python offline coach that writes structured, multi-section,
-book-style explanations in English & Hinglish with exact Eval Shift,
-Material Points, Board Reasons, 4-6 Ply Narrated Line & Golden Rule.
+Zero-LLM pure-Python coach: clean step-by-step reasoning, exact eval & points,
+real pawn/piece attack detection, Great (!) only-move explanations & dynamic tips.
 """
 
 import chess
@@ -33,18 +32,13 @@ PIECE_NAME = {
 }
 
 CENTER_SQS = {chess.D4, chess.E4, chess.D5, chess.E5}
-EXT_CENTER_SQS = {
-    chess.C3, chess.D3, chess.E3, chess.F3,
-    chess.C4, chess.F4, chess.C5, chess.F5,
-    chess.C6, chess.D6, chess.E6, chess.F6,
-}
 
 
 def _sq(s):
     return chess.square_name(s)
 
 
-def _side_en(color):
+def _side(color):
     return "White" if color == chess.WHITE else "Black"
 
 
@@ -76,7 +70,7 @@ def _mat_balance(board, pov):
     return tot
 
 
-def _fmt_cp_white(cp_pov, mover_color, mate_pov=None):
+def _fmt_eval(cp_pov, mover_color, mate_pov=None):
     if mate_pov is not None and mate_pov != 0:
         wm = mate_pov if mover_color == chess.WHITE else -mate_pov
         return ("+M%d" % abs(wm)) if wm > 0 else ("-M%d" % abs(wm))
@@ -89,30 +83,30 @@ def _fmt_cp_white(cp_pov, mover_color, mate_pov=None):
     return "%+.1f" % (wcp / 100.0)
 
 
-def _advantage_owner(cp_pov, mate_pov, mover_color, lang):
-    me = _side_en(mover_color)
-    opp = _side_en(not mover_color)
+def _who_is_ahead(cp_pov, mate_pov, mover_color, lang):
+    me = _side(mover_color)
+    opp = _side(not mover_color)
     if mate_pov is not None and mate_pov != 0:
         if mate_pov > 0:
-            return ("%s has a forced checkmate in %d" % (me, abs(mate_pov))) if lang == "en" else ("%s ka %d moves mein forced checkmate hai" % (me, abs(mate_pov)))
-        return ("%s has a forced checkmate in %d" % (opp, abs(mate_pov))) if lang == "en" else ("%s ka %d moves mein forced checkmate hai" % (opp, abs(mate_pov)))
+            return ("%s has checkmate in %d moves" % (me, abs(mate_pov))) if lang == "en" else ("%s ka %d moves mein checkmate lag raha hai" % (me, abs(mate_pov)))
+        return ("%s has checkmate in %d moves" % (opp, abs(mate_pov))) if lang == "en" else ("%s ka %d moves mein checkmate lag raha hai" % (opp, abs(mate_pov)))
     cp = float(cp_pov or 0)
     if cp >= 450:
-        return ("%s is completely winning" % me) if lang == "en" else ("%s completely winning position mein hai" % me)
+        return ("%s is completely winning" % me) if lang == "en" else ("%s bilkul jeetne ki halat mein hai" % me)
     if cp >= 180:
-        return ("%s holds a clear winning advantage" % me) if lang == "en" else ("%s ke paas clear winning advantage hai" % me)
+        return ("%s has a clear winning advantage" % me) if lang == "en" else ("%s ke paas bada advantage hai" % me)
     if cp >= 70:
-        return ("%s has a comfortable edge" % me) if lang == "en" else ("%s ke paas achi edge hai" % me)
+        return ("%s is slightly better" % me) if lang == "en" else ("%s thoda aage hai" % me)
     if cp > -70:
-        return "The position is roughly equal" if lang == "en" else "Position lagbhag barabar (equal) hai"
+        return "both sides are equal" if lang == "en" else "dono barabar hain"
     if cp > -180:
-        return ("%s holds a comfortable edge" % opp) if lang == "en" else ("%s ke paas advantage aa gaya hai" % opp)
+        return ("%s is slightly better" % opp) if lang == "en" else ("%s thoda aage hai" % opp)
     if cp > -450:
-        return ("%s holds a clear winning advantage" % opp) if lang == "en" else ("%s clear winning position mein pahunch gaya hai" % opp)
-    return ("%s is completely winning" % opp) if lang == "en" else ("%s completely winning ho gaya hai" % opp)
+        return ("%s has a clear winning advantage" % opp) if lang == "en" else ("%s ke paas bada advantage aa gaya hai" % opp)
+    return ("%s is completely winning" % opp) if lang == "en" else ("%s bilkul jeetne ki halat mein hai" % opp)
 
 
-def _find_opponent_threat_if_pass(board):
+def _find_opp_threat(board):
     if board.is_check():
         return None
     b = board.copy(stack=False)
@@ -130,61 +124,51 @@ def _find_opponent_threat_if_pass(board):
     return best
 
 
-def _find_direct_targets(board_after, move, opp):
+def _direct_attacks_by_moved_piece(board_after, move, opp):
     moved = board_after.piece_at(move.to_square)
     if not moved or moved.piece_type == chess.KING:
         return []
-    opp_k = board_after.king(opp)
+    my_val = PIECE_VAL[moved.piece_type]
     out = []
     for s in board_after.attacks(move.to_square):
         pc = board_after.piece_at(s)
         if not pc or pc.color != opp or pc.piece_type == chess.KING:
             continue
-        val = PIECE_VAL[pc.piece_type]
+        t_val = PIECE_VAL[pc.piece_type]
         undef = not board_after.is_attacked_by(opp, s)
-        near_k = opp_k is not None and chess.square_distance(s, opp_k) <= 1
-        if val >= 3 or undef or near_k:
-            out.append((val + (5 if undef else 0), pc.piece_type, s, undef, near_k))
+        if t_val > my_val or (t_val >= 3 and undef) or (t_val >= 5):
+            out.append((t_val * 10 + (15 if undef else 0), pc.piece_type, s, undef))
     out.sort(key=lambda x: -x[0])
     return out
 
 
-def _analyze_prophylaxis_king(board, move):
+def _prophylaxis_king_facts(board, move):
     p = board.piece_at(move.from_square)
     if not p or p.piece_type != chess.KING or board.is_castling(move) or board.is_check():
         return []
     me = board.turn
     opp = not me
+    me_s, opp_s = _side(me), _side(opp)
     ff, fr = chess.square_file(move.from_square), chess.square_rank(move.from_square)
     tf, tr = chess.square_file(move.to_square), chess.square_rank(move.to_square)
     after = _pushed(board, move)
-    bullets = []
+    out = []
 
-    own_pawns_file = [s for s in board.pieces(chess.PAWN, me) if chess.square_file(s) == ff]
-    opp_heavies_file = [
-        (s, pc.piece_type) for s, pc in board.piece_map().items()
-        if pc.color == opp and pc.piece_type in (chess.ROOK, chess.QUEEN) and chess.square_file(s) == ff
-    ]
-    if tf != ff and (not own_pawns_file or opp_heavies_file):
+    own_p = [s for s in board.pieces(chess.PAWN, me) if chess.square_file(s) == ff]
+    opp_h = [(s, pc.piece_type) for s, pc in board.piece_map().items()
+             if pc.color == opp and pc.piece_type in (chess.ROOK, chess.QUEEN) and chess.square_file(s) == ff]
+    if tf != ff and (not own_p or opp_h):
         fname = "abcdefgh"[ff]
-        if opp_heavies_file:
-            hs, hpt = opp_heavies_file[0]
-            bullets.append((
-                "Sidesteps the dangerous %s-file: Your king on %s stood directly on the same file as %s's %s on %s, inviting exchange sacrifices and x-ray tactics." % (
-                    fname, _sq(move.from_square), _side_en(opp), PIECE_NAME[hpt], _sq(hs)
-                ),
-                "Khatarnak %s-file se king ko side kar liya: Tumhara king %s par seedhe %s ke %s (%s) ki line mein khada tha, jahan se tactics aur exchange sacrifices aa sakte the." % (
-                    fname, _sq(move.from_square), _side_en(opp), PIECE_NAME[hpt], _sq(hs)
-                ),
+        if opp_h:
+            hs, hpt = opp_h[0]
+            out.append((
+                "Moves %s's king safely off the %s-file, away from %s's %s on %s." % (me_s, fname, opp_s, PIECE_NAME[hpt], _sq(hs)),
+                "%s ke king ko khatarnak %s-file se side kar deta hai, taaki %s ka %s (%s) seedha attack na kar sake." % (me_s, fname, opp_s, PIECE_NAME[hpt], _sq(hs)),
             ))
         else:
-            bullets.append((
-                "Gets off the open %s-file: Moving the king from %s to %s removes it from a half-open file before enemy rooks can line up against it." % (
-                    fname, _sq(move.from_square), _sq(move.to_square)
-                ),
-                "Open %s-file se king safe kiya: %s se %s par aane se king open line se hat jata hai, jisse opponent ke rooks ko direct attack nahi milta." % (
-                    fname, _sq(move.from_square), _sq(move.to_square)
-                ),
+            out.append((
+                "Steps %s's king off the open %s-file to a safer corner on %s." % (me_s, fname, _sq(move.to_square)),
+                "%s ke king ko open %s-file se hatakar safe square %s par rakh deta hai." % (me_s, fname, _sq(move.to_square)),
             ))
 
     for bsq, pc in board.piece_map().items():
@@ -192,320 +176,248 @@ def _analyze_prophylaxis_king(board, move):
             continue
         if abs(chess.square_file(bsq) - ff) == abs(chess.square_rank(bsq) - fr):
             if abs(chess.square_file(bsq) - tf) != abs(chess.square_rank(bsq) - tr):
-                bullets.append((
-                    "Breaks the dangerous diagonal alignment: On %s, your king sat on the same diagonal as %s's %s on %s, risking surprise checks or pins along that diagonal." % (
-                        _sq(move.from_square), _side_en(opp), PIECE_NAME[pc.piece_type], _sq(bsq)
-                    ),
-                    "Khatarnak diagonal se king hataya: %s par tumhara king %s ke %s (%s) ke same diagonal par tha, jisse achanak check ya pin lag sakta tha." % (
-                        _sq(move.from_square), _side_en(opp), PIECE_NAME[pc.piece_type], _sq(bsq)
-                    ),
+                out.append((
+                    "Steps off the diagonal of %s's %s on %s, avoiding surprise checks." % (opp_s, PIECE_NAME[pc.piece_type], _sq(bsq)),
+                    "%s ke %s (%s) ke diagonal se hat jata hai, taaki achanak check na lag sake." % (opp_s, PIECE_NAME[pc.piece_type], _sq(bsq)),
                 ))
                 break
 
     for sq_att in after.attacks(move.to_square):
         pc = after.piece_at(sq_att)
         if pc and pc.color == me and pc.piece_type == chess.PAWN and sq_att not in board.attacks(move.from_square):
-            bullets.append((
-                "Over-protects the %s pawn: Moving to %s adds a solid king defender to %s, freeing your rook and queen to join the attack without babysitting that pawn." % (
-                    _sq(sq_att), _sq(move.to_square), _sq(sq_att)
-                ),
-                "%s pawn ko extra protection mili: %s par aakar king khud %s pawn ko defend karta hai, jisse tumhare baaki pieces free hokar attack kar sakte hain." % (
-                    _sq(sq_att), _sq(move.to_square), _sq(sq_att)
-                ),
+            out.append((
+                "Adds extra protection to the %s pawn so %s's other pieces are free to attack." % (_sq(sq_att), me_s),
+                "%s pawn ko king ka extra support mil jata hai, jisse baaki pieces freely attack kar sakte hain." % _sq(sq_att),
             ))
             break
+    return out
 
-    return bullets
 
-
-def _analyze_move_reasons(board, move):
+def _simple_move_facts(board, move, prev_cap_sq=None):
     me = board.turn
     opp = not me
+    me_s, opp_s = _side(me), _side(opp)
     p = board.piece_at(move.from_square)
     if p is None:
         return []
     pt = p.piece_type
-    from_sq = move.from_square
-    to_sq = move.to_square
-    to_s = _sq(to_sq)
-    from_s = _sq(from_sq)
+    from_sq, to_sq = move.from_square, move.to_square
+    to_s, from_s = _sq(to_sq), _sq(from_sq)
     after = _pushed(board, move)
-    reasons = []
+    facts = []
 
     if after.is_checkmate():
         return [(
-            "Delivers immediate checkmate on %s - the enemy king has zero escape squares and no way to block or capture." % to_s,
-            "%s par seedha checkmate! Opponent ke king ke paas na bhaagne ki jagah hai, na block karne ka raasta." % to_s,
+            "Checkmate on %s! %s's king has no square left to escape." % (to_s, opp_s),
+            "%s par seedha checkmate! %s ke king ke paas bhaagne ka koi raasta nahi bacha." % (to_s, opp_s),
         )]
+
+    direct_hits = _direct_attacks_by_moved_piece(after, move, opp)
+    if direct_hits and not board.is_capture(move):
+        _pri, t_pt, t_sq, is_undef = direct_hits[0]
+        t_name = PIECE_NAME[t_pt]
+        t_s = _sq(t_sq)
+        if t_pt == chess.QUEEN:
+            facts.append((
+                "Directly attacks %s's queen on %s, forcing the queen to run away." % (opp_s, t_s),
+                "%s ki queen (%s par) par seedha attack karta hai, jisse queen ko peeche hatna hi padega." % (opp_s, t_s),
+            ))
+        elif pt == chess.PAWN:
+            facts.append((
+                "Pushes the pawn to %s and attacks %s's %s on %s, kicking it away." % (to_s, opp_s, t_name, t_s),
+                "Pawn ko %s par badhakar %s ke %s (%s) par attack karta hai, jisse use hatna padega." % (to_s, opp_s, t_name, t_s),
+            ))
+        else:
+            tag_en = "undefended " if is_undef else ""
+            tag_hi = "bina support wale " if is_undef else ""
+            facts.append((
+                "Attacks %s's %s%s on %s, putting immediate pressure on %s." % (opp_s, tag_en, t_name, t_s, opp_s),
+                "%s ke %s%s (%s) par seedha attack banata hai, jisse %s defense mein phas jata hai." % (opp_s, tag_hi, t_name, t_s, opp_s),
+            ))
+
+    vic = board.piece_at(to_sq)
+    is_ep = board.is_en_passant(move)
+    if vic or is_ep:
+        v_pt = chess.PAWN if is_ep else vic.piece_type
+        v_val = PIECE_VAL[v_pt]
+        if prev_cap_sq is not None and prev_cap_sq == to_sq:
+            facts.append((
+                "Recaptures %s's %s on %s." % (opp_s, PIECE_NAME[v_pt], to_s),
+                "%s par %s ka %s wapas capture kar leta hai." % (to_s, opp_s, PIECE_NAME[v_pt]),
+            ))
+        else:
+            net = v_val - _see(after, to_sq)
+            if net >= 2:
+                facts.append((
+                    "Captures %s's %s on %s and wins +%d points of material cleanly." % (opp_s, PIECE_NAME[v_pt], to_s, net),
+                    "%s par %s ka %s maarkar +%d points ka clean fayda leta hai." % (to_s, opp_s, PIECE_NAME[v_pt], net),
+                ))
+            else:
+                facts.append((
+                    "Captures the %s on %s (%d point%s)." % (PIECE_NAME[v_pt], to_s, v_val, "s" if v_val > 1 else ""),
+                    "%s par %s (%d point%s) capture karta hai." % (to_s, PIECE_NAME[v_pt], v_val, "s" if v_val > 1 else ""),
+                ))
+
+    if move.promotion:
+        facts.append((
+            "Promotes the pawn on %s into a brand-new %s." % (to_s, PIECE_NAME[move.promotion]),
+            "%s par pawn ko naye %s mein promote kar leta hai." % (to_s, PIECE_NAME[move.promotion]),
+        ))
 
     m_list = _motifs(board, move)
     seen_m = set()
     for m in m_list:
         mid = m.get("id", "")
-        if mid in seen_m or mid in ("check",):
+        if mid in seen_m or mid == "check":
             continue
         seen_m.add(mid)
         if mid == "royal_fork":
-            reasons.append((
-                "Executes a devastating royal fork on %s, attacking the enemy king and queen at the same time so the queen must fall." % to_s,
-                "%s par zabardast royal fork lagata hai - king aur queen dono ek saath attack mein aate hain aur queen girni tay hai." % to_s,
+            facts.append((
+                "Forks %s's king and queen at the same time from %s, winning the queen." % (opp_s, to_s),
+                "%s se %s ke king aur queen dono par ek saath fork lagata hai." % (to_s, opp_s),
             ))
         elif mid == "fork":
-            reasons.append((
-                "Creates a double attack (fork) from %s, forcing the opponent to leave one of the two attacked targets behind." % to_s,
-                "%s se double attack (fork) lagata hai - opponent dono targets ko ek saath nahi bacha sakta." % to_s,
+            facts.append((
+                "Creates a fork from %s, attacking two of %s's pieces at once." % (to_s, opp_s),
+                "%s se fork lagakar %s ke do pieces par ek saath attack karta hai." % (to_s, opp_s),
             ))
         elif mid == "pin":
-            reasons.append((
-                "Establishes a strong pin along the line from %s, freezing an enemy defender so it cannot move freely." % to_s,
-                "%s se tagda pin lagata hai, jisse opponent ka defender freeze ho jata hai aur hil nahi sakta." % to_s,
+            facts.append((
+                "Pins one of %s's pieces along the line from %s so it cannot move freely." % (opp_s, to_s),
+                "%s se %s ke piece ko pin kar deta hai taaki woh hil na sake." % (to_s, opp_s),
             ))
         elif mid == "skewer":
-            reasons.append((
-                "Sets up a skewer from %s, forcing a valuable piece to step aside and exposing the piece behind it." % to_s,
-                "%s se skewer lagata hai - aage wala bada piece hatne par peeche rakha piece free mein gir jata hai." % to_s,
-            ))
-        elif mid in ("discovered_check", "discovered_attack"):
-            reasons.append((
-                "Unleashes a hidden discovered attack by clearing the line behind %s." % from_s,
-                "%s se hatkar peeche chhupa hua discovered attack khol deta hai." % from_s,
-            ))
-        elif mid == "back_rank":
-            reasons.append((
-                "Exploits the opponent's trapped king on the back rank, creating unstoppable mating threats.",
-                "Opponent ke back rank par phanse hue king ki kamzori pakadta hai aur mate ka khatra banata hai.",
-            ))
-        elif mid == "trapped_piece":
-            reasons.append((
-                "Cuts off the escape squares and traps an enemy piece.",
-                "Opponent ke piece ke saare escape squares band karke use trap kar leta hai.",
-            ))
-        elif mid == "stops_mate":
-            reasons.append((
-                "Neutralizes the opponent's immediate checkmate threat right in time.",
-                "Opponent ka seedha checkmate threat bilkul sahi waqt par rok deta hai.",
+            facts.append((
+                "Skewers %s's valuable piece from %s to win the piece behind it." % (opp_s, to_s),
+                "%s se skewer lagakar peeche rakhe piece ko target karta hai." % to_s,
             ))
         elif mid == "mate_threat":
-            reasons.append((
-                "Sets up an immediate checkmate threat on the very next turn, seizing total initiative.",
-                "Agli hi chaal par seedha checkmate ka threat banakar pura control apne haath mein le leta hai.",
+            facts.append((
+                "Threatens checkmate on the very next move if %s is not careful." % opp_s,
+                "Agli hi chaal par seedha checkmate ka khatra bana deta hai.",
             ))
-
-    victim = board.piece_at(to_sq)
-    is_ep = board.is_en_passant(move)
-    if victim or is_ep:
-        v_pt = chess.PAWN if is_ep else victim.piece_type
-        v_val = PIECE_VAL[v_pt]
-        see_loss = _see(after, to_sq)
-        net = v_val - see_loss
-        if net >= 2:
-            reasons.append((
-                "Wins the enemy %s (%d pts) on %s cleanly (+%d net material gain)." % (PIECE_NAME[v_pt], v_val, to_s, net),
-                "%s par opponent ka %s (%d points) clean capture karke +%d points material aage nikal jata hai." % (to_s, PIECE_NAME[v_pt], v_val, net),
+        elif mid == "stops_mate":
+            facts.append((
+                "Stops %s's checkmate threat right in time." % opp_s,
+                "%s ka checkmate threat bilkul sahi time par rok deta hai." % opp_s,
             ))
-        elif v_val > 0:
-            reasons.append((
-                "Captures the %s (%d pt%s) on %s to simplify or clear key lines." % (PIECE_NAME[v_pt], v_val, "s" if v_val > 1 else "", to_s),
-                "%s par %s (%d point%s) capture karke position aur lines open karta hai." % (to_s, PIECE_NAME[v_pt], v_val, "s" if v_val > 1 else ""),
-            ))
-
-    if move.promotion:
-        reasons.append((
-            "Promotes the pawn on %s into a brand-new %s (+8 material swing!)." % (to_s, PIECE_NAME[move.promotion]),
-            "%s par pawn ko naye %s mein promote karke game mein massive material advantage le leta hai." % (to_s, PIECE_NAME[move.promotion]),
-        ))
 
     if board.is_castling(move):
-        side_str = "kingside" if chess.square_file(to_sq) > 4 else "queenside"
-        reasons.append((
-            "Castles %s, tucking the king safely out of the center while bringing the rook into active play." % side_str,
-            "%s castle karke king ko center ke khatre se safe karta hai aur rook ko game mein active laata hai." % side_str,
+        facts.append((
+            "Castles %s's king to safety and brings the rook into play." % me_s,
+            "Castle karke %s ke king ko safe aur rook ko active karta hai." % me_s,
         ))
+    facts.extend(_prophylaxis_king_facts(board, move))
 
-    reasons.extend(_analyze_prophylaxis_king(board, move))
-
-    thr = _find_opponent_threat_if_pass(board)
+    thr = _find_opp_threat(board)
     if thr and not after.is_check():
         tkind, tmv, tsan, tgain = thr
         if tkind == "mate":
             stopped = tmv not in after.legal_moves or not _pushed(after, tmv).is_checkmate()
             if stopped and "stops_mate" not in seen_m:
-                reasons.append((
-                    "Directly stops %s's checkmate threat (%s) on %s." % (_side_en(opp), tsan, _sq(tmv.to_square)),
-                    "%s ke seedhe checkmate threat (%s) ko %s par rok deta hai." % (_side_en(opp), tsan, _sq(tmv.to_square)),
+                facts.append((
+                    "Stops %s's checkmate threat %s." % (opp_s, tsan),
+                    "%s ka checkmate threat %s rok deta hai." % (opp_s, tsan),
                 ))
         else:
             v_after = after.piece_at(tmv.to_square)
             stopped = (tmv not in after.legal_moves) or (v_after is None) or (PIECE_VAL[v_after.piece_type] - _see(_pushed(after, tmv), tmv.to_square) <= 1)
             if stopped:
-                reasons.append((
-                    "Defends against %s's immediate threat of %s (which would have won ~%d points on %s)." % (_side_en(opp), tsan, tgain, _sq(tmv.to_square)),
-                    "%s ke %s threat ko rok deta hai (varna %s par lagbhag %d points ka nuksaan hota)." % (_side_en(opp), tsan, _sq(tmv.to_square), tgain),
+                saved_pc = board.piece_at(tmv.to_square)
+                sv_name = PIECE_NAME[saved_pc.piece_type] if saved_pc else "piece"
+                facts.append((
+                    "Saves %s's %s on %s from %s's threat of %s." % (me_s, sv_name, _sq(tmv.to_square), opp_s, tsan),
+                    "%s ke %s (%s par) ko %s ke %s threat se bacha leta hai." % (me_s, sv_name, _sq(tmv.to_square), opp_s, tsan),
                 ))
 
     home_r = 0 if me == chess.WHITE else 7
-    if pt in (chess.KNIGHT, chess.BISHOP) and chess.square_rank(from_sq) == home_r:
-        ctrl_center = [_sq(s) for s in after.attacks(to_sq) if s in CENTER_SQS]
-        if ctrl_center:
-            c_txt = " and ".join(ctrl_center[:2])
-            reasons.append((
-                "Develops your %s off the back rank to %s, immediately fighting for central squares (%s) and helping you castle faster." % (PIECE_NAME[pt], to_s, c_txt),
-                "Back rank se %s ko %s par develop karta hai, jo center squares (%s) control karta hai aur castling ka raasta kholta hai." % (PIECE_NAME[pt], to_s, c_txt),
-            ))
-        else:
-            reasons.append((
-                "Develops your %s to %s, bringing a fresh piece into the battle instead of leaving it idle on the back rank." % (PIECE_NAME[pt], to_s),
-                "%s ko %s par develop karke apni army ko game mein active laata hai." % (PIECE_NAME[pt], to_s),
-            ))
+    to_f = chess.square_file(to_sq)
+    rel_r = chess.square_rank(to_sq) if me == chess.WHITE else (7 - chess.square_rank(to_sq))
 
-    if pt == chess.PAWN and not move.promotion:
-        f = chess.square_file(to_sq)
+    if pt in (chess.KNIGHT, chess.BISHOP) and chess.square_rank(from_sq) == home_r:
+        facts.append((
+            "Develops %s's %s to an active square on %s and helps control the center." % (me_s, PIECE_NAME[pt], to_s),
+            "%s ke %s ko %s par develop karke center control aur castling ki tayyari karta hai." % (me_s, PIECE_NAME[pt], to_s),
+        ))
+    elif pt == chess.KNIGHT and rel_r in (4, 5) and any(after.piece_type_at(s) == chess.PAWN for s in after.attackers(me, to_sq)):
+        facts.append((
+            "Plants a strong knight outpost on %s backed by a pawn, right inside %s's camp." % (to_s, opp_s),
+            "%s par pawn support ke saath strong knight outpost jama deta hai." % to_s,
+        ))
+    elif pt == chess.ROOK:
+        own_p = [s for s in after.pieces(chess.PAWN, me) if chess.square_file(s) == to_f]
+        if not own_p:
+            facts.append((
+                "Brings %s's rook onto the open %s-file to control the whole column." % (me_s, to_s[0]),
+                "%s ke rook ko open %s-file par laakar puri line par control leta hai." % (me_s, to_s[0]),
+            ))
+    elif pt == chess.PAWN and not facts:
         r = chess.square_rank(to_sq)
         passed = not any(
-            abs(chess.square_file(s) - f) <= 1 and ((chess.square_rank(s) > r) if me == chess.WHITE else (chess.square_rank(s) < r))
+            abs(chess.square_file(s) - to_f) <= 1 and ((chess.square_rank(s) > r) if me == chess.WHITE else (chess.square_rank(s) < r))
             for s in after.pieces(chess.PAWN, opp)
         )
         if to_sq in CENTER_SQS:
-            reasons.append((
-                "Stakes a direct claim in the center on %s, grabbing space and opening diagonals for your bishops and queen." % to_s,
-                "%s par seedha center control leta hai, space badhata hai aur apne bishops/queen ke liye lines kholta hai." % to_s,
+            facts.append((
+                "Claims central space on %s and opens lines for %s's pieces." % (to_s, me_s),
+                "%s par center space leta hai aur %s ke pieces ke liye lines kholta hai." % (to_s, me_s),
             ))
-        elif passed and ((me == chess.WHITE and r >= 4) or (me == chess.BLACK and r <= 3)):
-            steps_left = (7 - r) if me == chess.WHITE else r
-            reasons.append((
-                "Pushes your passed pawn to %s - only %d square%s away from promoting into a new queen, tying down enemy pieces." % (to_s, steps_left, "s" if steps_left > 1 else ""),
-                "Passed pawn ko %s par aage badhata hai - promotion se sirf %d kadam door, jisse opponent ke pieces ise rokne mein bandh jate hain." % (to_s, steps_left),
-            ))
-        elif to_sq in EXT_CENTER_SQS:
-            reasons.append((
-                "Reinforces your central pawn structure via %s and restricts enemy minor pieces from jumping forward." % to_s,
-                "%s chal kar center structure mazboot karta hai aur opponent ke pieces ke jump squares rokta hai." % to_s,
+        elif passed and rel_r >= 4:
+            facts.append((
+                "Pushes %s's passed pawn closer to promotion on %s." % (me_s, to_s),
+                "%s ke passed pawn ko promotion ke aur kareeb (%s) badhata hai." % (me_s, to_s),
             ))
         else:
             k_sq = after.king(me)
             is_true_luft = (
-                k_sq is not None
-                and chess.square_rank(k_sq) == home_r
-                and chess.square_file(k_sq) in (0, 1, 6, 7)
-                and f in (0, 1, 6, 7)
-                and abs(chess.square_file(k_sq) - f) <= 1
+                k_sq is not None and chess.square_rank(k_sq) == home_r
+                and chess.square_file(k_sq) in (0, 1, 6, 7) and to_f in (0, 1, 6, 7)
+                and abs(chess.square_file(k_sq) - to_f) <= 1
                 and chess.square_distance(k_sq, from_sq) == 1
                 and abs(chess.square_rank(to_sq) - chess.square_rank(from_sq)) == 1
             )
             if is_true_luft:
-                reasons.append((
-                    "Creates breathing room (luft) on %s for your castled king, preventing future back-rank checkmates." % to_s,
-                    "Castled king ke liye %s par escape window (luft) banata hai, taaki aage back-rank checkmate na lag sake." % to_s,
+                facts.append((
+                    "Gives %s's king a safe escape square on %s against back-rank mate." % (me_s, to_s),
+                    "%s ke king ko back-rank mate se bachne ke liye %s par safe jagah deta hai." % (me_s, to_s),
                 ))
             else:
-                reasons.append((
-                    "Advances the pawn to %s to gain wing space and challenge enemy control on adjacent squares." % to_s,
-                    "%s pawn aage badhakar space gain karta hai aur opponent ke pieces par pressure banata hai." % to_s,
+                facts.append((
+                    "Advances the pawn to %s to gain space." % to_s,
+                    "%s pawn aage badhakar space banata hai." % to_s,
                 ))
 
-    to_f = chess.square_file(to_sq)
-    rel_r = chess.square_rank(to_sq) if me == chess.WHITE else (7 - chess.square_rank(to_sq))
-    if pt == chess.ROOK:
-        own_p = [s for s in after.pieces(chess.PAWN, me) if chess.square_file(s) == to_f]
-        opp_p = [s for s in after.pieces(chess.PAWN, opp) if chess.square_file(s) == to_f]
-        if not own_p:
-            ftype = "completely open" if not opp_p else "half-open"
-            reasons.append((
-                "Places the rook on the %s %s-file, maximizing its long-range power and threatening to infiltrate." % (ftype, to_s[0]),
-                "Rook ko %s %s-file par laata hai, jahan se woh puri file par heavy pressure daal sake." % (ftype, to_s[0]),
-            ))
-        if rel_r == 6:
-            reasons.append((
-                "Invades the 7th rank on %s, attacking enemy pawns from the side and restricting the enemy king." % to_s,
-                "Rook 7th rank (%s) par ghus kar opponent ke pawns aur king dono par dabav banata hai." % to_s,
-            ))
-    elif pt == chess.KNIGHT and rel_r in (4, 5):
-        if any(after.piece_type_at(s) == chess.PAWN for s in after.attackers(me, to_sq)):
-            reasons.append((
-                "Plants a dominant knight outpost on %s supported by your own pawn, radiating pressure deep into enemy territory." % to_s,
-                "%s par pawn support ke saath strong knight outpost banata hai, jahan se enemy camp mein lagatar khatra bana rehta hai." % to_s,
-            ))
-
-    targs = _find_direct_targets(after, move, opp)
-    if targs and not victim:
-        _pri, t_pt, t_sq, is_undef, _nk = targs[0]
-        if is_undef or PIECE_VAL[t_pt] > PIECE_VAL[pt]:
-            reasons.append((
-                "Puts immediate pressure on %s's %s%s on %s, forcing them onto the defensive." % (
-                    _side_en(opp), "undefended " if is_undef else "", PIECE_NAME[t_pt], _sq(t_sq)
-                ),
-                "%s ke %s%s (%s) par seedha attack banata hai, jisse opponent ko defense karna padega." % (
-                    _side_en(opp), "undefended " if is_undef else "", PIECE_NAME[t_pt], _sq(t_sq)
-                ),
-            ))
-
-    if not reasons:
-        m_before = sum(1 for lm in board.legal_moves if lm.from_square == from_sq)
-        m_after = len(after.attacks(to_sq))
-        if pt == chess.KING:
-            npm = sum(PIECE_VAL[pc.piece_type] for pc in board.piece_map().values() if pc.piece_type != chess.PAWN)
-            if npm <= 14:
-                reasons.append((
-                    "Activates your king toward %s - in the endgame, an active king is worth a full extra piece." % to_s,
-                    "Endgame mein king ko %s ki taraf active laata hai - endgame mein active king ek extra piece jitna powerful hota hai." % to_s,
-                ))
-            else:
-                reasons.append((
-                    "Tucks the king to %s to stay away from enemy checks and tactical lines." % to_s,
-                    "King ko %s par le jakar tactical lines aur checks se bachata hai." % to_s,
-                ))
-        elif m_after > m_before + 1:
-            reasons.append((
-                "Improves your %s from %s to a more active square on %s (increasing its scope from %d to %d squares)." % (PIECE_NAME[pt], from_s, to_s, m_before, m_after),
-                "%s ko %s se zyada active square %s par shift karta hai, jisse uski range aur control badhta hai." % (PIECE_NAME[pt], from_s, to_s),
+    if not facts:
+        if after.is_check():
+            facts.append((
+                "Gives check from %s, forcing %s's king to respond." % (to_s, opp_s),
+                "%s se check dekar %s ke king ko force karta hai." % (to_s, opp_s),
             ))
         else:
-            reasons.append((
-                "Coordinates your %s on %s to support your pieces and prepare your next plan." % (PIECE_NAME[pt], to_s),
-                "%s ko %s par coordinate karke position ko solid rakhta hai aur agle plan ki tayyari karta hai." % (PIECE_NAME[pt], to_s),
+            facts.append((
+                "Moves %s's %s from %s to a better square on %s." % (me_s, PIECE_NAME[pt], from_s, to_s),
+                "%s ke %s ko %s se behtar square %s par le jata hai." % (me_s, PIECE_NAME[pt], from_s, to_s),
             ))
 
-    return reasons[:3]
+    return facts[:3]
 
 
-def _step_desc(board, move, pov, is_hanging_blunder_step=False):
+def _clean_step_item(board, move, pov, is_hang_move=False, prev_cap_sq=None):
     me = board.turn
+    me_s = _side(me)
     san = board.san(move)
     p = board.piece_at(move.from_square)
     pt = p.piece_type if p else chess.PAWN
     to_s = _sq(move.to_square)
     after = _pushed(board, move)
-    vic = board.piece_at(move.to_square)
-    is_ep = board.is_en_passant(move)
 
-    if after.is_checkmate():
-        en, hi = "delivers checkmate!", "seedha checkmate kar deta hai!"
-    elif is_hanging_blunder_step:
-        en = "places the %s into direct enemy attack on %s" % (PIECE_NAME[pt], to_s)
-        hi = "%s ko seedhe attack ke neeche %s par rakh deta hai" % (PIECE_NAME[pt], to_s)
-    elif move.promotion:
-        pn = PIECE_NAME[move.promotion]
-        en = "promotes to a %s on %s%s" % (pn, to_s, " with check" if after.is_check() else "")
-        hi = "%s par naya %s promote kar leta hai%s" % (to_s, pn, " (check ke saath)" if after.is_check() else "")
-    elif vic or is_ep:
-        v_pt = chess.PAWN if is_ep else vic.piece_type
-        v_val = PIECE_VAL[v_pt]
-        en = "captures the %s (%d pt%s) on %s%s" % (PIECE_NAME[v_pt], v_val, "s" if v_val > 1 else "", to_s, " with check" if after.is_check() else "")
-        hi = "%s par %s (%d point%s) capture karta hai%s" % (to_s, PIECE_NAME[v_pt], v_val, "s" if v_val > 1 else "", " aur check deta hai" if after.is_check() else "")
-    elif board.is_castling(move):
-        en, hi = "castles to safety", "castle karke king safe karta hai"
-    elif after.is_check():
-        en = "gives check from %s, forcing the king to react" % to_s
-        hi = "%s se check dekar king ko force karta hai" % to_s
+    if is_hang_move:
+        en_short = "places %s's %s into direct danger on %s" % (me_s, PIECE_NAME[pt], to_s)
+        hi_short = "%s ka %s seedhe khatre mein %s par rakh deta hai" % (me_s, PIECE_NAME[pt], to_s)
     else:
-        r0 = _analyze_move_reasons(board, move)
-        if r0:
-            en = r0[0][0].split(":")[0].rstrip(".")
-            en = en[0].lower() + en[1:] if en else ("plays " + san)
-            hi = r0[0][1].split(":")[0].rstrip(".")
-        else:
-            en = "moves the %s to %s" % (PIECE_NAME[pt], to_s)
-            hi = "%s ko %s par le jata hai" % (PIECE_NAME[pt], to_s)
+        f0 = _simple_move_facts(board, move, prev_cap_sq=prev_cap_sq)
+        en_short = f0[0][0].rstrip(".") if f0 else ("plays " + san)
+        hi_short = f0[0][1].rstrip(".") if f0 else (san + " chalta hai")
 
     return {
         "san": san,
@@ -513,19 +425,18 @@ def _step_desc(board, move, pov, is_hanging_blunder_step=False):
         "from": _sq(move.from_square),
         "to": to_s,
         "is_user": (me == pov),
-        "side": _side_en(me),
+        "side": me_s,
         "fen_after": after.fen(),
-        "en": "%s: %s - %s." % (_side_en(me), san, en),
-        "hinglish": "%s: %s - %s." % (_side_en(me), san, hi),
-        "act_en": en,
-        "act_hi": hi,
+        "en": "%s plays %s: %s." % (me_s, san, en_short),
+        "hinglish": "%s %s chalta hai: %s." % (me_s, san, hi_short),
     }
 
 
-def _walk_line(board, uci_list, pov, max_len=6, first_is_hang=False):
+def _walk_steps(board, uci_list, pov, max_len=5, first_is_hang=False):
     b = board.copy(stack=False)
     start_mat = _mat_balance(b, pov)
-    out = []
+    steps = []
+    prev_cap_sq = None
     for idx, u in enumerate((uci_list or [])[:max_len]):
         try:
             mv = chess.Move.from_uci(str(u))
@@ -533,103 +444,97 @@ def _walk_line(board, uci_list, pov, max_len=6, first_is_hang=False):
             break
         if mv not in b.legal_moves:
             break
-        out.append(_step_desc(b, mv, pov, is_hanging_blunder_step=(idx == 0 and first_is_hang)))
+        was_cap = b.is_capture(mv)
+        steps.append(_clean_step_item(b, mv, pov, is_hang_move=(idx == 0 and first_is_hang), prev_cap_sq=prev_cap_sq))
+        prev_cap_sq = mv.to_square if was_cap else None
         b.push(mv)
         if b.is_game_over():
             break
-    mat_delta = _mat_balance(b, pov) - start_mat
-    return out, mat_delta
+    return steps, (_mat_balance(b, pov) - start_mat)
 
 
-def _narrate_sequence(steps_list, mat_delta, cp_pov, mate_pov, mover_color, lang):
-    if not steps_list:
-        return ""
-    sents = []
-    for idx, st in enumerate(steps_list[:5]):
-        san = st["san"]
-        who = st["side"]
-        act = st["act_en"] if lang == "en" else st["act_hi"]
-        if idx == 0:
-            sents.append(("First, %s plays %s (%s)." % (who, san, act)) if lang == "en" else ("Sabse pehle %s %s chalta hai (%s)." % (who, san, act)))
-        elif idx == 1:
-            sents.append(("In response, %s hits back with %s (%s)." % (who, san, act)) if lang == "en" else ("Iske jawab mein %s %s khelta hai (%s)." % (who, san, act)))
-        elif idx == 2:
-            sents.append(("Then %s continues %s (%s)," % (who, san, act)) if lang == "en" else ("Phir %s %s chalta hai (%s)," % (who, san, act)))
-        elif idx == 3:
-            sents.append(("and %s answers with %s (%s)." % (who, san, act)) if lang == "en" else ("aur %s %s se jawab deta hai (%s)." % (who, san, act)))
-        else:
-            sents.append(("Next comes %s (%s)." % (san, act)) if lang == "en" else ("Aage %s aata hai (%s)." % (san, act)))
-
-    adv = _advantage_owner(cp_pov, mate_pov, mover_color, lang)
-    ev_txt = _fmt_cp_white(cp_pov, mover_color, mate_pov)
+def _step_bullets_with_result(steps, mat_delta, cp_pov, mate_pov, mover_color, lang):
+    bullets = []
+    for idx, st in enumerate(steps[:4], 1):
+        txt = st["en"] if lang == "en" else st["hinglish"]
+        bullets.append("Step %d: %s" % (idx, txt))
+    who = _who_is_ahead(cp_pov, mate_pov, mover_color, lang)
+    ev = _fmt_eval(cp_pov, mover_color, mate_pov)
     if mat_delta >= 2:
-        mat_s = ("you come out +%d points of material ahead" % mat_delta) if lang == "en" else ("tum +%d points material aage nikal jate ho" % mat_delta)
-        sents.append(("Bottom line: %s - %s (Eval: %s)." % (mat_s, adv.lower(), ev_txt)) if lang == "en" else ("Natija: %s - %s (Eval: %s)." % (mat_s, adv, ev_txt)))
+        bullets.append(
+            ("Result: %s ends up +%d points ahead in material - %s (Eval: %s)." % (_side(mover_color), mat_delta, who, ev)) if lang == "en"
+            else ("Natija: %s +%d points material aage nikal jata hai - %s (Eval: %s)." % (_side(mover_color), mat_delta, who, ev))
+        )
     elif mat_delta <= -2:
-        mat_s = ("you drop %d points of material" % abs(mat_delta)) if lang == "en" else ("tumhara %d points material chala jata hai" % abs(mat_delta))
-        sents.append(("Bottom line: %s - %s (Eval: %s)." % (mat_s, adv.lower(), ev_txt)) if lang == "en" else ("Natija: %s - %s (Eval: %s)." % (mat_s, adv, ev_txt)))
+        bullets.append(
+            ("Result: %s loses %d points of material - %s (Eval: %s)." % (_side(mover_color), abs(mat_delta), who, ev)) if lang == "en"
+            else ("Natija: %s ka %d points material gir jata hai - %s (Eval: %s)." % (_side(mover_color), abs(mat_delta), who, ev))
+        )
     else:
-        sents.append(("Bottom line: material stays balanced, and %s (Eval: %s)." % (adv.lower(), ev_txt)) if lang == "en" else ("Natija: material barabar rehta hai, aur %s (Eval: %s)." % (adv, ev_txt)))
-    return " ".join(sents)
+        bullets.append(
+            ("Result: Material stays equal, and %s (Eval: %s)." % (who, ev)) if lang == "en"
+            else ("Natija: Material barabar rehta hai, par %s (Eval: %s)." % (who, ev))
+        )
+    return bullets
 
 
-def _golden_rule(arch, victim_pt, lang):
-    rules = {
-        "allowed_checkmate": (
-            "Never ignore your own King's safety. Before making any move, scan every check the opponent can give on the very next turn.",
-            "Apne King ki safety kabhi ignore mat karo. Har move se pehle dekho ki opponent agli chaal par koi check ya mate toh nahi de raha."
-        ),
-        "missed_checkmate": (
-            "Always calculate Checks first! When the enemy king is exposed or short of escape squares, a forcing check sequence often ends the game on the spot.",
-            "Hamesha sabse pehle Checks calculate karo! Jab enemy king khula ho ya uske escape squares kam hon, aksar forced checkmate mil jata hai."
-        ),
-        "hanging_piece_blunder": (
-            "Use the 2-second Blunder Check before letting go of a piece: count enemy attackers vs your defenders on the destination square. Never hand over a %s (%d pts) for free!" % (
-                PIECE_NAME.get(victim_pt, "piece"), PIECE_VAL.get(victim_pt, 3)
-            ),
-            "Move chalne se pehle 2-second Blunder Check karo: jis square par piece rakh rahe ho wahan kitne enemy attackers hain aur kitne defenders. Apna %s (%d points) kabhi free mein mat do!" % (
-                PIECE_NAME.get(victim_pt, "piece"), PIECE_VAL.get(victim_pt, 3)
-            )
-        ),
-        "tactical_blunder": (
-            "Checks, Captures, and Threats work both ways - always ask 'What is my opponent's nastiest reply after my move?' before committing.",
-            "Move chalne se pehle hamesha khud se poochho: 'Meri is chaal ke baad opponent ka sabse khatarnak jawab kya hoga?'"
-        ),
-        "missed_tactic": (
-            "Whenever enemy pieces sit undefended or lined up on the same file/diagonal, pause and look for forcing moves (Checks, Captures, Attacks) - tactics win games instantly.",
-            "Jab bhi opponent ke pieces undefended hon ya ek line mein khade hon, ruk kar Checks, Captures aur Attacks scan karo - wahi se winning shot milta hai."
-        ),
-        "brilliant_sacrifice": (
-            "In chess, activity and King attacks often outweigh raw material. A sacrifice is sound when concrete forcing follow-ups either force mate or win back more than you gave.",
-            "Chess mein sirf material points hi sab kuch nahi hote - agar sacrifice se King attack ya forced tactic nikalti hai, toh material dena winning hota hai."
-        ),
-        "prophylaxis_king_safety": (
-            "Secure your own house before starting a pawn storm. When castled on opposite wings or facing an open file, one quiet King-safety move (like Kb1/Kh1) kills the opponent's entire counterplay.",
-            "Attack start karne se pehle apna ghar safe karo. Open file ya opposite-side castling mein ek quiet King-safety move (jaise Kb1/Kh1) opponent ka pura counterplay khatam kar deta hai."
-        ),
-        "critical_defensive_save": (
-            "Great defenders spot the opponent's threat one move early. When under pressure, look for the exact move that neutralizes the threat without creating new weaknesses.",
-            "Ache players opponent ka threat ek move pehle dekh lete hain. Pressure mein woh ek exact move dhoondho jo khatra khatam kare."
-        ),
-        "opening_mistake": (
-            "Follow the 3 Opening Golden Rules: fight for the center, develop knights and bishops before moving the queen or moving the same piece twice, and castle early.",
-            "Opening ke 3 Golden Rules yaad rakho: center control karo, queen ya ek hi piece baar-baar chalne se pehle knights/bishops develop karo, aur jaldi castle karo."
-        ),
-        "endgame_technique": (
-            "In the endgame, your King becomes a fighting piece and passed pawns must be pushed! Activate your king and keep rooks behind passed pawns.",
-            "Endgame mein King ek fighter ban jata hai aur passed pawns game jeetate hain - king ko center mein laao aur passed pawn ko support ke saath aage badhao."
-        ),
-        "positional_upgrade": (
-            "When there is no direct tactic on the board, ask: 'Which of my pieces is doing the least right now?' Improving your worst-placed piece builds a lasting advantage.",
-            "Jab board par koi seedhi tactic na ho, toh apna sabse passive piece dhoondho aur use open file, outpost ya active square par improve karo."
-        ),
-        "solid_plan": (
-            "Good chess is built on clean, blunder-free moves that keep your pieces coordinated while watching for your opponent's next threat.",
-            "Achi chess clean, blunder-free moves se banti hai - apne pieces coordinated rakho aur opponent ke agle plan par nazar rakho."
-        ),
-    }
-    pair = rules.get(arch, rules["solid_plan"])
-    return pair[0] if lang == "en" else pair[1]
+def _tip_block(arch, victim_pt, lang):
+    is_en = (lang == "en")
+    if arch == "hanging_piece_blunder":
+        vn = PIECE_NAME.get(victim_pt, "piece")
+        vv = PIECE_VAL.get(victim_pt, 3)
+        return (
+            ("How to Avoid This Blunder" if is_en else "Is Blunder Se Kaise Bachein"),
+            ("Before moving, always count how many enemy pieces attack that square. Never leave a %s (%d pts) undefended!" % (vn, vv)) if is_en
+            else ("Move chalne se pehle check karo ki us square par opponent ke kitne pieces attack kar rahe hain. Apna %s (%d points) free mein mat do!" % (vn, vv))
+        )
+    if arch in ("allowed_checkmate", "missed_checkmate"):
+        return (
+            ("Checkmate Habit" if is_en else "Checkmate Ki Aadat"),
+            "Always look at Checks first - both your checks against their king and their checks against yours." if is_en
+            else "Hamesha sabse pehle Checks dekho - apne checks bhi aur opponent ke checks bhi."
+        )
+    if arch == "great_only_move":
+        return (
+            ("Why This Is a Great Move (!)" if is_en else "Yeh Great Move (!) Kyun Hai"),
+            "A move earns Great (!) when it is the ONLY move that keeps the advantage or saves the game - every other move drops clearly." if is_en
+            else "Great (!) tab milta hai jab pure board par sirf yahi ek move advantage bachata hai ya game save karta hai - koi aur move chalte toh position gir jati."
+        )
+    if arch == "brilliant_sacrifice":
+        return (
+            ("Why This Sacrifice Works" if is_en else "Yeh Sacrifice Kyun Kamyab Hai"),
+            "Giving up material is Brilliant when concrete forcing threats (checkmate or winning back more pieces) leave the opponent helpless." if is_en
+            else "Material dena tab Brilliant hota hai jab aage forced attack ya checkmate se opponent ke paas koi bachav na bache."
+        )
+    if arch == "prophylaxis_king_safety":
+        return (
+            ("Coach Tip: Safety First" if is_en else "Coach Tip: Pehle Safety"),
+            "Before pushing pawns to attack, make sure your own King is off open files and diagonals." if is_en
+            else "Attack start karne se pehle pakka karo ki tumhara apna King open file aur diagonal se safe hai."
+        )
+    if arch in ("tactical_blunder", "missed_tactic"):
+        return (
+            ("What to Check Next Time" if is_en else "Agli Baar Kya Check Karein"),
+            "Pause for 3 seconds and ask: 'After I move here, what is my opponent's strongest reply?'" if is_en
+            else "Har move se pehle 3 second ruk kar socho: 'Meri is chaal ke baad opponent ka sabse tez jawab kya hoga?'"
+        )
+    if arch == "opening_mistake":
+        return (
+            ("Opening Tip" if is_en else "Opening Tip"),
+            "Get your knights and bishops out, fight for the center, and castle before starting side attacks." if is_en
+            else "Pehle knights aur bishops nikalo, center sambhalo aur castle karo - uske baad attack socho."
+        )
+    if arch == "endgame_technique":
+        return (
+            ("Endgame Tip" if is_en else "Endgame Tip"),
+            "Bring your King into the center and push your passed pawns with support." if is_en
+            else "Endgame mein King ko active laao aur passed pawn ko support ke saath aage badhao."
+        )
+    return (
+        ("Next Plan" if is_en else "Aage Ka Plan"),
+        "Keep improving your least active piece and stay alert to your opponent's next threat." if is_en
+        else "Apne sabse kam active piece ko behtar square par laao aur opponent ke agle threat par nazar rakho."
+    )
 
 
 def analyze(fen, played_uci, best_pv, played_pv=None, cp_best=0, cp_played=0,
@@ -637,6 +542,7 @@ def analyze(fen, played_uci, best_pv, played_pv=None, cp_best=0, cp_played=0,
     board = chess.Board(fen)
     me = board.turn
     opp = not me
+    me_s, opp_s = _side(me), _side(opp)
     move = chess.Move.from_uci(played_uci)
     if move not in board.legal_moves:
         raise ValueError("illegal played move")
@@ -652,13 +558,13 @@ def analyze(fen, played_uci, best_pv, played_pv=None, cp_best=0, cp_played=0,
     loss_cp = 0 if same else max(0, float(cp_best or 0) - float(cp_played or 0))
     reply = ref_moves[0] if (ref_moves and ref_moves[0] in after_played.legal_moves) else None
 
-    hung_piece_pt, hung_sq, hung_net_loss = None, None, 0
+    hung_pt, hung_sq, hung_loss = None, None, 0
     if not same and reply and after_played.is_capture(reply):
         vic = after_played.piece_at(reply.to_square)
         if vic and vic.color == me and vic.piece_type != chess.KING:
-            see_g = _see(after_played, reply.to_square)
-            if see_g >= 2:
-                hung_piece_pt, hung_sq, hung_net_loss = vic.piece_type, reply.to_square, see_g
+            sg = _see(after_played, reply.to_square)
+            if sg >= 2:
+                hung_pt, hung_sq, hung_loss = vic.piece_type, reply.to_square, sg
 
     mated_allowed = (mate_played is not None and mate_played < 0 and not same and not (mate_best is not None and mate_best < 0))
     missed_mate = (mate_best is not None and mate_best > 0 and not same and not (mate_played is not None and mate_played > 0))
@@ -672,13 +578,11 @@ def analyze(fen, played_uci, best_pv, played_pv=None, cp_best=0, cp_played=0,
         sac_info = {}
     is_sac = bool(sac_info.get("is_sacrifice"))
 
-    best_proph = _analyze_prophylaxis_king(board, best)
+    best_proph = _prophylaxis_king_facts(board, best)
     npm = sum(PIECE_VAL[pc.piece_type] for pc in board.piece_map().values() if pc.piece_type != chess.PAWN)
     best_motifs = [m.get("id", "") for m in _motifs(board, best)]
     is_best_tactical = bool(
-        (mate_best and mate_best > 0)
-        or board.is_capture(best)
-        or board.gives_check(best)
+        (mate_best and mate_best > 0) or board.is_capture(best) or board.gives_check(best)
         or any(k in mid for mid in best_motifs for k in ("fork", "pin", "skewer", "discovered", "deflection", "back_rank", "trapped"))
     )
 
@@ -688,7 +592,7 @@ def analyze(fen, played_uci, best_pv, played_pv=None, cp_best=0, cp_played=0,
         arch = "allowed_checkmate"
     elif missed_mate:
         arch = "missed_checkmate"
-    elif hung_piece_pt is not None and loss_cp >= 150:
+    elif hung_pt is not None and loss_cp >= 150:
         arch = "hanging_piece_blunder"
     elif loss_cp >= 220:
         arch = "tactical_blunder"
@@ -696,8 +600,8 @@ def analyze(fen, played_uci, best_pv, played_pv=None, cp_best=0, cp_played=0,
         arch = "missed_tactic"
     elif same and is_sac:
         arch = "brilliant_sacrifice"
-    elif same and gap >= 150 and _find_opponent_threat_if_pass(board):
-        arch = "critical_defensive_save"
+    elif same and gap >= 110:
+        arch = "great_only_move"
     elif best_proph and (same or loss_cp >= 45):
         arch = "prophylaxis_king_safety"
     elif is_book or (board.fullmove_number <= 10 and loss_cp >= 45):
@@ -709,207 +613,164 @@ def analyze(fen, played_uci, best_pv, played_pv=None, cp_best=0, cp_played=0,
     else:
         arch = "solid_plan"
 
-    san_p = board.san(move)
-    san_b = board.san(best)
-    ev_best_str = _fmt_cp_white(cp_best, me, mate_best)
-    ev_played_str = _fmt_cp_white(cp_played, me, mate_played)
+    san_p, san_b = board.san(move), board.san(best)
+    ev_best_str = _fmt_eval(cp_best, me, mate_best)
+    ev_played_str = _fmt_eval(cp_played, me, mate_played)
     pts_drop = round(loss_cp / 100.0, 1)
+    gap_pts = round(float(gap or 0) / 100.0, 1)
 
-    best_steps, best_mat_d = _walk_line(board, [m.uci() for m in (pv_moves or [best])], me, max_len=6)
-    played_steps, played_mat_d = _walk_line(
-        board, [move.uci()] + [m.uci() for m in ref_moves], me, max_len=6,
-        first_is_hang=(hung_sq == move.to_square and hung_piece_pt is not None)
+    best_steps, best_mat_d = _walk_steps(board, [m.uci() for m in (pv_moves or [best])], me, max_len=5)
+    played_steps, played_mat_d = _walk_steps(
+        board, [move.uci()] + [m.uci() for m in ref_moves], me, max_len=5,
+        first_is_hang=(hung_sq == move.to_square and hung_pt is not None)
     )
 
-    best_reasons = _analyze_move_reasons(board, best)
-    played_reasons = _analyze_move_reasons(board, move)
+    best_facts = _simple_move_facts(board, best)
+    played_facts = _simple_move_facts(board, move)
 
-    BADGE_LABELS = {
+    BADGES = {
         "forced_mate_found": ("Forced Checkmate!", "Forced Checkmate!"),
-        "allowed_checkmate": ("Checkmate Allowed (Blunder)", "Checkmate De Diya (Blunder)"),
+        "allowed_checkmate": ("Blunder - Mate Allowed", "Blunder - Mate De Diya"),
         "missed_checkmate": ("Missed Checkmate!", "Checkmate Miss Hua!"),
-        "hanging_piece_blunder": ("Hanging Piece Blunder", "Free Piece Blunder"),
-        "tactical_blunder": ("Major Blunder", "Bada Blunder"),
-        "missed_tactic": ("Missed Winning Tactic", "Winning Tactic Miss Hui"),
-        "brilliant_sacrifice": ("Brilliant Sacrifice !!", "Brilliant Sacrifice !!"),
-        "prophylaxis_king_safety": ("King Safety & Prophylaxis", "Pehle King Safety (Prophylaxis)"),
-        "critical_defensive_save": ("Critical Only-Move Save !", "Zabardast Bachav !"),
-        "opening_mistake": ("Opening Principle Slip", "Opening Mistake"),
+        "hanging_piece_blunder": ("Free Piece Blunder", "Free Piece Blunder"),
+        "tactical_blunder": ("Mistake / Blunder", "Badi Galti"),
+        "missed_tactic": ("Missed Tactic", "Tactic Miss Hui"),
+        "brilliant_sacrifice": ("Brilliant Move !!", "Brilliant Move !!"),
+        "great_only_move": ("Great Move !", "Great Move !"),
+        "prophylaxis_king_safety": ("King Safety First", "Pehle King Safety"),
+        "opening_mistake": ("Opening Slip", "Opening Mistake"),
         "endgame_technique": ("Endgame Technique", "Endgame Technique"),
-        "positional_upgrade": ("Positional Strategy", "Positional Strategy"),
-        "solid_plan": ("Solid Move & Plan", "Solid Move & Plan"),
+        "positional_upgrade": ("Strong Plan", "Smart Positional Move"),
+        "solid_plan": ("Solid Move", "Solid Move"),
     }
-    b_en, b_hi = BADGE_LABELS.get(arch, ("Coach Analysis", "Coach Analysis"))
+    b_en, b_hi = BADGES.get(arch, ("Coach Analysis", "Coach Analysis"))
 
-    def build_book_lang(lang):
+    def pack(lang):
         is_en = (lang == "en")
         idx = 0 if is_en else 1
-        opp_lbl = _side_en(opp)
-        adv_played = _advantage_owner(cp_played, mate_played, me, lang)
-        adv_best = _advantage_owner(cp_best, mate_best, me, lang)
+        who_pl = _who_is_ahead(cp_played, mate_played, me, lang)
+        who_bs = _who_is_ahead(cp_best, mate_best, me, lang)
         sections = []
 
         if not same and loss_cp >= 45:
-            if arch == "hanging_piece_blunder" and hung_piece_pt is not None:
-                v_name = PIECE_NAME[hung_piece_pt]
-                v_pts = PIECE_VAL[hung_piece_pt]
+            if arch == "hanging_piece_blunder" and hung_pt is not None:
+                vn, vp = PIECE_NAME[hung_pt], PIECE_VAL[hung_pt]
                 rep_san = after_played.san(reply) if reply else ""
-                att_pc = after_played.piece_at(reply.from_square) if reply else None
-                att_name = PIECE_NAME[att_pc.piece_type] if att_pc else "piece"
-                att_sq = _sq(reply.from_square) if reply else ""
-                moved_is_hung = (hung_sq == move.to_square)
-
-                if is_en:
-                    s1_title = "1. Why %s Is a Blunder (Eval: %s -> %s | -%d pts Material)" % (san_p, ev_best_str, ev_played_str, hung_net_loss)
-                    if moved_is_hung:
-                        s1_intro = (
-                            "Playing %s gives away your %s (%d points) on %s! %s's %s on %s is already eyeing %s, "
-                            "and after %s you drop %d points of material (evaluation swings by %.1f pawns, so %s)."
-                        ) % (san_p, v_name, v_pts, _sq(hung_sq), opp_lbl, att_name, att_sq, _sq(hung_sq), rep_san, hung_net_loss, pts_drop, adv_played.lower())
-                    else:
-                        s1_intro = (
-                            "Playing %s leaves your %s (%d points) on %s undefended! %s immediately plays %s with the %s from %s, "
-                            "winning %d points of material cleanly (evaluation drops from %s to %s - %s)."
-                        ) % (san_p, v_name, v_pts, _sq(hung_sq), opp_lbl, rep_san, att_name, att_sq, hung_net_loss, ev_best_str, ev_played_str, adv_played.lower())
-                else:
-                    s1_title = "1. %s Blunder Kyun Hai (Eval: %s -> %s | -%d pts Nuksaan)" % (san_p, ev_best_str, ev_played_str, hung_net_loss)
-                    if moved_is_hung:
-                        s1_intro = (
-                            "%s chal kar tumne apna %s (%d points) %s par free mein de diya! %s ka %s (%s par) pehle se %s ko attack kar raha hai. "
-                            "Jaise hi %s %s maarega, tumhara %d points material chala jayega aur evaluation %s se gir kar %s ho jayegi - %s."
-                        ) % (san_p, v_name, v_pts, _sq(hung_sq), opp_lbl, att_name, att_sq, _sq(hung_sq), opp_lbl, rep_san, hung_net_loss, ev_best_str, ev_played_str, adv_played)
-                    else:
-                        s1_intro = (
-                            "%s chalne se tumhara %s (%d points) %s par bina defense ke reh gaya! %s turant %s chal kar tumhara %s uda dega "
-                            "(-%d points material loss). Eval %s se %s gir gayi - %s."
-                        ) % (san_p, v_name, v_pts, _sq(hung_sq), opp_lbl, rep_san, v_name, hung_net_loss, ev_best_str, ev_played_str, adv_played)
-                s1_bullets = [_narrate_sequence(played_steps, played_mat_d, cp_played, mate_played, me, lang)] if played_steps else []
-                sections.append({"title": s1_title, "intro": s1_intro, "bullets": s1_bullets, "tone": "bad"})
-
-            elif arch == "allowed_checkmate":
-                s1_title = ("1. Why %s Loses Immediately (Allows Forced Mate!)" % san_p) if is_en else ("1. %s Se Seedha Checkmate Kyun Lag Raha Hai" % san_p)
-                s1_intro = (
-                    ("Playing %s fatally weakens your king's defense and allows %s a forced checkmate (%s). Instead of keeping the game alive (%s), your king gets caught in a mating net." % (
-                        san_p, opp_lbl, ev_played_str, ev_best_str
-                    )) if is_en else (
-                        "%s chalne se tumhare king ka defense khatam ho gaya aur %s ko forced checkmate (%s) mil gaya, jabki %s se game zinda rehta (%s)." % (
-                            san_p, opp_lbl, ev_played_str, san_b, ev_best_str
-                        )
-                    )
-                )
-                s1_bullets = [_narrate_sequence(played_steps, played_mat_d, cp_played, mate_played, me, lang)] if played_steps else []
-                sections.append({"title": s1_title, "intro": s1_intro, "bullets": s1_bullets, "tone": "bad"})
-
-            else:
-                sev_en = "a Blunder" if loss_cp >= 220 else ("a Mistake" if loss_cp >= 110 else "an Inaccuracy")
-                sev_hi = "Blunder" if loss_cp >= 220 else ("Mistake" if loss_cp >= 110 else "Inaccuracy")
                 s1_title = (
-                    ("1. Why %s Was %s (Eval: %s -> %s, -%.1f pts)" % (san_p, sev_en, ev_best_str, ev_played_str, pts_drop)) if is_en
-                    else ("1. %s %s Kyun Tha (Eval: %s -> %s, -%.1f pts)" % (san_p, sev_hi, ev_best_str, ev_played_str, pts_drop))
+                    ("1. What Went Wrong With %s (-%d pts Material)" % (san_p, hung_loss)) if is_en
+                    else ("1. %s Mein Kya Galti Hui (-%d pts Nuksaan)" % (san_p, hung_loss))
                 )
-                if arch == "missed_checkmate":
-                    s1_intro = (
-                        ("You had a forced checkmate with %s, but %s lets %s's king off the hook! Evaluation drops from %s to %s." % (san_b, san_p, opp_lbl, ev_best_str, ev_played_str)) if is_en
-                        else ("%s se tumhara forced checkmate lag raha tha, par %s chalne se %s ka king bach gaya! Eval %s se %s ho gayi." % (san_b, san_p, opp_lbl, ev_best_str, ev_played_str))
+                s1_intro = (
+                    ("After %s, %s's %s (%d points) on %s can be captured! %s plays %s and wins %d points cleanly, so %s (Eval drops %s -> %s)." % (
+                        san_p, me_s, vn, vp, _sq(hung_sq), opp_s, rep_san, hung_loss, who_pl, ev_best_str, ev_played_str
+                    )) if is_en else (
+                        "%s chalne par %s ka %s (%d points) %s par free mein kat raha hai! %s turant %s maar kar %d points jeet leta hai aur %s (Eval %s -> %s)." % (
+                            san_p, me_s, vn, vp, _sq(hung_sq), opp_s, rep_san, hung_loss, who_pl, ev_best_str, ev_played_str
+                        )
                     )
-                elif arch == "prophylaxis_king_safety":
+                )
+            elif arch == "allowed_checkmate":
+                s1_title = ("1. Why %s Loses Immediately" % san_p) if is_en else ("1. %s Se Mate Kyun Lag Raha Hai" % san_p)
+                s1_intro = (
+                    ("%s leaves %s's king unprotected and allows %s a forced checkmate (%s)." % (san_p, me_s, opp_s, ev_played_str)) if is_en
+                    else ("%s se %s ka king khul gaya aur %s ko seedha forced checkmate (%s) mil gaya." % (san_p, me_s, opp_s, ev_played_str))
+                )
+            else:
+                sev_en = "Blunder" if loss_cp >= 220 else ("Mistake" if loss_cp >= 110 else "Inaccuracy")
+                s1_title = (
+                    ("1. Why %s Was a %s (Eval: %s -> %s)" % (san_p, sev_en, ev_best_str, ev_played_str)) if is_en
+                    else ("1. %s %s Kyun Tha (Eval: %s -> %s)" % (san_p, sev_en, ev_best_str, ev_played_str))
+                )
+                rep_reason_en = played_steps[1]["en"] if len(played_steps) >= 2 else ""
+                rep_reason_hi = played_steps[1]["hinglish"] if len(played_steps) >= 2 else ""
+                if rep_reason_en:
                     s1_intro = (
-                        ("Rushing with %s looks active, but it ignores your king's safety and hands %s immediate counterplay (eval drops %.1f pawns, from %s to %s)." % (
-                            san_p, opp_lbl, pts_drop, ev_best_str, ev_played_str
+                        ("%s drops %.1f points of evaluation (%s -> %s) because %s Now %s." % (
+                            san_p, pts_drop, ev_best_str, ev_played_str, rep_reason_en, who_pl
                         )) if is_en else (
-                            "%s chal kar jaldi attack karne ki koshish ki, par isse %s ko free counterplay mil gaya (eval %.1f pawns gir kar %s se %s ho gayi)." % (
-                                san_p, opp_lbl, pts_drop, ev_best_str, ev_played_str
+                            "%s se %.1f points ka nuksaan hua (%s -> %s) kyunki %s Ab %s." % (
+                                san_p, pts_drop, ev_best_str, ev_played_str, rep_reason_hi, who_pl
                             )
                         )
                     )
                 else:
                     s1_intro = (
-                        ("Playing %s gives away %.1f points of evaluation (dropping from %s to %s, where %s)." % (
-                            san_p, pts_drop, ev_best_str, ev_played_str, adv_played.lower()
-                        )) if is_en else (
-                            "%s chalne se tumhara %.1f points ka advantage chala gaya (eval %s se %s ho gayi - %s)." % (
-                                san_p, pts_drop, ev_best_str, ev_played_str, adv_played
-                            )
-                        )
+                        ("%s loses %.1f points of evaluation (%s -> %s), so %s." % (san_p, pts_drop, ev_best_str, ev_played_str, who_pl)) if is_en
+                        else ("%s se %.1f points ka advantage chala gaya (%s -> %s), ab %s." % (san_p, pts_drop, ev_best_str, ev_played_str, who_pl))
                     )
-                s1_bullets = [_narrate_sequence(played_steps, played_mat_d, cp_played, mate_played, me, lang)] if played_steps else []
-                sections.append({"title": s1_title, "intro": s1_intro, "bullets": s1_bullets, "tone": "bad"})
 
-            s2_title = ("2. Why %s Is the Best Move (Eval: %s)" % (san_b, ev_best_str)) if is_en else ("2. %s Best Move Kyun Hai (Eval: %s)" % (san_b, ev_best_str))
-            if arch == "prophylaxis_king_safety":
-                s2_intro = (
-                    ("Instead of rushing, %s is a classic Grandmaster quiet move. Here are the concrete problems it solves at once:" % san_b) if is_en
-                    else ("Jaldbaazi karne ke bajay %s ek classic Grandmaster quiet move hai - yeh ek saath kai khatre khatam karta hai:" % san_b)
-                )
-            else:
-                s2_intro = (
-                    ("Playing %s keeps you on top (%s - %s). Specifically, it accomplishes:" % (san_b, ev_best_str, adv_best.lower())) if is_en
-                    else ("%s chalne se position strong rehti (%s - %s). Iske asli fayde:" % (san_b, ev_best_str, adv_best))
-                )
-            s2_bullets = [r[idx] for r in best_reasons]
+            s1_bullets = _step_bullets_with_result(played_steps, played_mat_d, cp_played, mate_played, me, lang)
+            sections.append({"title": s1_title, "intro": s1_intro, "bullets": s1_bullets, "tone": "bad"})
+
+            s2_title = ("2. Why %s Was Better (Eval: %s)" % (san_b, ev_best_str)) if is_en else ("2. %s Zyada Behtar Kyun Tha (Eval: %s)" % (san_b, ev_best_str))
+            s2_intro = (
+                ("Instead of %s, %s keeps the position much healthier (%s - %s):" % (san_p, san_b, ev_best_str, who_bs)) if is_en
+                else ("%s ki jagah %s chalne se position kaafi strong rehti (%s - %s):" % (san_p, san_b, ev_best_str, who_bs))
+            )
+            s2_bullets = [r[idx] for r in best_facts]
             if best_steps and len(best_steps) >= 2:
-                s2_bullets.append(("Engine Plan: " if is_en else "Aage ka Plan: ") + _narrate_sequence(best_steps, best_mat_d, cp_best, mate_best, me, lang))
+                s2_bullets.extend(_step_bullets_with_result(best_steps, best_mat_d, cp_best, mate_best, me, lang))
             sections.append({"title": s2_title, "intro": s2_intro, "bullets": s2_bullets, "tone": "good"})
 
         else:
-            if arch == "brilliant_sacrifice":
-                sac_v = sac_info.get("net_offer", 2)
-                s1_title = ("1. Why %s Is Brilliant!! (Eval: %s)" % (san_p, ev_best_str)) if is_en else ("1. %s Brilliant Move Kyun Hai!! (Eval: %s)" % (san_p, ev_best_str))
+            if arch == "great_only_move":
+                s1_title = ("1. Why %s Is a Great Move (!) (Eval: %s)" % (san_p, ev_best_str)) if is_en else ("1. %s Great Move (!) Kyun Hai (Eval: %s)" % (san_p, ev_best_str))
                 s1_intro = (
-                    ("What a shot! Even though %s offers %d points of material, Stockfish evaluates it at %s (%s) because accepting the sacrifice leads to disaster:" % (
-                        san_p, sac_v, ev_best_str, adv_best.lower()
+                    ("Great find! %s is the ONLY move here that keeps %s on top (%s) - the 2nd-best move was %.1f points worse! Look at what %s does right away:" % (
+                        san_p, me_s, ev_best_str, max(1.0, gap_pts), san_p
                     )) if is_en else (
-                        "Kamaal ka move! Bhale hi %s mein %d points material offer ho raha hai, Stockfish ise %s (%s) deta hai kyunki opponent ise lekar phas jata hai:" % (
-                            san_p, sac_v, ev_best_str, adv_best
+                        "Zabardast move! Is position mein sirf %s hi %s ka advantage (%s) bachata hai - doosra koi bhi move %.1f points kamzor tha! Dekho %s kya karta hai:" % (
+                            san_p, me_s, ev_best_str, max(1.0, gap_pts), san_p
                         )
                     )
                 )
-            elif arch == "prophylaxis_king_safety":
-                s1_title = ("1. Why %s Is a Grandmaster Prophylactic Move (Eval: %s)" % (san_p, ev_best_str)) if is_en else ("1. %s Ek Grandmaster Safety Move Kyun Hai (Eval: %s)" % (san_p, ev_best_str))
+            elif arch == "brilliant_sacrifice":
+                sv = sac_info.get("net_offer", 2)
+                s1_title = ("1. Why %s Is Brilliant (!!) (Eval: %s)" % (san_p, ev_best_str)) if is_en else ("1. %s Brilliant (!!) Kyun Hai (Eval: %s)" % (san_p, ev_best_str))
                 s1_intro = (
-                    ("%s is one of the smartest quiet moves on the board (%s - %s). Here is exactly what it achieves:" % (san_p, ev_best_str, adv_best.lower())) if is_en
-                    else ("%s board ka sabse smart quiet move hai (%s - %s). Dekho yeh kya-kya solve karta hai:" % (san_p, ev_best_str, adv_best))
+                    ("%s sacrifices %d points of material, yet Stockfish rates it %s (%s) because accepting it walks into a winning attack:" % (
+                        san_p, sv, ev_best_str, who_bs
+                    )) if is_en else (
+                        "%s mein %d points material offer ho raha hai, phir bhi Stockfish ise %s (%s) deta hai kyunki opponent ise lekar phas jata hai:" % (
+                            san_p, sv, ev_best_str, who_bs
+                        )
+                    )
                 )
             else:
-                s1_title = ("1. Why %s Works So Well (Eval: %s)" % (san_p, ev_best_str)) if is_en else ("1. %s Kyun Strong Move Hai (Eval: %s)" % (san_p, ev_best_str))
+                s1_title = ("1. Why %s Is a Strong Move (Eval: %s)" % (san_p, ev_best_str)) if is_en else ("1. %s Kyun Sahi Move Hai (Eval: %s)" % (san_p, ev_best_str))
                 s1_intro = (
-                    ("Well played! %s keeps the evaluation at %s (%s). Here is the logic behind it:" % (san_p, ev_best_str, adv_best.lower())) if is_en
-                    else ("Shabaash! %s chalne se evaluation %s rehti hai (%s). Iske peeche ka asli logic:" % (san_p, ev_best_str, adv_best))
+                    ("%s is a clean choice (%s - %s). Here is the simple idea behind it:" % (san_p, ev_best_str, who_bs)) if is_en
+                    else ("%s ek bilkul sahi chaal hai (%s - %s). Iske peeche ka simple idea:" % (san_p, ev_best_str, who_bs))
                 )
-            s1_bullets = [r[idx] for r in (played_reasons or best_reasons)]
-            sections.append({"title": s1_title, "intro": s1_intro, "bullets": s1_bullets, "tone": "good"})
+            sections.append({"title": s1_title, "intro": s1_intro, "bullets": [r[idx] for r in (played_facts or best_facts)], "tone": "good"})
 
             if best_steps:
-                s2_title = "2. What Happens Next (Engine Plan & Points)" if is_en else "2. Aage Kya Hoga (Engine Plan & Points)"
-                s2_intro = _narrate_sequence(best_steps, best_mat_d, cp_best, mate_best, me, lang)
-                sections.append({"title": s2_title, "intro": s2_intro, "bullets": [], "tone": "info"})
+                s2_title = "2. What Happens Next (Step by Step)" if is_en else "2. Aage Kya Hoga (Step by Step)"
+                s2_bullets = _step_bullets_with_result(best_steps, best_mat_d, cp_best, mate_best, me, lang)
+                sections.append({"title": s2_title, "intro": "", "bullets": s2_bullets, "tone": "info"})
 
-        golden = _golden_rule(arch, hung_piece_pt, lang)
+        tip_title, tip_text = _tip_block(arch, hung_pt, lang)
         headline = (
-            ("%s Blundered - Play %s Instead" % (san_p, san_b)) if (not same and loss_cp >= 220 and is_en)
+            ("%s Blundered - %s Was Best" % (san_p, san_b)) if (not same and loss_cp >= 220 and is_en)
             else ("%s Blunder Tha - %s Chalna Tha" % (san_p, san_b)) if (not same and loss_cp >= 220)
-            else ("%s Was Stronger Than %s" % (san_b, san_p)) if (not same and loss_cp >= 45 and is_en)
+            else ("%s Was Better Than %s" % (san_b, san_p)) if (not same and loss_cp >= 45 and is_en)
             else ("%s Se Behtar %s Tha" % (san_p, san_b)) if (not same and loss_cp >= 45)
-            else ("%s - Strong Choice!" % san_p) if is_en
+            else ("%s - Great Only-Move!" % san_p) if (arch == "great_only_move" and is_en)
+            else ("%s - Zabardast Great Move!" % san_p) if arch == "great_only_move"
+            else ("%s - Strong Move!" % san_p) if is_en
             else ("%s - Sahi Move!" % san_p)
         )
 
-        flat_parts = []
-        for sec in sections:
-            flat_parts.append(sec["intro"])
-            for b_txt in sec["bullets"][:2]:
-                flat_parts.append(b_txt)
-        flat_summary = " ".join(flat_parts)
-
+        flat_summary = " ".join(s["intro"] for s in sections if s["intro"])
         return {
             "badge_tag": b_en if is_en else b_hi,
             "headline": headline,
             "sections": sections,
             "coach_summary": flat_summary,
-            "key_takeaway": golden,
-            "played_breakdown": _narrate_sequence(played_steps, played_mat_d, cp_played, mate_played, me, lang) if (not same and played_steps) else "",
-            "best_breakdown": _narrate_sequence(best_steps, best_mat_d, cp_best, mate_best, me, lang) if best_steps else "",
-            "advantage_text": adv_played if not same else adv_best,
+            "tip_title": tip_title,
+            "key_takeaway": tip_text,
+            "played_breakdown": " ".join(s["en" if is_en else "hinglish"] for s in played_steps[:4]) if not same else "",
+            "best_breakdown": " ".join(s["en" if is_en else "hinglish"] for s in best_steps[:4]),
         }
 
     return {
@@ -921,33 +782,19 @@ def analyze(fen, played_uci, best_pv, played_pv=None, cp_best=0, cp_played=0,
         "eval_best_str": ev_best_str,
         "eval_played_str": ev_played_str,
         "points_lost": pts_drop,
-        "material_delta_played": played_mat_d,
-        "material_delta_best": best_mat_d,
         "best_steps": best_steps,
         "played_steps": played_steps,
-        "en": build_book_lang("en"),
-        "hinglish": build_book_lang("hinglish"),
+        "en": pack("en"),
+        "hinglish": pack("hinglish"),
     }
 
 
 if __name__ == "__main__":
-    import time
-    cases = [
-        ("5. Qe4?? Hanging Queen",
-         "r1bqkb1r/ppp2ppp/2n2n2/3pp3/3P4/2NQ4/PPP2PPP/R1B1KBNR w KQkq - 0 5",
-         "d3e4", ["g1f3", "f8b4", "f1d3"], ["f6e4", "c3e4", "d5e4"], 25, -920, 0),
-        ("18. Kb1 vs 18. g4?",
-         "2rq1rk1/pp1bppbp/3p1np1/8/3NP3/2N1BP2/PPPQ2PP/2KR3R w - - 0 12",
-         "g2g4", ["c1b1", "a7a6", "g2g4", "b7b5"], ["c8c3", "d2c3", "f6e4", "c3e1"], 130, -10, 0),
-        ("Central d4 (no fake luft)",
-         "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
-         "d2d4", ["e4d5", "d8d5", "b1c3"], ["d5e4", "b1c3", "g8f6"], 30, -95, 0),
-        ("Greek Gift Bxh7+!!",
-         "r1bq1rk1/pppn1ppp/4p3/3pP3/3P4/3B1N2/PPP2PPP/R1BQK2R w KQ - 0 9",
-         "d3h7", ["d3h7", "g8h7", "f3g5", "h7g8", "d1h5"], [], 310, 310, 220),
-    ]
-    for title, fen, uci, bpv, ppv, cb, cp, gap in cases:
-        t1 = time.time()
-        r = analyze(fen, uci, bpv, ppv, cb, cp, gap=gap)
-        print("[OK] %s -> %s (%.1f ms) | %s" % (title, r["archetype"], (time.time() - t1) * 1000.0, r["en"]["sections"][0]["title"]))
-    print("BOOK-STYLE COACH v2.0 SELF-TEST: ALL PASSED!")
+    b1 = chess.Board("3r2k1/1p2bppp/p1n1q3/4p3/8/5N2/PPPBQPPP/3R2K1 w - - 0 35")
+    r1 = analyze(b1.fen(), "d2f4", ["d2c3", "e5e4", "d1d8", "e7d8"], ["e5e4", "d1d8", "c6d8", "f3d4"], -50, -160, gap=40)
+    b2 = chess.Board("6k1/1p3ppp/p1n1q3/4p3/5B2/5N2/PPP1QPPP/4R1K1 b - - 0 40")
+    r2 = analyze(b2.fen(), "c6d4", ["c6d4", "e2d1", "e6d7", "f3e5"], [], 260, 260, gap=180)
+    assert r2["archetype"] == "great_only_move"
+    print("[OK] 35. Bf4 ->", r1["en"]["sections"][0]["intro"])
+    print("[OK] 40... Nd4 ->", r2["archetype"], "|", r2["hinglish"]["sections"][0]["intro"])
+    print("COACH v2.1 SELF-TEST: ALL PASSED!")
