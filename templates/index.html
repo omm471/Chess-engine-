@@ -619,7 +619,7 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebarDrawer(false)"></div>
     <div id="chess-sidebar-drawer" class="sidebar-drawer">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid #33312e;">
-            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo.png?v=4" class="jc-brand-logo" alt="Johnny Chess" onerror="this.style.display='none'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo.png?v=5" class="jc-brand-logo" alt="Johnny Chess" onerror="this.style.display='none'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
             <button class="big-close-btn" onclick="toggleSidebarDrawer(false)">✕</button>
         </div>
         <div style="background:#161512; border:1px solid #2e2c29; border-radius:5px; padding:8px 10px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
@@ -1211,7 +1211,7 @@
             <div class="top-header-row">
                 <div style="display:flex; align-items:center; gap:7px;">
                     <button class="header-icon-btn" onclick="toggleSidebarDrawer()" title="Menu">☰</button>
-                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo.png?v=4" class="jc-brand-logo" alt="Johnny Chess" onerror="this.style.display='none'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo.png?v=5" class="jc-brand-logo" alt="Johnny Chess" onerror="this.style.display='none'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
                 </div>
                 <div style="display:flex; align-items:center; gap:5px;">
                     <div class="hw-pill" id="top-engine-pill" onclick="openSettingsModal()">Stockfish 15 • 1C/32MB</div>
@@ -2212,7 +2212,7 @@
         </div>
     </div>
 
-    <script src="/static/chessis_bot_ui.js?v=chessis52"></script>
+    <script src="/static/chessis_bot_ui.js?v=chessis53"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
     <script src="/static/mod_native_tactics.js?v=1215"></script>
     <script src="/static/mod_move_timing.js?v=15"></script>
@@ -6400,7 +6400,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var isOver = (typeof isMatchOver === 'function' && isMatchOver()) ||
                  (typeof isAnalysisBranchMode !== 'undefined' && isAnalysisBranchMode) ||
                  (typeof isInfiniteTime !== 'undefined' && isInfiniteTime);
-    if (isOver || typeof game === 'undefined' || !game) {
+    var notStarted = (typeof timerStarted !== 'undefined' && !timerStarted) ||
+                     (typeof gameHistory !== 'undefined' && Array.isArray(gameHistory) && gameHistory.length <= 1);
+    if (isOver || notStarted || typeof game === 'undefined' || !game) {
       topPill.classList.remove('jc-clock-active', 'jc-clock-low');
       botPill.classList.remove('jc-clock-active', 'jc-clock-low');
       return;
@@ -6689,5 +6691,188 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_CHESSCOM_THEME_AND_CLEAN_UI_V4 -->
+
+<!-- JC_CHESSCOM_POLISH_V5 -->
+<style id="jc-chesscom-v5-css">
+  .app-logo, .app-logo.jc-brand-wrap {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 2px !important;
+    font-family: "Roboto Condensed", "Arial Narrow", "Impact", system-ui, sans-serif !important;
+    line-height: 1 !important;
+  }
+  .jc-brand-logo {
+    width: 30px !important;
+    height: 30px !important;
+    margin-right: 1px !important;
+    object-fit: contain !important;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55)) !important;
+  }
+  .app-logo.jc-brand-wrap > span {
+    display: inline-flex !important;
+    align-items: baseline !important;
+    gap: 3px !important;
+    font-size: 19px !important;
+    font-weight: 900 !important;
+    letter-spacing: -0.4px !important;
+    color: #ffffff !important;
+    transform: scaleY(1.14) !important;
+    transform-origin: left center !important;
+  }
+  .app-logo.jc-brand-wrap > span > b {
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.2px !important;
+    color: #81b64c !important;
+    transform: scaleY(0.92) !important;
+  }
+
+  .modal-overlay {
+    padding: 10px 8px !important;
+    box-sizing: border-box !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+  }
+  .modal-content, .kundli-box, .setup-box {
+    width: calc(100vw - 16px) !important;
+    max-width: 430px !important;
+    max-height: 88vh !important;
+    margin: 6px auto !important;
+    padding: 14px !important;
+    background: #262421 !important;
+    border: 1px solid #3f3c37 !important;
+    border-radius: 14px !important;
+    box-sizing: border-box !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+  }
+  .modal-content .sticky-top-bar,
+  .kundli-box .sticky-top-bar,
+  .setup-box .sticky-top-bar {
+    position: sticky !important;
+    top: -14px !important;
+    left: 0 !important;
+    right: 0 !important;
+    margin: -14px -14px 12px -14px !important;
+    padding: 11px 14px !important;
+    background: #262421 !important;
+    border-bottom: 1px solid #3c3935 !important;
+    border-radius: 14px 14px 0 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    box-sizing: border-box !important;
+    z-index: 50 !important;
+  }
+  .big-close-btn {
+    background: #363430 !important;
+    color: #f0eee9 !important;
+    border: 1px solid #4c4943 !important;
+    border-radius: 7px !important;
+    padding: 5px 11px !important;
+    flex-shrink: 0 !important;
+  }
+  #settings-modal .chessis-row {
+    padding: 10px 2px !important;
+    gap: 8px !important;
+  }
+  #settings-modal .chessis-row select {
+    max-width: 150px !important;
+    border-radius: 6px !important;
+  }
+
+  .player-bar-left { min-width: 0 !important; flex: 1 1 auto !important; overflow: hidden !important; }
+  .player-info { min-width: 0 !important; flex: 1 1 auto !important; overflow: hidden !important; }
+  .player-title-row { flex-wrap: nowrap !important; white-space: nowrap !important; overflow: hidden !important; gap: 5px !important; }
+  #top-player-name, #bottom-player-name {
+    overflow: hidden !important; text-overflow: ellipsis !important;
+    white-space: nowrap !important; max-width: 115px !important; display: inline-block !important;
+  }
+  .player-bar-left:has(.is-thinking) .chessis-style-pill { display: none !important; }
+  .chessis-thinking-badge.active {
+    display: inline-flex !important; align-items: center !important; gap: 4px !important;
+    font-size: 10px !important; font-weight: 700 !important; color: #a4e066 !important;
+    background: rgba(129, 182, 76, 0.14) !important; border: 1px solid rgba(129, 182, 76, 0.4) !important;
+    padding: 1px 6px !important; border-radius: 99px !important; flex-shrink: 0 !important;
+  }
+
+  #jc-report-tools-details {
+    background: #1e1c19; border: 1px solid #383531; border-radius: 10px;
+    margin-bottom: 10px; overflow: hidden;
+  }
+  #jc-report-tools-details > summary {
+    list-style: none; cursor: pointer; padding: 9px 11px; font-size: 12px; font-weight: 700;
+    color: #d6d4cf; display: flex; align-items: center; justify-content: space-between; background: #23211e;
+  }
+  #jc-report-tools-details > summary::-webkit-details-marker { display: none; }
+  #jc-report-tools-body { padding: 8px; border-top: 1px solid #33302c; }
+  #jc-report-quick-bar { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  #jc-report-quick-bar select {
+    flex: 1; background: #1b1917; color: #f0c15c; border: 1px solid #3e3b36;
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 700;
+  }
+  #jc-report-quick-bar button {
+    background: #81b64c; color: #fff; border: none; border-radius: 8px;
+    padding: 8px 14px; font-size: 12.5px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 2px 0 #5d8a32; white-space: nowrap;
+  }
+</style>
+<script id="jc-chesscom-v5-js">
+(function () {
+  function tidyGameReportLayout() {
+    var km = document.getElementById("kundli-modal");
+    if (!km || document.getElementById("jc-report-tools-details")) return;
+    var box = km.querySelector(".kundli-box");
+    var progWrap = document.getElementById("kundli-progress-wrap");
+    if (!box || !progWrap) return;
+
+    var depthSel = document.getElementById("report-depth-select");
+    var pgnBox = document.getElementById("jc-pgn-analyzer-box");
+    var engPanel = depthSel ? depthSel.closest("div[style*='margin-bottom:8px']") : null;
+    if (!engPanel && depthSel && depthSel.parentNode && depthSel.parentNode.parentNode) {
+      engPanel = depthSel.parentNode.parentNode;
+    }
+
+    var qBar = document.createElement("div");
+    qBar.id = "jc-report-quick-bar";
+    if (depthSel) qBar.appendChild(depthSel);
+    var qBtn = document.createElement("button");
+    qBtn.type = "button";
+    qBtn.textContent = "Analyze";
+    qBtn.onclick = function () { if (typeof runDeepKundliScan === "function") runDeepKundliScan(true); };
+    qBar.appendChild(qBtn);
+
+    var det = document.createElement("details");
+    det.id = "jc-report-tools-details";
+    det.innerHTML = '<summary><span>&#128194; Import PGN &amp; Engine Options</span><span style="font-size:10px;color:#81b64c;">&#9660;</span></summary><div id="jc-report-tools-body"></div>';
+    var body = det.querySelector("#jc-report-tools-body");
+
+    if (engPanel && engPanel !== box) {
+      engPanel.querySelectorAll("button").forEach(function (b) {
+        if ((b.textContent || "").trim() === "Analyze") b.style.display = "none";
+      });
+      body.appendChild(engPanel);
+    }
+    if (pgnBox) body.appendChild(pgnBox);
+
+    progWrap.parentNode.insertBefore(qBar, progWrap);
+    progWrap.parentNode.insertBefore(det, progWrap);
+  }
+
+  window.addEventListener("load", function () {
+    setTimeout(tidyGameReportLayout, 300);
+    setTimeout(tidyGameReportLayout, 1000);
+    var origOpenRep = window.openDeepReport;
+    if (typeof origOpenRep === "function" && !origOpenRep._jcV5Tidy) {
+      window.openDeepReport = function () {
+        var r = origOpenRep.apply(this, arguments);
+        setTimeout(tidyGameReportLayout, 60);
+        return r;
+      };
+      window.openDeepReport._jcV5Tidy = true;
+    }
+  });
+})();
+</script>
+<!-- END_JC_CHESSCOM_POLISH_V5 -->
 </body>
 </html>

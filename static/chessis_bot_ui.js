@@ -1820,8 +1820,13 @@
     window.openingPreviewPractice = function() { loadOpLineToMain(true); };
     window.openingPreviewToMainBoard = function() { loadOpLineToMain(false); };
     window.openingPreviewOpenExplorer = function() {
-        var searchQ = (opState.data && opState.data.name) ? opState.data.name.split(":")[0].split(",")[0].trim() : "";
+        var fullName = (opState.data && opState.data.name) ? String(opState.data.name).trim() : "";
+        var ecoCode = (opState.data && opState.data.eco) ? String(opState.data.eco).trim() : "";
+        var colonParts = fullName.split(":").map(function(s) { return s.trim(); }).filter(Boolean);
+        var varQuery = (colonParts.length > 1) ? colonParts[colonParts.length - 1] : fullName.split(",")[0].trim();
+        var baseQuery = colonParts.length ? colonParts[0].split(",")[0].trim() : "";
         window.closeOpeningPreviewModal();
+
         var openedAcademy = false;
         if (typeof window.openOpeningAcademy === "function") {
             window.openOpeningAcademy();
@@ -1839,15 +1844,46 @@
                 }
             }
         }
-        if (openedAcademy && searchQ && searchQ.toLowerCase() !== "starting position") {
+        if (openedAcademy && fullName && fullName.toLowerCase() !== "starting position") {
             setTimeout(function() {
                 var oaOverlay = document.getElementById("jc-oa-overlay") || document.querySelector("[id*='oa-overlay'], [id*='opening-academy']");
-                var inp = oaOverlay ? oaOverlay.querySelector("input[type='text'], input[type='search'], input") : null;
-                if (inp) {
-                    inp.value = searchQ;
+                if (!oaOverlay) return;
+                var tabBtns = oaOverlay.querySelectorAll("button");
+                for (var t = 0; t < tabBtns.length; t++) {
+                    var tt = (tabBtns[t].textContent || "").toLowerCase();
+                    if (tt.indexOf("3,865") !== -1 || tt.indexOf("3865") !== -1 || tt.indexOf("all eco") !== -1) {
+                        tabBtns[t].click();
+                        break;
+                    }
+                }
+                var inp = oaOverlay.querySelector("input[type='text'], input[type='search'], input");
+                if (!inp) return;
+                function trySearch(q) {
+                    inp.value = q;
                     inp.dispatchEvent(new Event("input", { bubbles: true }));
                 }
-            }, 220);
+                var primaryQ = varQuery || fullName;
+                trySearch(primaryQ);
+                setTimeout(function() {
+                    var bodyTxt = (oaOverlay.textContent || "").toLowerCase();
+                    var noMatch = bodyTxt.indexOf("0 matches") !== -1 || bodyTxt.indexOf("no openings") !== -1 || oaOverlay.querySelectorAll("button").length < 8;
+                    if (noMatch) {
+                        var shortVar = varQuery.split(" ")[0];
+                        if (shortVar && shortVar.length >= 4 && shortVar !== primaryQ) {
+                            trySearch(shortVar);
+                            setTimeout(function() {
+                                var b2 = (oaOverlay.textContent || "").toLowerCase();
+                                if (b2.indexOf("0 matches") !== -1 || b2.indexOf("no openings") !== -1) {
+                                    if (ecoCode) trySearch(ecoCode);
+                                    else if (baseQuery) trySearch(baseQuery);
+                                }
+                            }, 200);
+                        } else if (baseQuery) {
+                            trySearch(baseQuery);
+                        }
+                    }
+                }, 220);
+            }, 260);
             return;
         }
         if (!openedAcademy && typeof openOpeningTrainerModal === "function") {
