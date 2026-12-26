@@ -1629,8 +1629,11 @@ window.runFullPgnStockfishScan = function(opts) {
             if (progTxt) progTxt.innerText = 'Finalizing Tactics, Sacrifices & Coach Reasoning (100%)...';
             if (progFill) progFill.style.width = '100%';
             $.post('/release_deep_engine', {});
-            window._jcScanInProgress = false;
+            if (typeof window.jcUpdateGameOverScanProgress === 'function') window.jcUpdateGameOverScanProgress(96, total, total);
             window.runFullGameClassifierSync(function(clsResp) {
+                window._jcScanInProgress = false;
+                window._jcGameOverAwaitScan = false;
+                if (typeof window.jcFinishGameOverOdometer === 'function' && clsResp && clsResp.summary) window.jcFinishGameOverOdometer(clsResp.summary);
                 if (myToken !== _jcPgnScanToken) return;
                 var smartLbl = smartOn ? ' • Smart ON' : '';
                 if (progTxt) progTxt.innerText = 'Deep Analysis Complete (' + lastSrc + ' • Base D' + scanDepth + smartLbl + ')!';
@@ -1650,6 +1653,7 @@ window.runFullPgnStockfishScan = function(opts) {
         var tierBadge = (smartOn && lastTier === 'sharp') ? ' 🔥Sharp' : ((smartOn && lastTier === 'book') ? ' 📖Book' : '');
         if (progTxt) progTxt.innerText = 'Live Analysis ' + (idx + 1) + '/' + total + ' (' + pct + '%) • ' + lastSrc + ' (D' + lastDepth + tierBadge + ')';
         if (progFill) progFill.style.width = pct + '%';
+        if (typeof window.jcUpdateGameOverScanProgress === 'function') window.jcUpdateGameOverScanProgress(pct, idx + 1, total);
 
         var stepTime = (opts.autoSilent || activeMode === 'local_fast') ? 0.35 : 4.5;
         var prevCpParam = (idx > 0 && gameHistory[idx - 1] && gameHistory[idx - 1].cp !== undefined) ? gameHistory[idx - 1].cp : '';
@@ -1956,11 +1960,12 @@ window.addEventListener('load', function() {
             var out = _origTrigOver.apply(this, arguments);
             try {
                 if (window.gameMode !== 'archive' && Array.isArray(window.gameHistory) && window.gameHistory.length > 2) {
+                    window._jcGameOverAwaitScan = true;
                     setTimeout(function() {
                         if (!window._jcScanInProgress && window.gameMode !== 'archive' && typeof window.runFullPgnStockfishScan === 'function') {
                             window.runFullPgnStockfishScan({ autoSilent: true, depth: 8, forceMode: 'local_fast' });
                         }
-                    }, 1200);
+                    }, 200);
                 }
             } catch (e) {}
             return out;
