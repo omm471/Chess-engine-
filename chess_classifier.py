@@ -2203,6 +2203,120 @@ def _great_verdict(k):
     return "Great move! Critical only-move in this position (%s win chance over the 2nd best)." % gap_txt
 
 
+
+# ============================================================================
+# CHESS.COM-STYLE HUMAN COACH EXPLANATION GENERATOR (V11)
+# Explains WHY & HOW every move works in clear, conversational coaching English
+# ============================================================================
+_CENTER_SQS = set([chess.D4, chess.E4, chess.D5, chess.E5])
+_EXT_CENTER_SQS = set([chess.C3, chess.D3, chess.E3, chess.F3, chess.C4, chess.F4,
+                       chess.C5, chess.F5, chess.C6, chess.D6, chess.E6, chess.F6])
+
+
+def _coach_explain_move(board_before, board_after, move, key, best_lbl="", detail="", motifs=None, cp_before_pov=0.0, cp_after_pov=0.0, ply_number=1):
+    mover = board_before.turn
+    p = board_before.piece_at(move.from_square)
+    p_name = _pn(p.piece_type) if p else "piece"
+    to_sq = move.to_square
+    from_sq = move.from_square
+    to_name = _sq_name(to_sq)
+    is_cap = board_before.is_capture(move)
+    victim = board_before.piece_at(to_sq)
+    v_name = _pn(victim.piece_type) if victim else ("pawn" if is_cap else "")
+    useful = [m for m in (motifs or []) if m.get("id") != "check"]
+    m_txt = " ".join(m["text"] for m in useful[:2]).strip()
+
+    if key in ("best", "excellent", "good"):
+        if m_txt:
+            prefix = ""
+            if key == "best":
+                prefix = "Great choice! " if len(useful) >= 1 and useful[0]["id"] in ("fork", "royal_fork", "pin", "skewer", "discovered_attack", "stops_mate", "mate_threat") else ""
+            elif key == "excellent":
+                prefix = "Strong move - "
+            else:
+                prefix = "Solid move - "
+            if prefix:
+                return prefix + m_txt[0].lower() + m_txt[1:]
+            return m_txt
+
+        if board_before.is_castling(move):
+            return "Tucks your king safely away and brings the rook into play."
+
+        if board_before.is_check():
+            if p and p.piece_type == chess.KING:
+                return "Steps the king out of check to a safer square on %s." % to_name
+            return "Deals cleanly with the check and keeps your position together."
+
+        if is_cap and v_name:
+            if key == "best":
+                return "The cleanest capture - takes the %s on %s and keeps your pieces coordinated." % (v_name, to_name)
+            return "Captures the %s on %s, keeping material and piece activity balanced." % (v_name, to_name)
+
+        home_rank = 0 if mover == chess.WHITE else 7
+        if p and p.piece_type in (chess.KNIGHT, chess.BISHOP) and (from_sq >> 3) == home_rank and ply_number <= 24:
+            if to_sq in _CENTER_SQS or to_sq in _EXT_CENTER_SQS:
+                return "Develops your %s to an active square on %s, fighting for the center." % (p_name, to_name)
+            return "Develops the %s off the back rank so your army can work together." % p_name
+
+        if p and p.piece_type == chess.PAWN:
+            if to_sq in _CENTER_SQS:
+                return "Claims important central space on %s and opens lines for your pieces." % to_name
+            if to_sq in _EXT_CENTER_SQS:
+                return "Supports your center and carves out space on %s." % to_name
+            to_r = to_sq >> 3
+            if (mover == chess.WHITE and to_r >= 5) or (mover == chess.BLACK and to_r <= 2):
+                return "Pushes the pawn forward to %s to gain space and create pressure." % to_name
+            return "Reinforces your pawn structure and prepares your next plan."
+
+        if p and p.piece_type == chess.ROOK:
+            return "Activates the rook on %s to put pressure down the %s-file." % (to_name, "abcdefgh"[to_sq & 7])
+
+        if p and p.piece_type == chess.QUEEN:
+            if board_after.is_check():
+                return "Brings the queen to %s with check, seizing the initiative." % to_name
+            return "Repositions the queen to %s where it eyes key squares and supports your plan." % to_name
+
+        if p and p.piece_type == chess.KING:
+            npm = sum(PIECE_VALUES[v[1]] for v in _occ_of(board_after).values() if v[1] not in (chess.PAWN, chess.KING))
+            if npm <= 24:
+                return "Activates your king toward %s - a crucial habit in the endgame." % to_name
+            return "Moves the king to %s to stay out of tactical trouble." % to_name
+
+        if p and p.piece_type in (chess.KNIGHT, chess.BISHOP):
+            if to_sq in _CENTER_SQS or to_sq in _EXT_CENTER_SQS:
+                return "Improves your %s by placing it on the active central square %s." % (p_name, to_name)
+            return "Repositions the %s to %s to support your position." % (p_name, to_name)
+
+        if key == "best":
+            return "The strongest move here - keeps full control of the position."
+        if key == "excellent":
+            return "Very accurate move that keeps your position healthy."
+        return "A solid, playable move that keeps you in the game."
+
+    best_part = ""
+    if best_lbl:
+        best_part = " Playing %s instead kept your position much stronger." % best_lbl
+
+    if key == "inaccuracy":
+        if detail:
+            return ("This slips slightly - %s%s" % (detail[0].lower() + detail[1:], best_part)).strip()
+        if cp_before_pov >= 120 and cp_after_pov < cp_before_pov - 60:
+            return ("This lets some of your advantage slip away.%s" % best_part).strip()
+        return ("Slightly passive - it gives your opponent a bit more breathing room.%s" % best_part).strip()
+
+    if key == "mistake":
+        if detail:
+            return ("This runs into trouble - %s%s" % (detail[0].lower() + detail[1:], best_part)).strip()
+        if cp_before_pov >= 150 and cp_after_pov < 50:
+            return ("This gives away your winning edge and lets your opponent back in.%s" % best_part).strip()
+        return ("This weakens your position and hands over the initiative.%s" % best_part).strip()
+
+    if detail:
+        return ("Blunder - %s%s" % (detail[0].lower() + detail[1:], best_part)).strip()
+    if cp_before_pov >= 100 and cp_after_pov <= -150:
+        return ("Blunder - this turns a good position into a tough fight.%s" % best_part).strip()
+    return ("Blunder - this hands a major advantage to your opponent.%s" % best_part).strip()
+
 # ============================================================================
 # MASTER MULTI-ALGORITHM CLASSIFIER (CHESS.COM + CHESSIS + LICHESS v4)
 # ============================================================================
@@ -2330,16 +2444,16 @@ def classify_move_chesscom(
     if not lopsided_inaccuracy:
         if is_exact_best or (win_drop <= 0.4 and cpl_loss <= 15.0):
             mt = _motifs()
-            useful = [m for m in mt if m["id"] != "check"]
-            base = "Best engine move." if not useful else ""
-            txt = (_with_motif(base, useful, limit=2).strip()) if useful else "Best engine move."
+            txt = _coach_explain_move(board_before, board_after, move, "best", motifs=mt, cp_before_pov=cp_before_pov, cp_after_pov=cp_after_pov, ply_number=ply_number)
             return _pack("best", txt, None, mt)
         if win_drop <= THRESH_EXCELLENT and cpl_loss <= 45.0:
             mt = _motifs()
-            return _pack("excellent", _with_motif("Excellent move.", [m for m in mt if m["id"] != "check"]), None, mt)
+            txt = _coach_explain_move(board_before, board_after, move, "excellent", motifs=mt, cp_before_pov=cp_before_pov, cp_after_pov=cp_after_pov, ply_number=ply_number)
+            return _pack("excellent", txt, None, mt)
         if win_drop <= THRESH_GOOD and cpl_loss < 120.0:
             mt = _motifs()
-            return _pack("good", _with_motif("Solid move.", [m for m in mt if m["id"] not in ("check",)]), None, mt)
+            txt = _coach_explain_move(board_before, board_after, move, "good", motifs=mt, cp_before_pov=cp_before_pov, cp_after_pov=cp_after_pov, ply_number=ply_number)
+            return _pack("good", txt, None, mt)
 
     best_lbl = _best_label(board_before, best_move_uci)
     best_txt = (" Best was %s." % best_lbl) if best_lbl else ""
@@ -2377,20 +2491,18 @@ def classify_move_chesscom(
 
     # 8. INACCURACY / MISTAKE / BLUNDER
     if win_drop <= THRESH_INACCURACY and not lopsided_mistake:
-        return _pack("inaccuracy", "Small inaccuracy." + best_txt)
+        txt = _coach_explain_move(board_before, board_after, move, "inaccuracy", best_lbl=best_lbl, detail=detail, cp_before_pov=cp_before_pov, cp_after_pov=cp_after_pov, ply_number=ply_number)
+        return _pack("inaccuracy", txt)
     if mate_before and not mate_after:
         detail = ("Missed forced checkmate. " + detail).strip()
-    if win_drop <= THRESH_MISTAKE:
-        base = "Mistake - this gives away a clear advantage."
-        key = "mistake"
-    else:
-        base = "Blunder - this loses a major part of the advantage."
-        key = "blunder"
+    key = "mistake" if win_drop <= THRESH_MISTAKE else "blunder"
     tactic = _best_move_tactic(board_before, best_move_uci) if best_lbl else None
     if tactic is not None:
-        best_txt = " Best was %s: %s" % (tactic["label"], tactic["motifs"][0]["text"])
-    return _pack(key, (base + " " + detail + best_txt).replace("  ", " ").strip(), None,
-                 tactic["motifs"] if tactic else None)
+        coach_main = _coach_explain_move(board_before, board_after, move, key, best_lbl="", detail=detail, cp_before_pov=cp_before_pov, cp_after_pov=cp_after_pov, ply_number=ply_number)
+        txt = ("%s Best was %s: %s" % (coach_main, tactic["label"], tactic["motifs"][0]["text"])).replace("  ", " ").strip()
+    else:
+        txt = _coach_explain_move(board_before, board_after, move, key, best_lbl=best_lbl, detail=detail, cp_before_pov=cp_before_pov, cp_after_pov=cp_after_pov, ply_number=ply_number)
+    return _pack(key, txt, None, tactic["motifs"] if tactic else None)
 
 
 # ============================================================================

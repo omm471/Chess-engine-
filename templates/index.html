@@ -619,7 +619,7 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebarDrawer(false)"></div>
     <div id="chess-sidebar-drawer" class="sidebar-drawer">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid #33312e;">
-            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo_head.png?v=10" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo_head.png?v=11" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
             <button class="big-close-btn" onclick="toggleSidebarDrawer(false)">✕</button>
         </div>
         <div style="background:#161512; border:1px solid #2e2c29; border-radius:5px; padding:8px 10px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
@@ -1211,7 +1211,7 @@
             <div class="top-header-row">
                 <div style="display:flex; align-items:center; gap:7px;">
                     <button class="header-icon-btn" onclick="toggleSidebarDrawer()" title="Menu">☰</button>
-                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo_head.png?v=10" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo_head.png?v=11" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
                 </div>
                 <div style="display:flex; align-items:center; gap:5px;">
                     <div class="hw-pill" id="top-engine-pill" onclick="openSettingsModal()">Stockfish 15 • 1C/32MB</div>
@@ -7921,5 +7921,149 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V10_DESKTOP_TACTICS_HEADER_AND_GRID -->
+
+<!-- JC_V11_CREATIVE_BRAND_AND_COACH_POPUP -->
+<style id="jc-v11-css">
+  .jc-brand-logo {
+    height: 34px !important; width: auto !important; max-width: 36px !important;
+    image-rendering: -webkit-optimize-contrast !important;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.58)) !important;
+  }
+  .app-logo.jc-brand-wrap > span { position: relative !important; padding-top: 2px !important; }
+  .app-logo.jc-brand-wrap > span > b {
+    position: relative !important; padding-bottom: 2px !important;
+    letter-spacing: 3.6px !important; padding-left: 3.6px !important;
+  }
+  .app-logo.jc-brand-wrap > span > b::after {
+    content: "" !important; display: block !important; height: 1.5px !important; width: 82% !important;
+    margin: 2px auto 0 auto !important; border-radius: 2px !important;
+    background: linear-gradient(90deg, transparent 0%, #81b64c 30%, #f0c15c 50%, #81b64c 70%, transparent 100%) !important;
+  }
+  .jc-brand-crown {
+    display: inline-block; font-size: 9px; color: #f0c15c; margin-left: 2px;
+    vertical-align: top; transform: translateY(-2px); text-shadow: 0 1px 3px rgba(240, 193, 92, 0.45);
+  }
+  #jc-go-coach-box { margin: 0 14px 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .jc-go-coach-row { display: flex; align-items: center; gap: 9px; }
+  .jc-go-coach-avatar {
+    width: 42px; height: 42px; border-radius: 10px; background: #1d2418;
+    border: 1.5px solid #81b64c; display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; overflow: hidden; padding: 3px; box-sizing: border-box;
+  }
+  .jc-go-coach-avatar img { width: 100%; height: 100%; object-fit: contain; }
+  .jc-go-coach-speech {
+    flex: 1; background: #f4f2ec; color: #1c1b18; border-radius: 10px; padding: 8px 10px;
+    font-size: 11.5px; font-weight: 700; line-height: 1.35; text-align: left;
+    position: relative; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  }
+  .jc-go-coach-speech::before {
+    content: ""; position: absolute; left: -6px; top: 14px; width: 0; height: 0;
+    border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-right: 7px solid #f4f2ec;
+  }
+  .jc-go-move-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .jc-go-mpill {
+    background: #1f1d1a; border: 1px solid #383531; border-radius: 8px;
+    padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .jc-go-mpill-top { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 900; }
+  .jc-go-mpill-lbl { font-size: 10px; font-weight: 700; color: #aba8a0; }
+</style>
+<script id="jc-v11-js">
+(function () {
+  function addBrandCrown() {
+    document.querySelectorAll(".app-logo.jc-brand-wrap > span").forEach(function (sp) {
+      if (sp.querySelector(".jc-brand-crown")) return;
+      var firstNode = sp.firstChild;
+      if (firstNode && firstNode.nodeType === 3 && firstNode.nodeValue.indexOf("JOHNNY") !== -1) {
+        var wrap = document.createElement("span");
+        wrap.style.cssText = "display:inline-flex;align-items:flex-start;";
+        wrap.innerHTML = 'JOHNNY<span class="jc-brand-crown">&#9819;</span>';
+        sp.replaceChild(wrap, firstNode);
+      }
+    });
+  }
+
+  function updateGameOverCoachBubble() {
+    var modal = document.getElementById("game-modal");
+    var eloBanner = document.getElementById("modal-elo-change-banner");
+    if (!modal || !eloBanner || !eloBanner.parentNode) return;
+
+    var box = document.getElementById("jc-go-coach-box");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "jc-go-coach-box";
+      eloBanner.parentNode.insertBefore(box, eloBanner.nextSibling);
+    }
+
+    var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
+    var counts = { brilliant: 0, great: 0, best: 0, excellent: 0, blunder: 0, mistake: 0 };
+    if (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) {
+      for (var i = 1; i < gameHistory.length; i++) {
+        var r = gameHistory[i];
+        if (!r || !r.moveObj || !r.classification) continue;
+        if (typeof gameMode !== "undefined" && gameMode === "pvb" && r.moveObj.color !== pCol) continue;
+        var k = r.classification.key || "";
+        if (counts[k] !== undefined) counts[k]++;
+      }
+    }
+
+    var winner = (typeof gameEndEffect !== "undefined" && gameEndEffect) ? gameEndEffect.winner : null;
+    var msg = "Good game! Let's review the key turning points together.";
+    if (winner === "draw") {
+      msg = "A hard-fought draw! Let's check where either side could have pushed for a win.";
+    } else if (winner && winner === pCol) {
+      if (counts.brilliant > 0) msg = "Brilliant tactics! You spotted the winning shot and closed it out. Let's review it!";
+      else msg = "You saw a winning chance and took it! Let's look at your game together.";
+    } else if (winner) {
+      if (counts.blunder > 0) msg = "Tough battle - one or two sharp moments turned the game. Let's inspect them together!";
+      else msg = "Well fought! Let's review the critical moments so you come back stronger.";
+    }
+
+    var p1 = counts.brilliant > 0
+      ? { n: counts.brilliant, lbl: "Brilliant", col: "#1baca6", sym: "!!" }
+      : { n: counts.great, lbl: "Great", col: "#5c8bb0", sym: "!" };
+    var p2 = { n: counts.best, lbl: "Best", col: "#96bc4b", sym: "&#9733;" };
+    var p3 = { n: counts.excellent, lbl: "Excellent", col: "#81b64c", sym: "&#10003;" };
+
+    box.innerHTML =
+      '<div class="jc-go-coach-row">' +
+        '<div class="jc-go-coach-avatar"><img src="/static/img/johnny_logo_head.png?v=11" alt="Coach"></div>' +
+        '<div class="jc-go-coach-speech">' + msg + '</div>' +
+      '</div>' +
+      '<div class="jc-go-move-pills">' +
+        '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:' + p1.col + ';"><span>' + p1.sym + '</span><span>' + p1.n + '</span></div><div class="jc-go-mpill-lbl">' + p1.lbl + '</div></div>' +
+        '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:' + p2.col + ';"><span>' + p2.sym + '</span><span>' + p2.n + '</span></div><div class="jc-go-mpill-lbl">' + p2.lbl + '</div></div>' +
+        '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:' + p3.col + ';"><span>' + p3.sym + '</span><span>' + p3.n + '</span></div><div class="jc-go-mpill-lbl">' + p3.lbl + '</div></div>' +
+      '</div>';
+  }
+
+  window.addEventListener("load", function () {
+    addBrandCrown();
+    if (typeof window.triggerGameOverSequence === "function" && !window.triggerGameOverSequence._jcV11Coach) {
+      var orig = window.triggerGameOverSequence;
+      window.triggerGameOverSequence = function () {
+        var r = orig.apply(this, arguments);
+        setTimeout(updateGameOverCoachBubble, 60);
+        setTimeout(updateGameOverCoachBubble, 900);
+        return r;
+      };
+      window.triggerGameOverSequence._jcV11Coach = true;
+    }
+    var origApply = window.applyKundliClassifierSummary;
+    if (typeof origApply === "function" && !origApply._jcV11Coach) {
+      window.applyKundliClassifierSummary = function () {
+        var r = origApply.apply(this, arguments);
+        var gm = document.getElementById("game-modal");
+        if (gm && gm.style.display && gm.style.display !== "none") {
+          try { updateGameOverCoachBubble(); } catch (e) {}
+        }
+        return r;
+      };
+      window.applyKundliClassifierSummary._jcV11Coach = true;
+    }
+  });
+})();
+</script>
+<!-- END_JC_V11_CREATIVE_BRAND_AND_COACH_POPUP -->
 </body>
 </html>
