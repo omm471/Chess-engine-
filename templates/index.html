@@ -619,7 +619,7 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebarDrawer(false)"></div>
     <div id="chess-sidebar-drawer" class="sidebar-drawer">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid #33312e;">
-            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><svg class="jc-brand-logo jc-brand-svg" viewBox="0 0 64 64" width="32" height="32" aria-label="Johnny Chess"><defs><linearGradient id="jcKnBody" x1="18%" y1="8%" x2="82%" y2="95%"><stop offset="0%" stop-color="#b5ea6b"/><stop offset="42%" stop-color="#81b64c"/><stop offset="100%" stop-color="#4e7d24"/></linearGradient><linearGradient id="jcKnHi" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient><linearGradient id="jcKnBase" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#96cc58"/><stop offset="100%" stop-color="#4a7722"/></linearGradient></defs><ellipse cx="32" cy="58.5" rx="20" ry="3.2" fill="rgba(0,0,0,0.38)"/><path d="M16 55 C16 50 20 47 32 47 C44 47 48 50 48 55 C48 57.5 45.5 58.5 32 58.5 C18.5 58.5 16 57.5 16 55 Z" fill="url(#jcKnBase)" stroke="#2e4f12" stroke-width="2.2"/><path d="M21 48 C21 39 24 33 27 29 C22 30 16.5 32 14.5 29.5 C12.5 27 14 22.5 18 19.5 C21.5 17 24.5 14 26 10.5 C27 8.5 29.5 7 32 8.5 C33.5 9.5 34 11.5 35 12 C42 13 48 19.5 48.5 29 C49 36.5 45.5 43 44 48 Z" fill="url(#jcKnBody)" stroke="#2e4f12" stroke-width="2.2" stroke-linejoin="round"/><path d="M35.5 13 C41.5 14.5 46 20 46.2 28.5 C46.4 34 44.5 39.5 43 44 C41.5 38 42 30 39 23.5 C37 19 34 16 32.5 14.5 Z" fill="#5b8e2b" opacity="0.55"/><path d="M27.2 12 C25.8 15 22.8 18 19.5 20.5 C17.2 22.2 16 24.8 16.8 26.2 C18.8 24.2 23.5 21 28.5 18.5 C30 15.5 29.5 12.2 27.2 12 Z" fill="url(#jcKnHi)"/><circle cx="26.5" cy="18.8" r="2.3" fill="#1e2d10"/><circle cx="25.8" cy="18.1" r="0.85" fill="#ffffff"/><circle cx="17.8" cy="25.6" r="1.15" fill="#2e4f12" opacity="0.75"/><rect x="19" y="51.5" width="26" height="2" rx="1" fill="#d7f7a6" opacity="0.5"/></svg><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo_head.png?v=8" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
             <button class="big-close-btn" onclick="toggleSidebarDrawer(false)">✕</button>
         </div>
         <div style="background:#161512; border:1px solid #2e2c29; border-radius:5px; padding:8px 10px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
@@ -1211,7 +1211,7 @@
             <div class="top-header-row">
                 <div style="display:flex; align-items:center; gap:7px;">
                     <button class="header-icon-btn" onclick="toggleSidebarDrawer()" title="Menu">☰</button>
-                    <div class="app-logo jc-brand-wrap"><svg class="jc-brand-logo jc-brand-svg" viewBox="0 0 64 64" width="32" height="32" aria-label="Johnny Chess"><defs><linearGradient id="jcKnBody" x1="18%" y1="8%" x2="82%" y2="95%"><stop offset="0%" stop-color="#b5ea6b"/><stop offset="42%" stop-color="#81b64c"/><stop offset="100%" stop-color="#4e7d24"/></linearGradient><linearGradient id="jcKnHi" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient><linearGradient id="jcKnBase" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#96cc58"/><stop offset="100%" stop-color="#4a7722"/></linearGradient></defs><ellipse cx="32" cy="58.5" rx="20" ry="3.2" fill="rgba(0,0,0,0.38)"/><path d="M16 55 C16 50 20 47 32 47 C44 47 48 50 48 55 C48 57.5 45.5 58.5 32 58.5 C18.5 58.5 16 57.5 16 55 Z" fill="url(#jcKnBase)" stroke="#2e4f12" stroke-width="2.2"/><path d="M21 48 C21 39 24 33 27 29 C22 30 16.5 32 14.5 29.5 C12.5 27 14 22.5 18 19.5 C21.5 17 24.5 14 26 10.5 C27 8.5 29.5 7 32 8.5 C33.5 9.5 34 11.5 35 12 C42 13 48 19.5 48.5 29 C49 36.5 45.5 43 44 48 Z" fill="url(#jcKnBody)" stroke="#2e4f12" stroke-width="2.2" stroke-linejoin="round"/><path d="M35.5 13 C41.5 14.5 46 20 46.2 28.5 C46.4 34 44.5 39.5 43 44 C41.5 38 42 30 39 23.5 C37 19 34 16 32.5 14.5 Z" fill="#5b8e2b" opacity="0.55"/><path d="M27.2 12 C25.8 15 22.8 18 19.5 20.5 C17.2 22.2 16 24.8 16.8 26.2 C18.8 24.2 23.5 21 28.5 18.5 C30 15.5 29.5 12.2 27.2 12 Z" fill="url(#jcKnHi)"/><circle cx="26.5" cy="18.8" r="2.3" fill="#1e2d10"/><circle cx="25.8" cy="18.1" r="0.85" fill="#ffffff"/><circle cx="17.8" cy="25.6" r="1.15" fill="#2e4f12" opacity="0.75"/><rect x="19" y="51.5" width="26" height="2" rx="1" fill="#d7f7a6" opacity="0.5"/></svg><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo_head.png?v=8" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
                 </div>
                 <div style="display:flex; align-items:center; gap:5px;">
                     <div class="hw-pill" id="top-engine-pill" onclick="openSettingsModal()">Stockfish 15 • 1C/32MB</div>
@@ -7341,5 +7341,359 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V7_CHESSCOM_SETTINGS_TACTICS_BRAND -->
+
+<!-- JC_V8_CUSTOM_SELECT_AND_DESKTOP_FIX -->
+<style id="jc-v8-css">
+  .jc-brand-logo {
+    width: 34px !important;
+    height: 34px !important;
+    object-fit: contain !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    flex-shrink: 0 !important;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55)) !important;
+  }
+
+  /* Desktop Tactics Overlap & Vertical Centering Fix */
+  @media (min-width: 780px) {
+    body.jc-tactics-active .top-info-panel {
+      display: none !important;
+      visibility: hidden !important;
+    }
+    body.jc-tactics-active .main-wrapper {
+      grid-template-columns: auto minmax(340px, 1fr) !important;
+      grid-template-rows: 1fr auto auto 1fr !important;
+      align-items: center !important;
+    }
+    body.jc-tactics-active #jc-tac-top-header {
+      grid-column: 1 !important;
+      grid-row: 2 !important;
+      align-self: end !important;
+      width: var(--desk-board) !important;
+      max-width: var(--desk-board) !important;
+      margin: 0 0 6px 0 !important;
+    }
+    body.jc-tactics-active .board-area {
+      grid-column: 1 !important;
+      grid-row: 3 !important;
+      align-self: start !important;
+      align-items: center !important;
+    }
+    body.jc-tactics-active .bottom-controls-panel {
+      grid-column: 2 !important;
+      grid-row: 1 / 5 !important;
+      align-self: stretch !important;
+      height: 100% !important;
+      max-height: calc(100vh - 18px) !important;
+    }
+
+    /* Desktop Main Game: hug player bars neatly to top & bottom of centered board */
+    body:not(.jc-tactics-active) .main-wrapper {
+      grid-template-rows: 1fr 44px auto 44px 1fr !important;
+    }
+    body:not(.jc-tactics-active) .top-player-bar {
+      grid-column: 1 !important;
+      grid-row: 2 !important;
+      align-self: end !important;
+    }
+    body:not(.jc-tactics-active) .board-area {
+      grid-column: 1 !important;
+      grid-row: 3 !important;
+      align-self: center !important;
+    }
+    body:not(.jc-tactics-active) .bottom-player-bar {
+      grid-column: 1 !important;
+      grid-row: 4 !important;
+      align-self: start !important;
+    }
+    body:not(.jc-tactics-active) .top-info-panel {
+      grid-column: 2 !important;
+      grid-row: 1 / 3 !important;
+      align-self: stretch !important;
+    }
+    body:not(.jc-tactics-active) .bottom-controls-panel {
+      grid-column: 2 !important;
+      grid-row: 3 / 6 !important;
+      align-self: stretch !important;
+    }
+  }
+
+  /* Smooth Chess.com Modal Entrance & Button Press Feedback */
+  @keyframes jcModalPopIn {
+    0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .modal-overlay[style*="display: flex"] .modal-content,
+  .modal-overlay[style*="display:flex"] .modal-content,
+  #jc-tac-filter-drawer[style*="display: block"],
+  #jc-tac-filter-drawer[style*="display:block"] {
+    animation: jcModalPopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  }
+  button { transition: transform 0.1s ease, filter 0.14s ease, background-color 0.14s ease !important; }
+  button:active { transform: scale(0.97) !important; }
+
+  /* Custom Chess.com-Style Animated App Dropdown Picker */
+  #jc-custom-picker-backdrop {
+    display: none;
+    position: fixed !important;
+    top: 0; right: 0; bottom: 0; left: 0;
+    background: rgba(12, 11, 10, 0.72) !important;
+    backdrop-filter: blur(4px) !important;
+    -webkit-backdrop-filter: blur(4px) !important;
+    z-index: 2147483000 !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 14px !important;
+    box-sizing: border-box !important;
+  }
+  #jc-custom-picker-backdrop.open { display: flex !important; }
+  #jc-custom-picker-card {
+    width: 100% !important;
+    max-width: 360px !important;
+    max-height: 76vh !important;
+    background: #262421 !important;
+    border: 1px solid #45413b !important;
+    border-top: 2px solid #81b64c !important;
+    border-radius: 16px !important;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    animation: jcPickerSlideUp 0.20s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  }
+  @keyframes jcPickerSlideUp {
+    0% { opacity: 0; transform: translateY(20px) scale(0.96); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  #jc-picker-header {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 13px 16px !important;
+    background: linear-gradient(180deg, #312f2b 0%, #262421 100%) !important;
+    border-bottom: 1px solid #3c3935 !important;
+    flex-shrink: 0 !important;
+  }
+  #jc-picker-title {
+    font-size: 14.5px !important;
+    font-weight: 800 !important;
+    color: #f4f2ec !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  #jc-picker-close {
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 8px !important;
+    background: #363430 !important;
+    border: 1px solid #4d4943 !important;
+    color: #e6e4e0 !important;
+    font-size: 14px !important;
+    font-weight: 800 !important;
+    cursor: pointer !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+  }
+  #jc-picker-list {
+    overflow-y: auto !important;
+    padding: 10px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+  }
+  .jc-picker-group-lbl {
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.7px !important;
+    color: #f0c15c !important;
+    padding: 8px 6px 3px 6px !important;
+  }
+  .jc-picker-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    padding: 11px 13px !important;
+    border-radius: 10px !important;
+    background: #1f1e1b !important;
+    border: 1px solid #35332f !important;
+    color: #e8e6e2 !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    text-align: left !important;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease !important;
+  }
+  .jc-picker-item:hover { background: #2b2925 !important; border-color: #55514a !important; }
+  .jc-picker-item.is-active {
+    background: linear-gradient(135deg, #27331f 0%, #1e2618 100%) !important;
+    border: 1.5px solid #81b64c !important;
+    color: #ffffff !important;
+    font-weight: 800 !important;
+    box-shadow: 0 2px 10px rgba(129, 182, 76, 0.2) !important;
+  }
+  .jc-picker-check {
+    width: 22px !important;
+    height: 22px !important;
+    border-radius: 50% !important;
+    border: 2px solid #55514a !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 12px !important;
+    font-weight: 900 !important;
+    color: transparent !important;
+    flex-shrink: 0 !important;
+  }
+  .jc-picker-item.is-active .jc-picker-check {
+    background: #81b64c !important;
+    border-color: #a4e066 !important;
+    color: #ffffff !important;
+  }
+</style>
+<script id="jc-v8-custom-picker-js">
+(function () {
+  var activeSelect = null;
+
+  function ensurePickerDom() {
+    var bd = document.getElementById("jc-custom-picker-backdrop");
+    if (bd) return bd;
+    bd = document.createElement("div");
+    bd.id = "jc-custom-picker-backdrop";
+    bd.innerHTML =
+      '<div id="jc-custom-picker-card">' +
+        '<div id="jc-picker-header">' +
+          '<span id="jc-picker-title">Select Option</span>' +
+          '<button type="button" id="jc-picker-close" aria-label="Close">&#10005;</button>' +
+        '</div>' +
+        '<div id="jc-picker-list"></div>' +
+      '</div>';
+    document.body.appendChild(bd);
+    bd.addEventListener("click", function (e) { if (e.target === bd) closePicker(); });
+    var closeBtn = bd.querySelector("#jc-picker-close");
+    if (closeBtn) closeBtn.onclick = closePicker;
+    return bd;
+  }
+
+  function closePicker() {
+    var bd = document.getElementById("jc-custom-picker-backdrop");
+    if (bd) bd.classList.remove("open");
+    activeSelect = null;
+  }
+
+  function getLabelForSelect(sel) {
+    var row = sel.closest(".chessis-row, .setup-group");
+    if (row) {
+      var titleEl = row.querySelector(".chessis-row-title, label");
+      if (titleEl && titleEl.textContent) return titleEl.textContent.replace(/:$/, "").trim();
+    }
+    return "Choose Option";
+  }
+
+  function openCustomPickerFor(sel) {
+    if (!sel || sel.disabled || sel.multiple || (sel.size && sel.size > 1)) return false;
+    var bd = ensurePickerDom();
+    var titleEl = bd.querySelector("#jc-picker-title");
+    var listEl = bd.querySelector("#jc-picker-list");
+    if (!listEl) return false;
+
+    activeSelect = sel;
+    if (titleEl) titleEl.textContent = getLabelForSelect(sel);
+    listEl.innerHTML = "";
+
+    function appendOptionBtn(opt) {
+      var isSel = (opt.value === sel.value && opt.selected);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "jc-picker-item" + (isSel ? " is-active" : "");
+      btn.innerHTML =
+        '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;">' +
+          opt.textContent.replace(/&/g, "&amp;").replace(/</g, "&lt;") +
+        '</span>' +
+        '<span class="jc-picker-check">&#10003;</span>';
+      btn.onclick = function () {
+        sel.value = opt.value;
+        try {
+          sel.dispatchEvent(new Event("input", { bubbles: true }));
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        } catch (err) {}
+        closePicker();
+      };
+      listEl.appendChild(btn);
+    }
+
+    var children = sel.children;
+    for (var i = 0; i < children.length; i++) {
+      var ch = children[i];
+      if (ch.tagName === "OPTGROUP") {
+        var grp = document.createElement("div");
+        grp.className = "jc-picker-group-lbl";
+        grp.textContent = ch.label || "";
+        listEl.appendChild(grp);
+        for (var j = 0; j < ch.children.length; j++) {
+          if (ch.children[j].tagName === "OPTION") appendOptionBtn(ch.children[j]);
+        }
+      } else if (ch.tagName === "OPTION") {
+        appendOptionBtn(ch);
+      }
+    }
+
+    bd.classList.add("open");
+    setTimeout(function () {
+      var act = listEl.querySelector(".is-active");
+      if (act && act.scrollIntoView) {
+        try { act.scrollIntoView({ block: "center" }); } catch (e) {}
+      }
+    }, 30);
+    return true;
+  }
+
+  function isEnhancedSelect(sel) {
+    if (!sel || sel.disabled || sel.multiple || (sel.size && sel.size > 1)) return false;
+    return !!sel.closest("#settings-modal, #setup-modal, #kundli-modal, #jc-tac-filter-drawer, .modal-overlay");
+  }
+
+  document.addEventListener("mousedown", function (e) {
+    var sel = e.target && e.target.closest ? e.target.closest("select") : null;
+    if (!isEnhancedSelect(sel)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    sel.blur();
+    openCustomPickerFor(sel);
+  }, true);
+
+  document.addEventListener("touchstart", function (e) {
+    var sel = e.target && e.target.closest ? e.target.closest("select") : null;
+    if (!isEnhancedSelect(sel) || !e.touches || !e.touches[0]) return;
+    sel._jcTouchTs = Date.now();
+    sel._jcTouchY = e.touches[0].clientY;
+  }, { capture: true, passive: true });
+
+  document.addEventListener("touchend", function (e) {
+    var sel = e.target && e.target.closest ? e.target.closest("select") : null;
+    if (!sel || !sel._jcTouchTs) return;
+    var dt = Date.now() - sel._jcTouchTs;
+    var endY = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientY : sel._jcTouchY;
+    var moved = Math.abs(endY - sel._jcTouchY);
+    sel._jcTouchTs = 0;
+    if (dt < 320 && moved < 10) {
+      e.preventDefault();
+      e.stopPropagation();
+      sel.blur();
+      openCustomPickerFor(sel);
+    }
+  }, { capture: true, passive: false });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && activeSelect) closePicker();
+  });
+})();
+</script>
+<!-- END_JC_V8_CUSTOM_SELECT_AND_DESKTOP_FIX -->
 </body>
 </html>
