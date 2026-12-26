@@ -5208,5 +5208,93 @@ def jc_backup_auto_save():
 
 # === END_JOHNNY_OFFLINE_BACKUP_RESTORE_V1 ===
 
+# === JC_PV_COACH_EXPLAIN_WHY_V1 ===
+@app.route("/api/coach/explain_why", methods=["POST"])
+def api_coach_explain_why():
+    try:
+        import pv_coach_explainer
+    except Exception as exc:
+        return jsonify({"ok": False, "error": "pv_coach_explainer missing: " + str(exc)}), 500
+
+    payload = request.get_json(silent=True) or request.form or {}
+    fen_before = str(payload.get("fen_before") or "").strip()
+    played_uci = str(payload.get("played_uci") or "").strip()
+    best_uci = str(payload.get("best_uci") or "").strip()
+    try:
+        req_depth = max(8, min(16, int(payload.get("depth", 12) or 12)))
+    except Exception:
+        req_depth = 12
+
+    if not fen_before:
+        return jsonify({"ok": False, "error": "Missing fen_before"}), 400
+    try:
+        board = chess.Board(fen_before)
+    except Exception as exc:
+        return jsonify({"ok": False, "error": "Invalid FEN: " + str(exc)}), 400
+
+    pv_best = []
+    pv_played = []
+    cp_before = None
+    cp_after_best = None
+    cp_after_played = None
+
+    with engine_lock:
+        try:
+            if engine is None:
+                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, engine_state.get("preset", "sf19"))
+            if engine is not None:
+                _reset_analysis_strength(engine)
+                _jc_reassert_user_hw()
+
+                lim_b = chess.engine.Limit(time=0.45, depth=req_depth)
+                info_b = engine.analyse(board, lim_b)
+                if isinstance(info_b, list):
+                    info_b = info_b[0]
+                if "score" in info_b:
+                    cp_before, _, _ = score_to_cp_and_winpct(info_b["score"].white())
+                    cp_after_best = cp_before
+                if "pv" in info_b and info_b["pv"]:
+                    pv_best = [m.uci() for m in info_b["pv"][:5]]
+                    if not best_uci:
+                        best_uci = pv_best[0]
+
+                if played_uci and len(played_uci) >= 4 and played_uci != best_uci:
+                    try:
+                        pmv = chess.Move.from_uci(played_uci)
+                        if pmv in board.legal_moves:
+                            b_after = board.copy(stack=False)
+                            b_after.push(pmv)
+                            if b_after.is_checkmate():
+                                cp_after_played = 10000 if board.turn == chess.WHITE else -10000
+                            elif not b_after.is_game_over():
+                                lim_p = chess.engine.Limit(time=0.40, depth=max(8, req_depth - 1))
+                                info_p = engine.analyse(b_after, lim_p)
+                                if isinstance(info_p, list):
+                                    info_p = info_p[0]
+                                if "score" in info_p:
+                                    cp_after_played, _, _ = score_to_cp_and_winpct(info_p["score"].white())
+                                if "pv" in info_p and info_p["pv"]:
+                                    pv_played = [m.uci() for m in info_p["pv"][:4]]
+                            else:
+                                cp_after_played = 0
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    res = pv_coach_explainer.build_coach_explanation(
+        fen_before=fen_before,
+        played_uci=played_uci,
+        best_uci=best_uci,
+        pv_best_uci=pv_best,
+        pv_played_uci=pv_played,
+        cp_before_white=cp_before,
+        cp_after_best_white=cp_after_best,
+        cp_after_played_white=cp_after_played,
+    )
+    return jsonify(res)
+# === END_JC_PV_COACH_EXPLAIN_WHY_V1 ===
+
+
 if __name__ == '__main__':
     run_johnny_chess()
