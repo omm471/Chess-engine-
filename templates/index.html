@@ -7995,12 +7995,12 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 </script>
 <!-- END_JC_PV_COACH_EXPLAIN_WHY_UI_V1 -->
 
-<!-- JC_V14_MASTER_GAMEOVER_AND_CLEAN_BARS -->
-<style id="jc-v14-css">
-  /* 1. Hide redundant "White" / "Black" text prefixes so Bot Name + DEFENSIVE + Thinking... fit cleanly */
+
+
+<!-- JC_V15_PROFILE_AND_3PILLS_GAMEOVER -->
+<style id="jc-v15-css">
   #top-player-label, #bottom-player-label { display: none !important; }
 
-  /* 2. Clean White JOHNNY + Green CHESS + Vertically Centered Knight Head */
   .app-logo, .app-logo.jc-brand-wrap {
     display: inline-flex !important; align-items: center !important;
     gap: 5px !important; line-height: 1 !important; padding: 0 !important;
@@ -8030,7 +8030,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   .app-logo.jc-brand-wrap > span > b::after { display: none !important; content: none !important; }
   .jc-brand-crown { display: none !important; }
 
-  /* 3. Clock hands pause/resume from exact stopped angle */
   @keyframes jcClockSecSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
   .jc-clock-pill .jc-clock-hand {
     transform-origin: 12px 12px !important;
@@ -8047,11 +8046,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   .jc-clock-pill.jc-clock-active .jc-clock-min-hand,
   .jc-clock-pill.jc-clock-low .jc-clock-min-hand { animation-play-state: running !important; }
 
-  /* 4. Real Avatar Photos Inside Game Over Popup */
   #game-modal .jc-cc-go-avatar,
   #game-modal .player-icon {
     overflow: hidden !important; padding: 0 !important;
     display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    background: #3a3835 !important;
   }
   #game-modal .jc-cc-go-avatar img,
   #game-modal .player-icon img {
@@ -8063,11 +8062,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     color: #f0c15c !important; text-shadow: 0 0 8px rgba(240, 193, 92, 0.55) !important;
   }
 
-  /* 5. Coach Box + Live Progress Bar + Odometer + 8 Move Badges */
   #jc-go-coach-box { margin: 8px 10px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
   .jc-go-coach-row { display: flex; align-items: center; gap: 10px; }
   .jc-go-coach-avatar {
-    width: 52px; height: 52px; border-radius: 12px;
+    width: 50px; height: 50px; border-radius: 12px;
     background: linear-gradient(145deg, #25301d 0%, #191d16 100%);
     border: 1.5px solid #81b64c; display: flex; align-items: center; justify-content: center;
     flex-shrink: 0; overflow: hidden; padding: 2px; box-sizing: border-box;
@@ -8096,47 +8094,306 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     height: 100%; width: 6%; background: linear-gradient(90deg, #1baca6 0%, #81b64c 100%);
     border-radius: 99px; transition: width 0.22s ease;
   }
-  .jc-go-move-grid8 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .jc-go-move-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
   .jc-go-mpill {
-    background: #1f1d1a; border: 1px solid #36332e; border-radius: 8px;
-    padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0;
+    background: #1f1d1a; border: 1px solid #36332e; border-radius: 10px;
+    padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0;
   }
-  .jc-go-mpill.has-hits { border-color: rgba(129, 182, 76, 0.5); background: #24231e; }
+  .jc-go-mpill.has-hits { border-color: rgba(129, 182, 76, 0.5); background: #25241f; }
   .jc-go-mpill-top {
-    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
-    font-size: 12.5px; font-weight: 900; height: 18px; overflow: hidden; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    font-size: 15px; font-weight: 900; height: 20px; overflow: hidden; white-space: nowrap;
   }
   .jc-go-mpill-lbl {
-    font-size: 9px; font-weight: 700; color: #a8a49c;
+    font-size: 10.5px; font-weight: 700; color: #b5b1a8;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
   }
-  .jc-go-wb-split { font-size: 11px; font-weight: 800; color: #e8e6e0; }
   .jc-odo-window { display: inline-block; height: 18px; line-height: 18px; overflow: hidden; vertical-align: middle; }
   @keyframes jcOdoSpin { 0% { transform: translateY(0); } 100% { transform: translateY(-180px); } }
   .jc-odo-reel { display: flex; flex-direction: column; animation: jcOdoSpin 0.8s linear infinite; }
   .jc-odo-reel.slow { animation-duration: 1.1s; }
   .jc-odo-reel.fast { animation-duration: 0.6s; }
   .jc-odo-reel span { display: block; height: 18px; line-height: 18px; text-align: center; }
-</style>
-<script id="jc-v14-js">
-(function () {
-  var FULL_LOGO = "/static/img/johnny_logo_hd_orig.png";
-  var FALLBACK_LOGO = "/static/img/johnny_logo.png";
 
-  function makeImgEl(src, isMascot) {
+  #jc-sidebar-profile-card {
+    display: flex; align-items: center; gap: 10px;
+    background: #1a1916; border: 1px solid #33312d; border-radius: 10px;
+    padding: 9px 10px; margin-bottom: 10px; cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  #jc-sidebar-profile-card:hover { border-color: #81b64c; }
+  #jc-sidebar-prof-av {
+    width: 40px; height: 40px; border-radius: 9px; overflow: hidden;
+    background: #3a3835; border: 1.5px solid #524f49; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #jc-sidebar-prof-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #jc-profile-modal {
+    display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+    background: rgba(8, 8, 8, 0.78); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    z-index: 2147482600; align-items: center; justify-content: center; padding: 14px; box-sizing: border-box;
+  }
+  #jc-profile-modal.open { display: flex; }
+  .jc-prof-card {
+    width: 100%; max-width: 360px; background: #262421; border: 1px solid #44403a;
+    border-top: 2.5px solid #81b64c; border-radius: 16px; padding: 14px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.85); color: #f0eee9;
+    font-family: system-ui, -apple-system, sans-serif; box-sizing: border-box;
+  }
+  .jc-prof-preview-wrap {
+    width: 78px; height: 78px; border-radius: 16px; overflow: hidden;
+    background: #3a3835; border: 2px solid #81b64c; margin: 8px auto 12px auto;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .jc-prof-preview-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .jc-prof-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0 12px 0; }
+  .jc-prof-pbtn {
+    height: 44px; border-radius: 9px; border: 1.5px solid #3f3c37; background: #1c1b18;
+    cursor: pointer; padding: 3px; display: flex; align-items: center; justify-content: center;
+  }
+  .jc-prof-pbtn.active { border-color: #81b64c; background: #26311d; }
+
+  #jcx {
+    max-height: 40vh !important;
+    border-radius: 14px 14px 0 0 !important;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.72) !important;
+  }
+  #jcx.jc-jcx-peek { max-height: 52px !important; overflow: hidden !important; }
+</style>
+
+<div id="jc-profile-modal" role="dialog" aria-label="Player Profile">
+  <div class="jc-prof-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:15px;color:#fff;">Player Profile</strong>
+      <button type="button" id="jc-prof-close" style="background:#363430;border:1px solid #4d4943;color:#fff;width:28px;height:28px;border-radius:7px;font-weight:800;cursor:pointer;">&#10005;</button>
+    </div>
+    <div class="jc-prof-preview-wrap" id="jc-prof-preview"></div>
+    <div style="display:flex;gap:6px;margin-bottom:10px;">
+      <button type="button" id="jc-prof-upload-btn" style="flex:1;background:#312f2b;border:1px solid #524e47;color:#eee;padding:7px 8px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">Upload Photo</button>
+      <button type="button" id="jc-prof-reset-av" style="background:#262421;border:1px solid #46433d;color:#b8b4ac;padding:7px 10px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer;">Default Pawn</button>
+      <input type="file" id="jc-prof-file-input" accept="image/*" style="display:none;">
+    </div>
+    <div style="font-size:11px;color:#a8a49c;font-weight:700;margin-bottom:4px;">Or choose a quick icon:</div>
+    <div class="jc-prof-presets" id="jc-prof-presets"></div>
+    <div style="margin-bottom:12px;">
+      <label for="jc-prof-name-input" style="display:block;font-size:11.5px;color:#81b64c;font-weight:700;margin-bottom:4px;">Display Name:</label>
+      <input type="text" id="jc-prof-name-input" maxlength="24" placeholder="Enter your name" style="width:100%;box-sizing:border-box;padding:9px 10px;background:#161512;border:1px solid #43403a;border-radius:8px;color:#fff;font-size:13px;font-weight:700;">
+    </div>
+    <button type="button" id="jc-prof-save-btn" style="width:100%;background:#81b64c;color:#fff;border:none;border-radius:9px;padding:10px;font-size:13.5px;font-weight:900;cursor:pointer;box-shadow:0 3px 0 #5d8a32;">Save Profile</button>
+  </div>
+</div>
+
+<script id="jc-v15-js">
+(function () {
+  var FULL_COACH_LOGO = "/static/img/johnny_logo_hd_orig.png";
+  var FALLBACK_COACH_LOGO = "/static/img/johnny_logo.png";
+  var LS_NAME_KEY = "jc_player_profile_name";
+  var LS_AV_KEY = "jc_player_profile_avatar";
+
+  function makePawnSvgDataUri(bg, fg) {
+    var svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+      '<rect width="100" height="100" fill="' + bg + '"/>' +
+      '<circle cx="50" cy="31" r="15" fill="' + fg + '"/>' +
+      '<path d="M35 50 C35 45 41 43 50 43 C59 43 65 45 65 50 C65 54 61 56 58 57 C62 67 69 75 76 82 L76 90 L24 90 L24 82 C31 75 38 67 42 57 C39 56 35 54 35 50 Z" fill="' + fg + '"/>' +
+      '</svg>';
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  var DEFAULT_PAWN_AV = makePawnSvgDataUri("#53514e", "#c9c7c3");
+  var PRESET_AVATARS = [
+    DEFAULT_PAWN_AV,
+    makePawnSvgDataUri("#2f4a27", "#c6f09e"),
+    makePawnSvgDataUri("#263b54", "#a9d1ff"),
+    makePawnSvgDataUri("#4f3822", "#f5d08a"),
+    makePawnSvgDataUri("#4a2538", "#f7b2d4")
+  ];
+
+  function getSavedName() {
+    try {
+      var v = localStorage.getItem(LS_NAME_KEY);
+      if (v && v.trim()) return v.trim();
+    } catch (e) {}
+    var inp = document.getElementById("setup-username");
+    return (inp && inp.value && inp.value.trim()) ? inp.value.trim() : "Player";
+  }
+
+  function getSavedAvatar() {
+    try {
+      var v = localStorage.getItem(LS_AV_KEY);
+      if (v && v.length > 20) return v;
+    } catch (e) {}
+    return DEFAULT_PAWN_AV;
+  }
+
+  function makeImgEl(src, isCoachMascot) {
     var img = document.createElement("img");
     img.src = src;
     img.alt = "";
-    if (isMascot) {
+    if (isCoachMascot) {
       img.style.padding = "3px";
       img.style.objectFit = "contain";
       img.style.boxSizing = "border-box";
-      img.onerror = function () {
-        img.onerror = null;
-        img.src = FALLBACK_LOGO;
-      };
+      img.onerror = function () { img.onerror = null; img.src = FALLBACK_COACH_LOGO; };
     }
     return img;
+  }
+
+  function applyPlayerProfileEverywhere() {
+    var name = getSavedName();
+    var av = getSavedAvatar();
+
+    var sbAv = document.getElementById("jc-sidebar-prof-av");
+    var sbName = document.getElementById("jc-sidebar-prof-name");
+    if (sbAv) { sbAv.innerHTML = ""; sbAv.appendChild(makeImgEl(av, false)); }
+    if (sbName) sbName.textContent = name;
+
+    var setupInp = document.getElementById("setup-username");
+    if (setupInp && document.activeElement !== setupInp && setupInp.value !== name) {
+      setupInp.value = name;
+    }
+
+    var gm = (typeof gameMode !== "undefined") ? String(gameMode) : "pvb";
+    if (gm === "pvb" || gm === "pvb_unrated") {
+      var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
+      var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation) ? currentBoardOrientation : "w";
+      var humanIsBottom = (pCol === orient);
+      var avImg = document.getElementById(humanIsBottom ? "bottom-bot-avatar" : "top-bot-avatar");
+      var avFb = document.getElementById(humanIsBottom ? "bottom-avatar-fallback" : "top-avatar-fallback");
+      var avWrap = document.getElementById(humanIsBottom ? "bottom-avatar-wrap" : "top-avatar-wrap");
+      var nameEl = document.getElementById(humanIsBottom ? "bottom-player-name" : "top-player-name");
+      if (avImg) { avImg.src = av; avImg.style.display = "block"; }
+      if (avFb) avFb.style.display = "none";
+      if (avWrap) {
+        avWrap.style.cursor = "pointer";
+        avWrap.title = "Edit Profile";
+        avWrap.onclick = function () { window.openPlayerProfileModal(); };
+      }
+      if (nameEl && (!nameEl.textContent || nameEl.textContent.trim() === "Player" || nameEl.textContent.trim() === name)) {
+        nameEl.textContent = name;
+      }
+    }
+  }
+
+  function mountSidebarProfileCard() {
+    var drawer = document.getElementById("chess-sidebar-drawer");
+    if (!drawer || document.getElementById("jc-sidebar-profile-card")) return;
+    var eloVal = document.getElementById("sidebar-elo-val");
+    var eloBox = eloVal ? eloVal.closest("div[style*='margin-bottom']") : null;
+
+    var card = document.createElement("div");
+    card.id = "jc-sidebar-profile-card";
+    card.innerHTML =
+      '<div id="jc-sidebar-prof-av"></div>' +
+      '<div style="flex:1;min-width:0;">' +
+        '<div id="jc-sidebar-prof-name" style="font-size:13.5px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Player</div>' +
+        '<div style="font-size:10.5px;color:#81b64c;font-weight:700;">Edit Name &amp; Avatar &#9998;</div>' +
+      '</div>';
+    card.onclick = function () {
+      if (typeof toggleSidebarDrawer === "function") toggleSidebarDrawer(false);
+      window.openPlayerProfileModal();
+    };
+    if (eloBox && eloBox.parentNode) eloBox.parentNode.insertBefore(card, eloBox);
+    else if (drawer.children.length > 1) drawer.insertBefore(card, drawer.children[1]);
+    applyPlayerProfileEverywhere();
+  }
+
+  var pendingAv = null;
+  window.openPlayerProfileModal = function () {
+    var modal = document.getElementById("jc-profile-modal");
+    if (!modal) return;
+    pendingAv = getSavedAvatar();
+    var prev = document.getElementById("jc-prof-preview");
+    var inp = document.getElementById("jc-prof-name-input");
+    var presets = document.getElementById("jc-prof-presets");
+    if (inp) inp.value = getSavedName();
+    if (prev) { prev.innerHTML = ""; prev.appendChild(makeImgEl(pendingAv, false)); }
+    if (presets) {
+      presets.innerHTML = "";
+      for (var i = 0; i < PRESET_AVATARS.length; i++) {
+        (function (uri) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "jc-prof-pbtn" + (uri === pendingAv ? " active" : "");
+          b.appendChild(makeImgEl(uri, false));
+          b.onclick = function () {
+            pendingAv = uri;
+            if (prev) { prev.innerHTML = ""; prev.appendChild(makeImgEl(uri, false)); }
+            presets.querySelectorAll(".jc-prof-pbtn").forEach(function (x) { x.classList.remove("active"); });
+            b.classList.add("active");
+          };
+          presets.appendChild(b);
+        })(PRESET_AVATARS[i]);
+      }
+    }
+    modal.classList.add("open");
+  };
+
+  function wireProfileModalEvents() {
+    var modal = document.getElementById("jc-profile-modal");
+    if (!modal || modal.getAttribute("data-wired")) return;
+    modal.setAttribute("data-wired", "1");
+    var closeBtn = document.getElementById("jc-prof-close");
+    var upBtn = document.getElementById("jc-prof-upload-btn");
+    var fileInp = document.getElementById("jc-prof-file-input");
+    var resetBtn = document.getElementById("jc-prof-reset-av");
+    var saveBtn = document.getElementById("jc-prof-save-btn");
+
+    if (closeBtn) closeBtn.onclick = function () { modal.classList.remove("open"); };
+    modal.addEventListener("click", function (e) { if (e.target === modal) modal.classList.remove("open"); });
+    if (upBtn && fileInp) upBtn.onclick = function () { fileInp.value = ""; fileInp.click(); };
+    if (fileInp) {
+      fileInp.onchange = function () {
+        var f = fileInp.files && fileInp.files[0];
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          var img = new Image();
+          img.onload = function () {
+            var cv = document.createElement("canvas");
+            cv.width = 160; cv.height = 160;
+            var ctx = cv.getContext("2d");
+            var side = Math.min(img.width, img.height);
+            var sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+            ctx.drawImage(img, sx, sy, side, side, 0, 0, 160, 160);
+            pendingAv = cv.toDataURL("image/jpeg", 0.84);
+            var prev = document.getElementById("jc-prof-preview");
+            if (prev) { prev.innerHTML = ""; prev.appendChild(makeImgEl(pendingAv, false)); }
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(f);
+      };
+    }
+    if (resetBtn) {
+      resetBtn.onclick = function () {
+        pendingAv = DEFAULT_PAWN_AV;
+        var prev = document.getElementById("jc-prof-preview");
+        if (prev) { prev.innerHTML = ""; prev.appendChild(makeImgEl(pendingAv, false)); }
+      };
+    }
+    if (saveBtn) {
+      saveBtn.onclick = function () {
+        var inp = document.getElementById("jc-prof-name-input");
+        var nm = (inp && inp.value && inp.value.trim()) ? inp.value.trim() : "Player";
+        try {
+          localStorage.setItem(LS_NAME_KEY, nm);
+          if (pendingAv) localStorage.setItem(LS_AV_KEY, pendingAv);
+        } catch (e) {}
+        modal.classList.remove("open");
+        applyPlayerProfileEverywhere();
+      };
+    }
+    var setupInp = document.getElementById("setup-username");
+    if (setupInp) {
+      setupInp.addEventListener("change", function () {
+        var v = (setupInp.value || "").trim();
+        if (v) {
+          try { localStorage.setItem(LS_NAME_KEY, v); } catch (e) {}
+          applyPlayerProfileEverywhere();
+        }
+      });
+    }
   }
 
   function upgradeClockSvgHands() {
@@ -8148,7 +8405,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       }
     }
   }
-
   function resetClockHandsForNewGame() {
     var els = document.querySelectorAll(".jc-clock-hand, .jc-clock-min-hand");
     for (var i = 0; i < els.length; i++) {
@@ -8158,7 +8414,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }
   }
 
-  function getLiveBarAvatarForSide(isWhite) {
+  function findBotAvatarByName(nameStr, isWhite) {
     var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation) ? currentBoardOrientation : "w";
     var isBottom = (isWhite && orient === "w") || (!isWhite && orient === "b");
     var imgEl = document.getElementById(isBottom ? "bottom-bot-avatar" : "top-bot-avatar");
@@ -8166,18 +8422,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var s = imgEl.getAttribute("src");
       if (s && s.indexOf("bots/") !== -1) return s;
     }
-    return "";
-  }
-
-  function findBotAvatarByName(nameStr, isWhite) {
-    var liveSrc = getLiveBarAvatarForSide(isWhite);
-    if (liveSrc) return liveSrc;
-    var clean = String(nameStr || "")
-      .replace(/\([^)]*\)/g, "")
-      .replace(/\[[^\]]*\]/g, "")
-      .replace(/[^a-zA-Z0-9\s-]/g, " ")
-      .trim()
-      .toLowerCase();
+    var clean = String(nameStr || "").replace(/\([^)]*\)/g, "").replace(/\[[^\]]*\]/g, "").replace(/[^a-zA-Z0-9\s-]/g, " ").trim().toLowerCase();
     var bots = (window.ChessisState && Array.isArray(window.ChessisState.botsList)) ? window.ChessisState.botsList : [];
     for (var i = 0; i < bots.length; i++) {
       var bn = String(bots[i].name || "").trim().toLowerCase();
@@ -8191,27 +8436,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   function syncGameOverAvatars() {
     var modal = document.getElementById("game-modal");
     if (!modal) return;
-    var wName = (document.getElementById("modal-p1-text") || {}).textContent || (typeof getWhiteDisplayName === "function" ? getWhiteDisplayName() : "White");
-    var bName = (document.getElementById("modal-p2-text") || {}).textContent || (typeof getBlackDisplayName === "function" ? getBlackDisplayName() : "Black");
+    var wName = (document.getElementById("modal-p1-text") || {}).textContent || "White";
+    var bName = (document.getElementById("modal-p2-text") || {}).textContent || "Black";
 
     function fillOne(cardId, iconId, nameStr, isWhite) {
       var target = null;
       var card = document.getElementById(cardId);
       if (card) target = card.querySelector(".jc-cc-go-avatar") || card.querySelector(".player-icon");
       if (!target) target = document.getElementById(iconId);
-      if (!target) {
-        var allAv = modal.querySelectorAll(".jc-cc-go-avatar, .player-icon");
-        if (allAv.length >= 2) target = allAv[isWhite ? 0 : 1];
-      }
       if (!target) return;
 
       var low = String(nameStr || "").toLowerCase();
       var botSrc = findBotAvatarByName(nameStr, isWhite);
       target.innerHTML = "";
-      if (botSrc) {
-        target.appendChild(makeImgEl(botSrc, false));
-        return;
-      }
+      if (botSrc) { target.appendChild(makeImgEl(botSrc, false)); return; }
       if (/stockfish|engine|fairy|maia/.test(low)) {
         var sp = document.createElement("span");
         sp.className = "jc-eng-bolt";
@@ -8219,9 +8457,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         target.appendChild(sp);
         return;
       }
-      target.appendChild(makeImgEl(FULL_LOGO, true));
+      target.appendChild(makeImgEl(getSavedAvatar(), false));
     }
-
     fillOne("modal-p1-card", "modal-p1-icon", wName, true);
     fillOne("modal-p2-card", "modal-p2-icon", bName, false);
   }
@@ -8232,39 +8469,39 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     return '<span class="jc-odo-window"><span class="jc-odo-reel ' + (speedCls || "") + '">' + digits + '</span></span>';
   }
 
-  var BADGES_8 = [
-    { key: "brilliant",  lbl: "Brilliant",  sym: "!!",        col: "#1baca6", spd: "slow" },
-    { key: "great",      lbl: "Great",      sym: "!",         col: "#5c8bb0", spd: "fast" },
-    { key: "best",       lbl: "Best",       sym: "&#9733;",   col: "#96bc4b", spd: ""     },
-    { key: "book",       lbl: "Book",       sym: "&#128214;", col: "#a88865", spd: "slow" },
-    { key: "inaccuracy", lbl: "Inaccuracy", sym: "?!",        col: "#f0c15c", spd: "fast" },
-    { key: "mistake",    lbl: "Mistake",    sym: "?",         col: "#e6912c", spd: ""     },
-    { key: "miss",       lbl: "Miss",       sym: "&#10005;",  col: "#ee6b5b", spd: "slow" },
-    { key: "blunder",    lbl: "Blunder",    sym: "??",        col: "#ca3431", spd: "fast" }
-  ];
-
   function ensureCoachBoxContainer(modal) {
     var box = document.getElementById("jc-go-coach-box");
     if (box) return box;
     box = document.createElement("div");
     box.id = "jc-go-coach-box";
-
     var eloBanner = document.getElementById("modal-elo-change-banner");
     var vsBox = modal.querySelector(".vs-container") || modal.querySelector(".jc-cc-go-vs");
     var anchor = eloBanner || vsBox;
-    if (anchor && anchor.parentNode) {
-      anchor.parentNode.insertBefore(box, anchor.nextSibling);
-    } else {
-      var content = modal.querySelector(".modal-content") || modal;
-      content.appendChild(box);
-    }
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor.nextSibling);
+    else (modal.querySelector(".modal-content") || modal).appendChild(box);
     return box;
+  }
+
+  function pickSmart3Pills(c) {
+    var p1 = (c.brilliant || 0) > 0
+      ? { lbl: "Brilliant", sym: "!!", col: "#1baca6", n: c.brilliant }
+      : ((c.great || 0) > 0
+          ? { lbl: "Great", sym: "!", col: "#5c8bb0", n: c.great }
+          : { lbl: "Excellent", sym: "&#10003;", col: "#81b64c", n: c.excellent || 0 });
+    var p2 = { lbl: "Best", sym: "&#9733;", col: "#96bc4b", n: c.best || 0 };
+    var p3 = (c.blunder || 0) > 0
+      ? { lbl: "Blunder", sym: "??", col: "#ca3431", n: c.blunder }
+      : ((c.mistake || 0) > 0
+          ? { lbl: "Mistake", sym: "?", col: "#e6912c", n: c.mistake }
+          : ((c.inaccuracy || 0) > 0
+              ? { lbl: "Inaccuracy", sym: "?!", col: "#f0c15c", n: c.inaccuracy }
+              : { lbl: "Book", sym: "&#128214;", col: "#a88865", n: c.book || 0 }));
+    return [p1, p2, p3];
   }
 
   function renderGameOverBox(isFinalReady, summaryObj) {
     var modal = document.getElementById("game-modal");
     if (!modal) return;
-
     syncGameOverAvatars();
     var box = ensureCoachBoxContainer(modal);
     var p1Acc = document.getElementById("modal-p1-acc");
@@ -8273,29 +8510,22 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (!isFinalReady) {
       if (p1Acc) p1Acc.innerHTML = odoReelHtml("fast") + odoReelHtml("slow") + "%";
       if (p2Acc) p2Acc.innerHTML = odoReelHtml("slow") + odoReelHtml("fast") + "%";
-
-      var odoPills = "";
-      for (var i = 0; i < BADGES_8.length; i++) {
-        var b = BADGES_8[i];
-        odoPills +=
-          '<div class="jc-go-mpill">' +
-            '<div class="jc-go-mpill-top" style="color:' + b.col + ';"><span>' + b.sym + '</span>' + odoReelHtml(b.spd) + '</div>' +
-            '<div class="jc-go-mpill-lbl">' + b.lbl + '</div>' +
-          '</div>';
-      }
-
       box.innerHTML =
         '<div class="jc-go-coach-row">' +
           '<div class="jc-go-coach-avatar" id="jc-go-coach-av-slot"></div>' +
-          '<div class="jc-go-coach-speech">Analyzing every move... Calculating real Accuracy, Brilliants, Book moves &amp; Mistakes!</div>' +
+          '<div class="jc-go-coach-speech">Analyzing your game... Calculating real Accuracy &amp; key highlights!</div>' +
         '</div>' +
         '<div id="jc-go-prog-wrap">' +
           '<div class="jc-go-prog-top"><span id="jc-go-prog-label">Analyzing game...</span><span id="jc-go-prog-pct" style="color:#81b64c;">5%</span></div>' +
           '<div class="jc-go-prog-track"><div id="jc-go-prog-fill" style="width:5%;"></div></div>' +
         '</div>' +
-        '<div class="jc-go-move-grid8">' + odoPills + '</div>';
+        '<div class="jc-go-move-grid3">' +
+          '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:#1baca6;"><span>!!</span>' + odoReelHtml("slow") + '</div><div class="jc-go-mpill-lbl">Highlight</div></div>' +
+          '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:#96bc4b;"><span>&#9733;</span>' + odoReelHtml("fast") + '</div><div class="jc-go-mpill-lbl">Best</div></div>' +
+          '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:#e6912c;"><span>?</span>' + odoReelHtml("") + '</div><div class="jc-go-mpill-lbl">Errors</div></div>' +
+        '</div>';
       var avSlot = document.getElementById("jc-go-coach-av-slot");
-      if (avSlot) avSlot.appendChild(makeImgEl(FULL_LOGO, true));
+      if (avSlot) avSlot.appendChild(makeImgEl(FULL_COACH_LOGO, true));
       return;
     }
 
@@ -8311,44 +8541,36 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
     var wC = (summaryObj && summaryObj.white && summaryObj.white.counts) || {};
     var bC = (summaryObj && summaryObj.black && summaryObj.black.counts) || {};
-    var myC = (pCol === "w") ? wC : bC;
+    var winner = (typeof gameEndEffect !== "undefined" && gameEndEffect) ? gameEndEffect.winner : null;
+    var focusCounts = isHumanGame ? ((pCol === "w") ? wC : bC) : ((winner === "b") ? bC : wC);
+    var pills = pickSmart3Pills(focusCounts);
 
     var pillsHtml = "";
-    for (var j = 0; j < BADGES_8.length; j++) {
-      var item = BADGES_8[j];
-      var wv = wC[item.key] || 0;
-      var bv = bC[item.key] || 0;
-      var valDisplay = isHumanGame
-        ? String(myC[item.key] || 0)
-        : ('<span class="jc-go-wb-split">' + wv + '/' + bv + '</span>');
-      var hasAny = isHumanGame ? ((myC[item.key] || 0) > 0) : ((wv + bv) > 0);
+    for (var i = 0; i < pills.length; i++) {
+      var p = pills[i];
       pillsHtml +=
-        '<div class="jc-go-mpill' + (hasAny ? ' has-hits' : '') + '">' +
-          '<div class="jc-go-mpill-top" style="color:' + item.col + ';"><span>' + item.sym + '</span><span>' + valDisplay + '</span></div>' +
-          '<div class="jc-go-mpill-lbl">' + item.lbl + '</div>' +
+        '<div class="jc-go-mpill' + (p.n > 0 ? ' has-hits' : '') + '">' +
+          '<div class="jc-go-mpill-top" style="color:' + p.col + ';"><span>' + p.sym + '</span><span>' + p.n + '</span></div>' +
+          '<div class="jc-go-mpill-lbl">' + p.lbl + '</div>' +
         '</div>';
     }
 
-    var winner = (typeof gameEndEffect !== "undefined" && gameEndEffect) ? gameEndEffect.winner : null;
-    var totBril = (wC.brilliant || 0) + (bC.brilliant || 0);
     var opTxt = ((document.getElementById("opening-bar") || {}).textContent || "").replace(/^[A-E]\d{2}:\s*/, "").trim();
     var opNote = (opTxt && opTxt.toLowerCase() !== "starting position") ? (" in the " + opTxt.split(",")[0]) : "";
+    var myAcc = (pCol === "w") ? wAccVal : bAccVal;
     var msg = "";
     if (!isHumanGame) {
-      if (winner === "w") msg = wName + " defeated " + bName + opNote + " (" + wAccVal + "% vs " + bAccVal + "%)" + (totBril ? (" with " + totBril + " Brilliant move" + (totBril > 1 ? "s" : "") + "!") : "!");
-      else if (winner === "b") msg = bName + " defeated " + wName + opNote + " (" + bAccVal + "% vs " + wAccVal + "%)" + (totBril ? (" with " + totBril + " Brilliant move" + (totBril > 1 ? "s" : "") + "!") : "!");
-      else msg = "Tight battle" + opNote + " - " + wName + " (" + wAccVal + "%) vs " + bName + " (" + bAccVal + "%)" + (totBril ? (" featuring " + totBril + " Brilliant move!") : " ended in a draw.");
+      if (winner === "w") msg = wName + " defeated " + bName + opNote + " (" + wAccVal + "% vs " + bAccVal + "%). Tap Game Review to inspect every turning point!";
+      else if (winner === "b") msg = bName + " defeated " + wName + opNote + " (" + bAccVal + "% vs " + wAccVal + "%). Tap Game Review to inspect every turning point!";
+      else msg = "Close draw" + opNote + " between " + wName + " (" + wAccVal + "%) and " + bName + " (" + bAccVal + "%).";
     } else if (winner === "draw") {
-      msg = "Hard-fought draw" + opNote + " at " + (pCol === "w" ? wAccVal : bAccVal) + "% accuracy! Tap Game Review to inspect the key moments.";
+      msg = "Hard-fought draw" + opNote + " at " + myAcc + "% accuracy. Open Game Review to see where you could push for a win!";
     } else if (winner === pCol) {
-      var myAcc = (pCol === "w") ? wAccVal : bAccVal;
-      if ((myC.brilliant || 0) > 0) msg = "Superb win" + opNote + "! " + myAcc + "% accuracy with " + myC.brilliant + " Brilliant move" + (myC.brilliant > 1 ? "s" : "") + "!";
-      else if (myAcc >= 85) msg = "Clinical victory" + opNote + " at " + myAcc + "% accuracy - " + (myC.best || 0) + " Best moves!";
-      else msg = "Nice victory" + opNote + " (" + myAcc + "% accuracy)! Check Game Review to polish the " + ((myC.blunder || 0) + (myC.mistake || 0)) + " tricky spots.";
+      if ((focusCounts.brilliant || 0) > 0) msg = "Brilliant win" + opNote + "! You played at " + myAcc + "% accuracy with " + focusCounts.brilliant + " Brilliant shot" + (focusCounts.brilliant > 1 ? "s" : "") + "!";
+      else msg = "Great win" + opNote + " at " + myAcc + "% accuracy (" + (focusCounts.best || 0) + " Best moves)! Tap Game Review to see the full breakdown.";
     } else {
-      var myAccL = (pCol === "w") ? wAccVal : bAccVal;
-      if ((myC.blunder || 0) > 0) msg = "Tough battle" + opNote + " (" + myAccL + "% accuracy) - " + myC.blunder + " blunder" + (myC.blunder > 1 ? "s" : "") + " decided it. Tap Game Review to fix them!";
-      else msg = "Well fought" + opNote + " at " + myAccL + "% accuracy - tap Game Review to see the exact turning point.";
+      if ((focusCounts.blunder || 0) > 0) msg = "Tough battle" + opNote + " (" + myAcc + "% accuracy) - " + focusCounts.blunder + " blunder" + (focusCounts.blunder > 1 ? "s" : "") + " decided it. Tap Game Review to learn why!";
+      else msg = "Good fight" + opNote + " at " + myAcc + "% accuracy. Tap Game Review to inspect the key moments.";
     }
 
     box.innerHTML =
@@ -8356,10 +8578,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         '<div class="jc-go-coach-avatar" id="jc-go-coach-av-slot"></div>' +
         '<div class="jc-go-coach-speech">' + msg + '</div>' +
       '</div>' +
-      '<div class="jc-go-move-grid8">' + pillsHtml + '</div>' +
-      (!isHumanGame ? '<div style="font-size:9.5px;color:#8a867e;text-align:center;">Counts shown as White / Black</div>' : '');
+      '<div class="jc-go-move-grid3">' + pillsHtml + '</div>';
     var avSlot2 = document.getElementById("jc-go-coach-av-slot");
-    if (avSlot2) avSlot2.appendChild(makeImgEl(FULL_LOGO, true));
+    if (avSlot2) avSlot2.appendChild(makeImgEl(FULL_COACH_LOGO, true));
   }
 
   window.jcUpdateGameOverScanProgress = function (pct, doneMoves, totalMoves) {
@@ -8382,7 +8603,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   function onGameModalBecameVisible() {
     window._jcGameOverAwaitScan = true;
     renderGameOverBox(false, null);
-
     setTimeout(function () {
       var gm = document.getElementById("game-modal");
       if (!gm || gm.style.display === "none") return;
@@ -8403,16 +8623,41 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }, 220);
   }
 
-  function bootV14() {
-    upgradeClockSvgHands();
-    setInterval(upgradeClockSvgHands, 800);
+  function enhanceJcxDrawerControls() {
+    var jcx = document.getElementById("jcx");
+    if (!jcx || jcx.style.display === "none") return;
+    var topBar = jcx.firstElementChild;
+    if (!topBar || topBar.querySelector("#jc-jcx-peek-btn")) return;
+    var pBtn = document.createElement("button");
+    pBtn.id = "jc-jcx-peek-btn";
+    pBtn.type = "button";
+    pBtn.textContent = "Board";
+    pBtn.onclick = function () {
+      if (jcx.classList.contains("jc-jcx-peek")) {
+        jcx.classList.remove("jc-jcx-peek");
+        pBtn.textContent = "Board";
+      } else {
+        jcx.classList.add("jc-jcx-peek");
+        pBtn.textContent = "Show Text";
+      }
+    };
+    topBar.appendChild(pBtn);
+  }
 
-    var crowns = document.querySelectorAll(".jc-brand-crown");
-    for (var i = 0; i < crowns.length; i++) crowns[i].remove();
+  function bootV15() {
+    upgradeClockSvgHands();
+    mountSidebarProfileCard();
+    wireProfileModalEvents();
+    applyPlayerProfileEverywhere();
+    setInterval(function () {
+      upgradeClockSvgHands();
+      applyPlayerProfileEverywhere();
+      enhanceJcxDrawerControls();
+    }, 650);
 
     var gm = document.getElementById("game-modal");
-    if (gm && !gm.getAttribute("data-jc-v14-obs")) {
-      gm.setAttribute("data-jc-v14-obs", "1");
+    if (gm && !gm.getAttribute("data-jc-v15-obs")) {
+      gm.setAttribute("data-jc-v15-obs", "1");
       var wasOpen = (gm.style.display && gm.style.display !== "none");
       new MutationObserver(function () {
         var nowOpen = (gm.style.display && gm.style.display !== "none");
@@ -8421,17 +8666,19 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       }).observe(gm, { attributes: true, attributeFilter: ["style", "class"] });
     }
 
-    if (typeof window.startGame === "function" && !window.startGame._jcV14Clk) {
+    if (typeof window.startGame === "function" && !window.startGame._jcV15Clk) {
       var origSG = window.startGame;
       window.startGame = function () {
         resetClockHandsForNewGame();
         window._jcGameOverAwaitScan = false;
-        return origSG.apply(this, arguments);
+        var res = origSG.apply(this, arguments);
+        setTimeout(applyPlayerProfileEverywhere, 120);
+        return res;
       };
-      window.startGame._jcV14Clk = true;
+      window.startGame._jcV15Clk = true;
     }
 
-    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV14Odo) {
+    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV15Odo) {
       var origApply = window.applyKundliClassifierSummary;
       window.applyKundliClassifierSummary = function (summary) {
         var r = origApply.apply(this, arguments);
@@ -8448,18 +8695,15 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         }
         return r;
       };
-      window.applyKundliClassifierSummary._jcV14Odo = true;
+      window.applyKundliClassifierSummary._jcV15Odo = true;
     }
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootV14);
-  } else {
-    bootV14();
-  }
-  window.addEventListener("load", bootV14);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV15);
+  else bootV15();
+  window.addEventListener("load", bootV15);
 })();
 </script>
-<!-- END_JC_V14_MASTER_GAMEOVER_AND_CLEAN_BARS -->
+<!-- END_JC_V15_PROFILE_AND_3PILLS_GAMEOVER -->
 </body>
 </html>
