@@ -1605,7 +1605,7 @@ window.runFullPgnStockfishScan = function(opts) {
     if (isNaN(scanDepth) || scanDepth < 8) scanDepth = 14;
 
     var modeSel = document.getElementById('jc-deep-engine-mode');
-    var engMode = modeSel ? modeSel.value : 'cloud';
+    var engMode = opts.forceMode ? opts.forceMode : (modeSel ? modeSel.value : 'cloud');
     var activeMode = engMode;
     var smartChk = document.getElementById('jc-smart-analysis-toggle');
     var smartOn = smartChk ? (smartChk.checked ? 1 : 0) : 1;
@@ -1651,7 +1651,7 @@ window.runFullPgnStockfishScan = function(opts) {
         if (progTxt) progTxt.innerText = 'Live Analysis ' + (idx + 1) + '/' + total + ' (' + pct + '%) • ' + lastSrc + ' (D' + lastDepth + tierBadge + ')';
         if (progFill) progFill.style.width = pct + '%';
 
-        var stepTime = (activeMode === 'local_fast') ? 3.5 : 4.5;
+        var stepTime = (opts.autoSilent || activeMode === 'local_fast') ? 0.35 : 4.5;
         var prevCpParam = (idx > 0 && gameHistory[idx - 1] && gameHistory[idx - 1].cp !== undefined) ? gameHistory[idx - 1].cp : '';
 
         $.ajax({
@@ -1958,7 +1958,7 @@ window.addEventListener('load', function() {
                 if (window.gameMode !== 'archive' && Array.isArray(window.gameHistory) && window.gameHistory.length > 2) {
                     setTimeout(function() {
                         if (!window._jcScanInProgress && window.gameMode !== 'archive' && typeof window.runFullPgnStockfishScan === 'function') {
-                            window.runFullPgnStockfishScan({ autoSilent: true, depth: 14 });
+                            window.runFullPgnStockfishScan({ autoSilent: true, depth: 8, forceMode: 'local_fast' });
                         }
                     }, 1200);
                 }

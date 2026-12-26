@@ -1432,7 +1432,7 @@
             var bveBot = ChessisState.botsMap[ChessisState.bveBotId] || getActiveBot();
             var depthVal = parseInt((byId("setup-depth-slider") || {}).value, 10) || 16;
             var botDisp = bveBot ? (bveBot.name + " (" + bveBot.elo + " ELO)") : "Chessis Bot";
-            var engDisp = (ChessisState.bveEngineCfg.name || "Stockfish") + " [D" + depthVal + "]";
+            var engDisp = (ChessisState.bveEngineCfg.name || "Stockfish");
             var wDisp = (ChessisState.bveBotSide === "w") ? botDisp : engDisp;
             var bDisp = (ChessisState.bveBotSide === "w") ? engDisp : botDisp;
 

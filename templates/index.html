@@ -1339,7 +1339,7 @@
     <script src="/static/js/chess.min.js"></script>
     <script src="/static/mod_core.js?v=pc32r12"></script>
     <script src="/static/mod_openings.js?v=pc32r5"></script>
-    <script src="/static/mod_analysis.js?v=pc32r17"></script>
+    <script src="/static/mod_analysis.js?v=pc32r18"></script>
     <script src="/static/mod_drawing.js?v=pc32r5"></script>
     <script src="/static/mod_extras.js?v=pc32r15"></script>
     <script src="/static/mod_share_vault.js?v=pc32r16"></script>
@@ -2014,8 +2014,8 @@
                     let bCfg = parseSetupEngineVal((document.getElementById('setup-black-engine') || {}).value);
                     window.whiteEngineCfg = wCfg;
                     window.blackEngineCfg = bCfg;
-                    whiteVal = `${wCfg.name} [D${depthVal}]`;
-                    blackVal = `${bCfg.name} [D${depthVal}]`;
+                    whiteVal = `${wCfg.name}`;
+                    blackVal = `${bCfg.name}`;
                     bottomLabelVal = "White"; bottomNameVal = whiteVal;
                     topLabelVal = "Black"; topNameVal = blackVal;
                     window.currentBoardOrientation = 'w';
@@ -2212,7 +2212,7 @@
         </div>
     </div>
 
-    <script src="/static/chessis_bot_ui.js?v=chessis54"></script>
+    <script src="/static/chessis_bot_ui.js?v=chessis55"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
     <script src="/static/mod_native_tactics.js?v=1215"></script>
     <script src="/static/mod_move_timing.js?v=15"></script>
@@ -7922,38 +7922,54 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 </script>
 <!-- END_JC_V10_DESKTOP_TACTICS_HEADER_AND_GRID -->
 
-<!-- JC_V11_CREATIVE_BRAND_AND_COACH_POPUP -->
-<style id="jc-v11-css">
+
+
+<!-- JC_V12_CLEAN_LOGO_AND_ODOMETER_GAMEOVER -->
+<style id="jc-v12-css">
+  .app-logo, .app-logo.jc-brand-wrap {
+    display: inline-flex !important; align-items: center !important;
+    gap: 5px !important; line-height: 1 !important; padding: 0 !important;
+  }
   .jc-brand-logo {
-    height: 34px !important; width: auto !important; max-width: 36px !important;
-    image-rendering: -webkit-optimize-contrast !important;
-    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.58)) !important;
+    height: 32px !important; width: auto !important; max-width: 34px !important;
+    align-self: center !important; transform: translateY(-1px) !important;
+    object-fit: contain !important; image-rendering: -webkit-optimize-contrast !important;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55)) !important;
   }
-  .app-logo.jc-brand-wrap > span { position: relative !important; padding-top: 2px !important; }
+  .app-logo.jc-brand-wrap > span {
+    display: inline-flex !important; flex-direction: column !important;
+    align-items: center !important; justify-content: center !important;
+    text-align: center !important; gap: 2px !important; padding: 0 !important;
+    font-family: "Arial Black", "Roboto Condensed", "Segoe UI", system-ui, sans-serif !important;
+    font-size: 16.5px !important; font-weight: 900 !important; letter-spacing: 0.6px !important;
+    line-height: 0.92 !important; color: #ffffff !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5) !important;
+  }
   .app-logo.jc-brand-wrap > span > b {
-    position: relative !important; padding-bottom: 2px !important;
-    letter-spacing: 3.6px !important; padding-left: 3.6px !important;
+    display: block !important; width: 100% !important; text-align: center !important;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif !important;
+    font-size: 9.5px !important; font-weight: 900 !important;
+    letter-spacing: 3.4px !important; padding-left: 3.4px !important; padding-bottom: 0 !important;
+    line-height: 1.0 !important; color: #81b64c !important; margin: 0 !important;
   }
-  .app-logo.jc-brand-wrap > span > b::after {
-    content: "" !important; display: block !important; height: 1.5px !important; width: 82% !important;
-    margin: 2px auto 0 auto !important; border-radius: 2px !important;
-    background: linear-gradient(90deg, transparent 0%, #81b64c 30%, #f0c15c 50%, #81b64c 70%, transparent 100%) !important;
-  }
-  .jc-brand-crown {
-    display: inline-block; font-size: 9px; color: #f0c15c; margin-left: 2px;
-    vertical-align: top; transform: translateY(-2px); text-shadow: 0 1px 3px rgba(240, 193, 92, 0.45);
-  }
+  .app-logo.jc-brand-wrap > span > b::after { display: none !important; content: none !important; }
+  .jc-brand-crown { display: none !important; }
+
+  .jc-cc-go-avatar { overflow: hidden !important; padding: 0 !important; }
+  .jc-cc-go-avatar img { width: 100% !important; height: 100% !important; object-fit: cover !important; display: block !important; }
+  .jc-cc-go-avatar .jc-eng-bolt { font-size: 26px; color: #f0c15c; text-shadow: 0 0 8px rgba(240, 193, 92, 0.5); }
+
   #jc-go-coach-box { margin: 0 14px 12px 14px; display: flex; flex-direction: column; gap: 8px; }
   .jc-go-coach-row { display: flex; align-items: center; gap: 9px; }
   .jc-go-coach-avatar {
-    width: 42px; height: 42px; border-radius: 10px; background: #1d2418;
+    width: 44px; height: 44px; border-radius: 10px; background: #1d2418;
     border: 1.5px solid #81b64c; display: flex; align-items: center; justify-content: center;
     flex-shrink: 0; overflow: hidden; padding: 3px; box-sizing: border-box;
   }
   .jc-go-coach-avatar img { width: 100%; height: 100%; object-fit: contain; }
   .jc-go-coach-speech {
     flex: 1; background: #f4f2ec; color: #1c1b18; border-radius: 10px; padding: 8px 10px;
-    font-size: 11.5px; font-weight: 700; line-height: 1.35; text-align: left;
+    font-size: 11.5px; font-weight: 700; line-height: 1.38; text-align: left;
     position: relative; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
   }
   .jc-go-coach-speech::before {
@@ -7962,31 +7978,76 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
   .jc-go-move-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .jc-go-mpill {
-    background: #1f1d1a; border: 1px solid #383531; border-radius: 8px;
-    padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    background: #1f1d1a; border: 1px solid #383531; border-radius: 9px;
+    padding: 7px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px;
   }
-  .jc-go-mpill-top { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 900; }
+  .jc-go-mpill-top {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 14px; font-weight: 900; height: 20px; overflow: hidden;
+  }
   .jc-go-mpill-lbl { font-size: 10px; font-weight: 700; color: #aba8a0; }
+
+  .jc-odo-window { display: inline-block; height: 18px; line-height: 18px; overflow: hidden; vertical-align: middle; }
+  @keyframes jcOdoSpin { 0% { transform: translateY(0); } 100% { transform: translateY(-180px); } }
+  .jc-odo-reel { display: flex; flex-direction: column; animation: jcOdoSpin 0.85s linear infinite; }
+  .jc-odo-reel.slow { animation-duration: 1.15s; }
+  .jc-odo-reel.fast { animation-duration: 0.65s; }
+  .jc-odo-reel span { display: block; height: 18px; line-height: 18px; text-align: center; }
+  @keyframes jcDotPulse { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+  .jc-ana-dots span { animation: jcDotPulse 1.2s infinite; }
+  .jc-ana-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .jc-ana-dots span:nth-child(3) { animation-delay: 0.4s; }
 </style>
-<script id="jc-v11-js">
+<script id="jc-v12-js">
 (function () {
-  function addBrandCrown() {
-    document.querySelectorAll(".app-logo.jc-brand-wrap > span").forEach(function (sp) {
-      if (sp.querySelector(".jc-brand-crown")) return;
-      var firstNode = sp.firstChild;
-      if (firstNode && firstNode.nodeType === 3 && firstNode.nodeValue.indexOf("JOHNNY") !== -1) {
-        var wrap = document.createElement("span");
-        wrap.style.cssText = "display:inline-flex;align-items:flex-start;";
-        wrap.innerHTML = 'JOHNNY<span class="jc-brand-crown">&#9819;</span>';
-        sp.replaceChild(wrap, firstNode);
+  function findBotAvatarByName(nameStr) {
+    var clean = String(nameStr || "").replace(/\([^)]*\)/g, "").replace(/\[[^\]]*\]/g, "").replace(/[^a-zA-Z0-9\s-]/g, " ").trim().toLowerCase();
+    var bots = (window.ChessisState && Array.isArray(window.ChessisState.botsList)) ? window.ChessisState.botsList : [];
+    for (var i = 0; i < bots.length; i++) {
+      var bn = String(bots[i].name || "").trim().toLowerCase();
+      if (bn && (clean === bn || clean.indexOf(bn) === 0 || clean.indexOf(bn) !== -1)) {
+        return "/bundle/assets/" + bots[i].svg;
       }
-    });
+    }
+    return "";
   }
 
-  function updateGameOverCoachBubble() {
+  function syncGameOverAvatars() {
+    var wName = (document.getElementById("modal-p1-text") || {}).textContent || (typeof getWhiteDisplayName === "function" ? getWhiteDisplayName() : "White");
+    var bName = (document.getElementById("modal-p2-text") || {}).textContent || (typeof getBlackDisplayName === "function" ? getBlackDisplayName() : "Black");
+    function fillAvatar(cardId, nameStr) {
+      var card = document.getElementById(cardId);
+      if (!card) return;
+      var av = card.querySelector(".jc-cc-go-avatar");
+      if (!av) return;
+      var low = String(nameStr || "").toLowerCase();
+      var botSrc = findBotAvatarByName(nameStr);
+      if (botSrc) {
+        av.innerHTML = '<img src="' + botSrc + '" alt="' + nameStr.replace(/"/g, "") + '">';
+        return;
+      }
+      if (/stockfish|engine|fairy|maia/.test(low)) {
+        av.innerHTML = '<span class="jc-eng-bolt">&#9889;</span>';
+        return;
+      }
+      av.innerHTML = '<img src="/static/img/johnny_logo_head.png?v=12" style="padding:5px;object-fit:contain;box-sizing:border-box;" alt="Player">';
+    }
+    fillAvatar("modal-p1-card", wName);
+    fillAvatar("modal-p2-card", bName);
+  }
+
+  function odoReelHtml(speedCls) {
+    var digits = "";
+    for (var d = 0; d <= 10; d++) digits += "<span>" + (d % 10) + "</span>";
+    return '<span class="jc-odo-window"><span class="jc-odo-reel ' + (speedCls || "") + '">' + digits + '</span></span>';
+  }
+
+  function renderGameOverBox(isFinalReady, summaryObj) {
     var modal = document.getElementById("game-modal");
     var eloBanner = document.getElementById("modal-elo-change-banner");
     if (!modal || !eloBanner || !eloBanner.parentNode) return;
+
+    syncGameOverAvatars();
 
     var box = document.getElementById("jc-go-coach-box");
     if (!box) {
@@ -7995,75 +8056,109 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       eloBanner.parentNode.insertBefore(box, eloBanner.nextSibling);
     }
 
-    var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
-    var counts = { brilliant: 0, great: 0, best: 0, excellent: 0, blunder: 0, mistake: 0 };
-    if (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) {
-      for (var i = 1; i < gameHistory.length; i++) {
-        var r = gameHistory[i];
-        if (!r || !r.moveObj || !r.classification) continue;
-        if (typeof gameMode !== "undefined" && gameMode === "pvb" && r.moveObj.color !== pCol) continue;
-        var k = r.classification.key || "";
-        if (counts[k] !== undefined) counts[k]++;
-      }
+    var p1Acc = document.getElementById("modal-p1-acc");
+    var p2Acc = document.getElementById("modal-p2-acc");
+
+    if (!isFinalReady) {
+      if (p1Acc) p1Acc.innerHTML = odoReelHtml("fast") + odoReelHtml("slow") + "%";
+      if (p2Acc) p2Acc.innerHTML = odoReelHtml("slow") + odoReelHtml("fast") + "%";
+
+      box.innerHTML =
+        '<div class="jc-go-coach-row">' +
+          '<div class="jc-go-coach-avatar"><img src="/static/img/johnny_logo_head.png?v=12" alt="Coach"></div>' +
+          '<div class="jc-go-coach-speech">Analyzing game moves<span class="jc-ana-dots"><span>.</span><span>.</span><span>.</span></span> Calculating real accuracy &amp; key tactics!</div>' +
+        '</div>' +
+        '<div class="jc-go-move-pills">' +
+          '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:#5c8bb0;"><span>!</span>' + odoReelHtml("slow") + '</div><div class="jc-go-mpill-lbl">Great</div></div>' +
+          '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:#96bc4b;"><span>&#9733;</span>' + odoReelHtml("fast") + '</div><div class="jc-go-mpill-lbl">Best</div></div>' +
+          '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:#81b64c;"><span>&#10003;</span>' + odoReelHtml("") + '</div><div class="jc-go-mpill-lbl">Excellent</div></div>' +
+        '</div>';
+      return;
     }
+
+    var gm = (typeof gameMode !== "undefined") ? String(gameMode) : "pvb";
+    var isHumanGame = (gm === "pvb" || gm === "pvb_unrated");
+    var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
+    var wName = ((document.getElementById("modal-p1-text") || {}).textContent || "White").replace(/\([^)]*\)/g, "").trim();
+    var bName = ((document.getElementById("modal-p2-text") || {}).textContent || "Black").replace(/\([^)]*\)/g, "").trim();
+    var wAccVal = (summaryObj && summaryObj.white) ? summaryObj.white.accuracy : (matchAccuracyData ? matchAccuracyData.wAcc : "--");
+    var bAccVal = (summaryObj && summaryObj.black) ? summaryObj.black.accuracy : (matchAccuracyData ? matchAccuracyData.bAcc : "--");
+    if (p1Acc && wAccVal !== "--") p1Acc.textContent = wAccVal + "%";
+    if (p2Acc && bAccVal !== "--") p2Acc.textContent = bAccVal + "%";
 
     var winner = (typeof gameEndEffect !== "undefined" && gameEndEffect) ? gameEndEffect.winner : null;
-    var msg = "Good game! Let's review the key turning points together.";
-    if (winner === "draw") {
-      msg = "A hard-fought draw! Let's check where either side could have pushed for a win.";
-    } else if (winner && winner === pCol) {
-      if (counts.brilliant > 0) msg = "Brilliant tactics! You spotted the winning shot and closed it out. Let's review it!";
-      else msg = "You saw a winning chance and took it! Let's look at your game together.";
-    } else if (winner) {
-      if (counts.blunder > 0) msg = "Tough battle - one or two sharp moments turned the game. Let's inspect them together!";
-      else msg = "Well fought! Let's review the critical moments so you come back stronger.";
+    var sideForPills = isHumanGame ? pCol : (winner === "b" ? "b" : "w");
+    var cSide = (summaryObj && summaryObj[sideForPills === "w" ? "white" : "black"] && summaryObj[sideForPills === "w" ? "white" : "black"].counts) || {};
+    var nBril = cSide.brilliant || 0;
+    var nGreat = cSide.great || 0;
+    var nBest = cSide.best || 0;
+    var nExc = cSide.excellent || 0;
+    var nBlun = cSide.blunder || 0;
+    var nMist = cSide.mistake || 0;
+
+    var opTxt = ((document.getElementById("opening-bar") || {}).textContent || "").replace(/^[A-E]\d{2}:\s*/, "").trim();
+    var opNote = (opTxt && opTxt.toLowerCase() !== "starting position") ? (" in the " + opTxt.split(",")[0]) : "";
+    var msg = "";
+    if (!isHumanGame) {
+      if (winner === "w") msg = wName + " outplayed " + bName + opNote + " with " + wAccVal + "% accuracy" + (nBril ? (" and " + nBril + " brilliant shot" + (nBril > 1 ? "s" : "") + "!") : "!");
+      else if (winner === "b") msg = bName + " overpowered " + wName + opNote + " at " + bAccVal + "% accuracy" + (nBril ? (" with " + nBril + " brilliant move" + (nBril > 1 ? "s" : "") + "!") : "!");
+      else msg = "Tight battle" + opNote + " - " + wName + " (" + wAccVal + "%) vs " + bName + " (" + bAccVal + "%) ended in a draw.";
+    } else if (winner === "draw") {
+      msg = "Close draw" + opNote + " at " + (pCol === "w" ? wAccVal : bAccVal) + "% accuracy. Check Game Review to spot winning chances!";
+    } else if (winner === pCol) {
+      var myAcc = (pCol === "w") ? wAccVal : bAccVal;
+      if (nBril > 0) msg = "Outstanding win" + opNote + "! " + myAcc + "% accuracy with " + nBril + " Brilliant move" + (nBril > 1 ? "s" : "") + "!";
+      else if (myAcc >= 85) msg = "Clinical victory" + opNote + " at " + myAcc + "% accuracy - " + nBest + " Best moves!";
+      else msg = "Nice win" + opNote + " (" + myAcc + "% accuracy)! Review the " + (nBlun + nMist) + " tricky spot" + ((nBlun + nMist) === 1 ? "" : "s") + " to get sharper.";
+    } else {
+      var myAccL = (pCol === "w") ? wAccVal : bAccVal;
+      if (nBlun > 0) msg = "Tough game" + opNote + " (" + myAccL + "% accuracy) - " + nBlun + " blunder" + (nBlun > 1 ? "s" : "") + " shifted the balance. Tap Game Review to fix them!";
+      else if (nMist > 0) msg = "Good fight" + opNote + " at " + myAccL + "% accuracy! " + nMist + " mistake" + (nMist > 1 ? "s" : "") + " gave the edge away.";
+      else msg = "Solid fight" + opNote + " at " + myAccL + "% accuracy - tap Game Review to see the exact turning point.";
     }
 
-    var p1 = counts.brilliant > 0
-      ? { n: counts.brilliant, lbl: "Brilliant", col: "#1baca6", sym: "!!" }
-      : { n: counts.great, lbl: "Great", col: "#5c8bb0", sym: "!" };
-    var p2 = { n: counts.best, lbl: "Best", col: "#96bc4b", sym: "&#9733;" };
-    var p3 = { n: counts.excellent, lbl: "Excellent", col: "#81b64c", sym: "&#10003;" };
+    var p1 = nBril > 0
+      ? { n: nBril, lbl: "Brilliant", col: "#1baca6", sym: "!!" }
+      : { n: nGreat, lbl: "Great", col: "#5c8bb0", sym: "!" };
 
     box.innerHTML =
       '<div class="jc-go-coach-row">' +
-        '<div class="jc-go-coach-avatar"><img src="/static/img/johnny_logo_head.png?v=11" alt="Coach"></div>' +
+        '<div class="jc-go-coach-avatar"><img src="/static/img/johnny_logo_head.png?v=12" alt="Coach"></div>' +
         '<div class="jc-go-coach-speech">' + msg + '</div>' +
       '</div>' +
       '<div class="jc-go-move-pills">' +
         '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:' + p1.col + ';"><span>' + p1.sym + '</span><span>' + p1.n + '</span></div><div class="jc-go-mpill-lbl">' + p1.lbl + '</div></div>' +
-        '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:' + p2.col + ';"><span>' + p2.sym + '</span><span>' + p2.n + '</span></div><div class="jc-go-mpill-lbl">' + p2.lbl + '</div></div>' +
-        '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:' + p3.col + ';"><span>' + p3.sym + '</span><span>' + p3.n + '</span></div><div class="jc-go-mpill-lbl">' + p3.lbl + '</div></div>' +
+        '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:#96bc4b;"><span>&#9733;</span><span>' + nBest + '</span></div><div class="jc-go-mpill-lbl">Best</div></div>' +
+        '<div class="jc-go-mpill"><div class="jc-go-mpill-top" style="color:#81b64c;"><span>&#10003;</span><span>' + nExc + '</span></div><div class="jc-go-mpill-lbl">Excellent</div></div>' +
       '</div>';
   }
 
   window.addEventListener("load", function () {
-    addBrandCrown();
-    if (typeof window.triggerGameOverSequence === "function" && !window.triggerGameOverSequence._jcV11Coach) {
-      var orig = window.triggerGameOverSequence;
+    document.querySelectorAll(".jc-brand-crown").forEach(function (c) { c.remove(); });
+    if (typeof window.triggerGameOverSequence === "function" && !window.triggerGameOverSequence._jcV12Odo) {
+      var origTrig = window.triggerGameOverSequence;
       window.triggerGameOverSequence = function () {
-        var r = orig.apply(this, arguments);
-        setTimeout(updateGameOverCoachBubble, 60);
-        setTimeout(updateGameOverCoachBubble, 900);
+        var r = origTrig.apply(this, arguments);
+        setTimeout(function () { renderGameOverBox(false, null); }, 40);
         return r;
       };
-      window.triggerGameOverSequence._jcV11Coach = true;
+      window.triggerGameOverSequence._jcV12Odo = true;
     }
-    var origApply = window.applyKundliClassifierSummary;
-    if (typeof origApply === "function" && !origApply._jcV11Coach) {
-      window.applyKundliClassifierSummary = function () {
+    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV12Odo) {
+      var origApply = window.applyKundliClassifierSummary;
+      window.applyKundliClassifierSummary = function (summary) {
         var r = origApply.apply(this, arguments);
         var gm = document.getElementById("game-modal");
-        if (gm && gm.style.display && gm.style.display !== "none") {
-          try { updateGameOverCoachBubble(); } catch (e) {}
+        if (gm && gm.style.display && gm.style.display !== "none" && !window._jcScanInProgress) {
+          renderGameOverBox(true, summary);
         }
         return r;
       };
-      window.applyKundliClassifierSummary._jcV11Coach = true;
+      window.applyKundliClassifierSummary._jcV12Odo = true;
     }
   });
 })();
 </script>
-<!-- END_JC_V11_CREATIVE_BRAND_AND_COACH_POPUP -->
+<!-- END_JC_V12_CLEAN_LOGO_AND_ODOMETER_GAMEOVER -->
 </body>
 </html>
