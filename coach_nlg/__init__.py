@@ -1,0 +1,1 @@
+"""Johnny Chess coach package."""
