@@ -619,7 +619,7 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebarDrawer(false)"></div>
     <div id="chess-sidebar-drawer" class="sidebar-drawer">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid #33312e;">
-            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo_head.png?v=8" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo_head.png?v=9" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
             <button class="big-close-btn" onclick="toggleSidebarDrawer(false)">✕</button>
         </div>
         <div style="background:#161512; border:1px solid #2e2c29; border-radius:5px; padding:8px 10px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
@@ -1211,7 +1211,7 @@
             <div class="top-header-row">
                 <div style="display:flex; align-items:center; gap:7px;">
                     <button class="header-icon-btn" onclick="toggleSidebarDrawer()" title="Menu">☰</button>
-                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo_head.png?v=8" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo_head.png?v=9" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
                 </div>
                 <div style="display:flex; align-items:center; gap:5px;">
                     <div class="hw-pill" id="top-engine-pill" onclick="openSettingsModal()">Stockfish 15 • 1C/32MB</div>
@@ -7695,5 +7695,109 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V8_CUSTOM_SELECT_AND_DESKTOP_FIX -->
+
+<!-- JC_V9_RESTORE_DESKTOP_AND_LOGO -->
+<style id="jc-v9-restore-css">
+  /* 1. Snug Knight Head right next to JOHNNY CHESS (tight connection, zero extra gap) */
+  .app-logo, .app-logo.jc-brand-wrap {
+    gap: 2px !important;
+  }
+  .jc-brand-logo {
+    width: auto !important;
+    height: 32px !important;
+    max-width: 34px !important;
+    margin-right: 0 !important;
+    object-fit: contain !important;
+  }
+
+  /* 2. RESTORE EXACT ORIGINAL DESKTOP GRID (Main Game + Tactics both clean, zero overlap!) */
+  @media (min-width: 780px) {
+    /* Main Game: exact original 4-row grid (no giant empty void!) */
+    body:not(.jc-tactics-active) .main-wrapper {
+      grid-template-columns: auto minmax(340px, 1fr) !important;
+      grid-template-rows: 44px auto 1fr 44px !important;
+      column-gap: 14px !important;
+      row-gap: 5px !important;
+      align-items: stretch !important;
+    }
+    body:not(.jc-tactics-active) .top-player-bar {
+      grid-column: 1 !important;
+      grid-row: 1 !important;
+      height: 44px !important;
+      align-self: stretch !important;
+    }
+    body:not(.jc-tactics-active) .board-area {
+      grid-column: 1 !important;
+      grid-row: 2 / 4 !important;
+      align-self: center !important;
+    }
+    body:not(.jc-tactics-active) .bottom-player-bar {
+      grid-column: 1 !important;
+      grid-row: 4 !important;
+      height: 44px !important;
+      align-self: stretch !important;
+    }
+    body:not(.jc-tactics-active) .top-info-panel {
+      display: flex !important;
+      visibility: visible !important;
+      grid-column: 2 !important;
+      grid-row: 1 / 3 !important;
+      align-self: stretch !important;
+    }
+    body:not(.jc-tactics-active) .bottom-controls-panel {
+      grid-column: 2 !important;
+      grid-row: 3 / 5 !important;
+      align-self: stretch !important;
+      height: 100% !important;
+    }
+
+    /* Tactics Mode: KEEP JOHNNY CHESS + Stockfish 19 + Settings at TOP of Right Panel,
+       and place PUZZLE ELO/TIMER + MOVE HISTORY cleanly BELOW it -> ZERO overlap! */
+    body.jc-tactics-active .main-wrapper {
+      grid-template-columns: auto minmax(340px, 1fr) !important;
+      grid-template-rows: 44px auto 1fr 44px !important;
+      column-gap: 14px !important;
+      row-gap: 5px !important;
+      align-items: stretch !important;
+    }
+    body.jc-tactics-active #jc-tac-top-header {
+      grid-column: 1 !important;
+      grid-row: 1 !important;
+      align-self: stretch !important;
+      height: 44px !important;
+      margin: 0 !important;
+      width: var(--desk-board) !important;
+      max-width: var(--desk-board) !important;
+    }
+    body.jc-tactics-active .board-area {
+      grid-column: 1 !important;
+      grid-row: 2 / 5 !important;
+      align-self: start !important;
+    }
+    body.jc-tactics-active .top-info-panel {
+      display: flex !important;
+      visibility: visible !important;
+      grid-column: 2 !important;
+      grid-row: 1 / 3 !important;
+      align-self: start !important;
+      height: auto !important;
+    }
+    body.jc-tactics-active .top-info-panel #opening-bar,
+    body.jc-tactics-active .top-info-panel #review-bar,
+    body.jc-tactics-active .top-info-panel #coach-bubble {
+      display: none !important;
+    }
+    body.jc-tactics-active .bottom-controls-panel {
+      grid-column: 2 !important;
+      grid-row: 3 / 5 !important;
+      align-self: stretch !important;
+      height: 100% !important;
+      max-height: none !important;
+      border-top: none !important;
+      border-radius: 0 0 8px 8px !important;
+    }
+  }
+</style>
+<!-- END_JC_V9_RESTORE_DESKTOP_AND_LOGO -->
 </body>
 </html>
