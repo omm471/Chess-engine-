@@ -1080,7 +1080,7 @@
         }
         if (typeof _origApplySetupAndStart === "function") _origApplySetupAndStart();
         window.syncChessisOpponentBar();
-        setTimeout(window.syncChessisOpponentBar, 60);
+        setTimeout(window.syncChessisOpponentBar, 60); setTimeout(window.syncChessisOpponentBar, 160); setTimeout(window.syncChessisOpponentBar, 320);
         ChessisState.humanTurnStartedAt = Date.now();
     };
 
@@ -1099,7 +1099,7 @@
         updateOpeningBanner("", false);
         if (typeof _origStartGame === "function") _origStartGame(playStartSound);
         window.syncChessisOpponentBar();
-        setTimeout(window.syncChessisOpponentBar, 60);
+        setTimeout(window.syncChessisOpponentBar, 60); setTimeout(window.syncChessisOpponentBar, 160); setTimeout(window.syncChessisOpponentBar, 320);
         ChessisState.humanTurnStartedAt = Date.now();
     };
 

@@ -619,7 +619,7 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebarDrawer(false)"></div>
     <div id="chess-sidebar-drawer" class="sidebar-drawer">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid #33312e;">
-            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo.png?v=5" class="jc-brand-logo" alt="Johnny Chess" onerror="this.style.display='none'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo.png?v=6" class="jc-brand-logo" alt="Johnny Chess" onerror="this.style.display='none'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
             <button class="big-close-btn" onclick="toggleSidebarDrawer(false)">✕</button>
         </div>
         <div style="background:#161512; border:1px solid #2e2c29; border-radius:5px; padding:8px 10px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
@@ -1211,7 +1211,7 @@
             <div class="top-header-row">
                 <div style="display:flex; align-items:center; gap:7px;">
                     <button class="header-icon-btn" onclick="toggleSidebarDrawer()" title="Menu">☰</button>
-                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo.png?v=5" class="jc-brand-logo" alt="Johnny Chess" onerror="this.style.display='none'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo.png?v=6" class="jc-brand-logo" alt="Johnny Chess" onerror="this.style.display='none'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
                 </div>
                 <div style="display:flex; align-items:center; gap:5px;">
                     <div class="hw-pill" id="top-engine-pill" onclick="openSettingsModal()">Stockfish 15 • 1C/32MB</div>
@@ -2212,7 +2212,7 @@
         </div>
     </div>
 
-    <script src="/static/chessis_bot_ui.js?v=chessis53"></script>
+    <script src="/static/chessis_bot_ui.js?v=chessis54"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
     <script src="/static/mod_native_tactics.js?v=1215"></script>
     <script src="/static/mod_move_timing.js?v=15"></script>
@@ -6874,5 +6874,82 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_CHESSCOM_POLISH_V5 -->
+
+<!-- JC_BRAND_AND_BOTBAR_V6 -->
+<style id="jc-brand-and-botbar-v6-css">
+  .app-logo, .app-logo.jc-brand-wrap {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    line-height: 1 !important;
+    padding: 0 !important;
+  }
+  .jc-brand-logo {
+    width: 34px !important;
+    height: 34px !important;
+    margin: 0 !important;
+    object-fit: contain !important;
+    flex-shrink: 0 !important;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55)) !important;
+  }
+  .app-logo.jc-brand-wrap > span {
+    display: inline-flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 1px !important;
+    font-family: "Arial Black", "Roboto Condensed", "Segoe UI", system-ui, sans-serif !important;
+    font-size: 16.5px !important;
+    font-weight: 900 !important;
+    letter-spacing: 0.4px !important;
+    line-height: 0.92 !important;
+    color: #ffffff !important;
+    transform: none !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55) !important;
+  }
+  .app-logo.jc-brand-wrap > span > b {
+    display: block !important;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif !important;
+    font-size: 9.5px !important;
+    font-weight: 900 !important;
+    letter-spacing: 3.4px !important;
+    line-height: 1.0 !important;
+    color: #81b64c !important;
+    margin-top: 2px !important;
+    transform: none !important;
+    text-shadow: none !important;
+  }
+
+  .chessis-meta-pills { gap: 4px !important; flex-shrink: 0 !important; }
+  .chessis-elo-pill { font-size: 10px !important; padding: 1px 5px !important; flex-shrink: 0 !important; }
+  .chessis-style-pill { font-size: 9.5px !important; padding: 1px 6px !important; flex-shrink: 0 !important; }
+  #top-player-name, #bottom-player-name { max-width: 110px !important; flex-shrink: 1 !important; }
+</style>
+<script id="jc-brand-and-botbar-v6-js">
+(function () {
+  function cleanDuplicateBotElo() {
+    [["top-player-name", "top-bot-pills"], ["bottom-player-name", "bottom-bot-pills"]].forEach(function (pair) {
+      var nameEl = document.getElementById(pair[0]);
+      var pillsEl = document.getElementById(pair[1]);
+      if (!nameEl || !pillsEl) return;
+      var pillsVis = pillsEl.style.display !== "none" && pillsEl.innerHTML.trim().length > 0;
+      if (!pillsVis) return;
+      var txt = nameEl.textContent || "";
+      if (/\(\s*\d{3,4}\s*ELO\s*\)/i.test(txt)) {
+        var cleaned = txt.replace(/\s*\(\s*\d{3,4}\s*ELO\s*\)/gi, "").trim();
+        if (cleaned) nameEl.textContent = cleaned;
+        if (typeof window.syncChessisOpponentBar === "function") {
+          setTimeout(window.syncChessisOpponentBar, 30);
+        }
+      }
+    });
+  }
+  window.addEventListener("load", function () {
+    cleanDuplicateBotElo();
+    setInterval(cleanDuplicateBotElo, 400);
+  });
+})();
+</script>
+<!-- END_JC_BRAND_AND_BOTBAR_V6 -->
 </body>
 </html>
