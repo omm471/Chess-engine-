@@ -619,7 +619,7 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebarDrawer(false)"></div>
     <div id="chess-sidebar-drawer" class="sidebar-drawer">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid #33312e;">
-            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo_head.png?v=9" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+            <div class="app-logo jc-brand-wrap" style="font-size:15px;"><img src="/static/img/johnny_logo_head.png?v=10" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
             <button class="big-close-btn" onclick="toggleSidebarDrawer(false)">✕</button>
         </div>
         <div style="background:#161512; border:1px solid #2e2c29; border-radius:5px; padding:8px 10px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
@@ -1211,7 +1211,7 @@
             <div class="top-header-row">
                 <div style="display:flex; align-items:center; gap:7px;">
                     <button class="header-icon-btn" onclick="toggleSidebarDrawer()" title="Menu">☰</button>
-                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo_head.png?v=9" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
+                    <div class="app-logo jc-brand-wrap"><img src="/static/img/johnny_logo_head.png?v=10" class="jc-brand-logo" alt="Johnny Chess" onerror="this.onerror=null;this.src='/static/img/johnny_logo.png?v=8'"><span>JOHNNY <b style="color:#81b64c;">CHESS</b></span></div>
                 </div>
                 <div style="display:flex; align-items:center; gap:5px;">
                     <div class="hw-pill" id="top-engine-pill" onclick="openSettingsModal()">Stockfish 15 • 1C/32MB</div>
@@ -7799,5 +7799,127 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 </style>
 <!-- END_JC_V9_RESTORE_DESKTOP_AND_LOGO -->
+
+<!-- JC_V10_DESKTOP_TACTICS_HEADER_AND_GRID -->
+<style id="jc-v10-desktop-fix-css">
+  @media (min-width: 780px) {
+    html body .main-wrapper {
+      grid-template-columns: auto minmax(340px, 1fr) !important;
+      grid-template-rows: auto auto auto 1fr !important;
+      column-gap: 14px !important;
+      row-gap: 5px !important;
+      align-items: stretch !important;
+    }
+
+    /* Main Game Left Column: player bars hug top & bottom edges of board (zero gap!) */
+    html body:not(.jc-tactics-active) .main-wrapper > .top-player-bar {
+      grid-column: 1 !important;
+      grid-row: 1 !important;
+      align-self: end !important;
+      height: 44px !important;
+      margin: 0 !important;
+    }
+    html body:not(.jc-tactics-active) .main-wrapper > .board-area {
+      grid-column: 1 !important;
+      grid-row: 2 !important;
+      align-self: start !important;
+    }
+    html body:not(.jc-tactics-active) .main-wrapper > .bottom-player-bar {
+      grid-column: 1 !important;
+      grid-row: 3 !important;
+      align-self: start !important;
+      height: 44px !important;
+      margin: 0 !important;
+    }
+
+    /* Tactics Left Column: Puzzles bar hugs top edge of board */
+    html body.jc-tactics-active .main-wrapper > #jc-tac-top-header {
+      grid-column: 1 !important;
+      grid-row: 1 !important;
+      align-self: end !important;
+      height: 44px !important;
+      margin: 0 !important;
+      width: var(--desk-board) !important;
+      max-width: var(--desk-board) !important;
+    }
+    html body.jc-tactics-active .main-wrapper > .board-area {
+      grid-column: 1 !important;
+      grid-row: 2 / 4 !important;
+      align-self: start !important;
+    }
+
+    /* Right Column TOP: ALWAYS show Menu + JOHNNY CHESS + Stockfish 19 + Settings in BOTH Main Game & Tactics */
+    html body .main-wrapper > .top-info-panel,
+    html body.jc-tactics-active .main-wrapper > .top-info-panel,
+    html body.jc-tactics-active .main-wrapper > .top-info-panel.jc-tac-hide {
+      display: flex !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      grid-column: 2 !important;
+      grid-row: 1 !important;
+      align-self: stretch !important;
+      height: auto !important;
+      margin-bottom: -5px !important;
+      background: #1d1c19 !important;
+      border: 1px solid #2f2d2a !important;
+      border-bottom: none !important;
+      border-radius: 8px 8px 0 0 !important;
+      padding: 6px 10px 6px 10px !important;
+    }
+    html body.jc-tactics-active .main-wrapper > .top-info-panel > .top-header-row,
+    html body.jc-tactics-active .main-wrapper > .top-info-panel > .top-header-row.jc-tac-hide {
+      display: flex !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+    }
+    html body.jc-tactics-active .main-wrapper > .top-info-panel #opening-bar,
+    html body.jc-tactics-active .main-wrapper > .top-info-panel #review-bar,
+    html body.jc-tactics-active .main-wrapper > .top-info-panel #coach-bubble {
+      display: none !important;
+    }
+
+    /* Right Column BODY: starts immediately below .top-info-panel -> ZERO overlap! */
+    html body .main-wrapper > .bottom-controls-panel,
+    html body.jc-tactics-active .main-wrapper > .bottom-controls-panel {
+      grid-column: 2 !important;
+      grid-row: 2 / 5 !important;
+      align-self: stretch !important;
+      height: 100% !important;
+      max-height: none !important;
+      border-top: none !important;
+      border-radius: 0 0 8px 8px !important;
+    }
+  }
+
+  @media (min-width: 780px) and (max-aspect-ratio: 10/9) {
+    :root {
+      --desk-board: min(480px, calc(100vw - 380px)) !important;
+    }
+  }
+</style>
+<script id="jc-v10-desktop-tactics-hdr-js">
+(function () {
+  function keepDesktopHeaderVisibleInTactics() {
+    if (window.innerWidth < 780) return;
+    if (!document.body || !document.body.classList.contains("jc-tactics-active")) return;
+    var tip = document.querySelector(".main-wrapper > .top-info-panel");
+    if (tip) {
+      tip.classList.remove("jc-tac-hide");
+      if (tip.style.display === "none") tip.style.display = "flex";
+    }
+    var thr = document.querySelector(".main-wrapper > .top-info-panel > .top-header-row");
+    if (thr) {
+      thr.classList.remove("jc-tac-hide");
+      if (thr.style.display === "none") thr.style.display = "flex";
+    }
+  }
+  window.addEventListener("resize", keepDesktopHeaderVisibleInTactics);
+  window.addEventListener("load", function () {
+    keepDesktopHeaderVisibleInTactics();
+    setInterval(keepDesktopHeaderVisibleInTactics, 350);
+  });
+})();
+</script>
+<!-- END_JC_V10_DESKTOP_TACTICS_HEADER_AND_GRID -->
 </body>
 </html>
