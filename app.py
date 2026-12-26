@@ -475,10 +475,16 @@ if os.path.exists(HW_CONFIG_FILE):
     try:
         with open(HW_CONFIG_FILE, 'r', encoding='utf-8') as f:
             saved_hw = json.load(f)
-            _jc_t0, _jc_h0 = _jc_clamp_hw(saved_hw.get("threads", 1), saved_hw.get("hash", 32))
+            _jc_t0, _jc_h0 = _jc_clamp_hw(saved_hw.get("threads", _jc_def_t), saved_hw.get("hash", _jc_def_h))
+            _jc_preset0 = saved_hw.get("preset", "sf19")
+            if _jc_def_tier in ("high", "xl") and not saved_hw.get("user_manual_hw"):
+                if _jc_t0 <= 1 and _jc_h0 <= 32:
+                    _jc_t0, _jc_h0 = _jc_def_t, _jc_def_h
+                if _jc_preset0 == "sf15":
+                    _jc_preset0 = "sf19"
             engine_state["hash"] = _jc_h0
             engine_state["threads"] = _jc_t0
-            engine_state["use_nnue"] = bool(saved_hw.get("use_nnue", False))
+            engine_state["use_nnue"] = bool(saved_hw.get("use_nnue", _jc_def_nnue))
             saved_path = saved_hw.get("path", "")
             if saved_path:
                 if os.path.isfile(saved_path):
@@ -489,7 +495,7 @@ if os.path.exists(HW_CONFIG_FILE):
                         if os.path.isfile(rel_saved):
                             engine_state["path"] = rel_saved
                             break
-            engine_state["preset"] = saved_hw.get("preset", "sf19")
+            engine_state["preset"] = _jc_preset0
     except Exception:
         pass
 
@@ -502,7 +508,8 @@ def save_hw_config():
                 "preset": engine_state["preset"],
                 "hash": engine_state["hash"],
                 "threads": engine_state["threads"],
-                "use_nnue": engine_state["use_nnue"]
+                "use_nnue": engine_state["use_nnue"],
+                "user_manual_hw": bool(engine_state.get("user_manual_hw", False))
             }, f)
     except Exception:
         pass
@@ -5125,6 +5132,80 @@ def jc_backup_import():
         return jsonify({"ok": False, "error": str(exc)}), 500
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+def _jc_get_auto_backup_dir():
+    if os.name == "nt":
+        docs = os.path.join(os.path.expanduser("~"), "Documents", "JohnnyChess_Backup")
+        try:
+            os.makedirs(docs, exist_ok=True)
+            return docs
+        except Exception:
+            pass
+    else:
+        for cand in (
+            "/storage/emulated/0/Documents/JohnnyChess_Backup",
+            os.path.expanduser("~/storage/shared/Documents/JohnnyChess_Backup"),
+            os.path.join(os.path.expanduser("~"), "Documents", "JohnnyChess_Backup"),
+        ):
+            try:
+                os.makedirs(cand, exist_ok=True)
+                if os.access(cand, os.W_OK):
+                    return cand
+            except Exception:
+                continue
+    fb = os.path.join(APP_DIR, "JohnnyChess_Backup")
+    os.makedirs(fb, exist_ok=True)
+    return fb
+
+
+@app.route("/api/backup/auto_save", methods=["POST"])
+def jc_backup_auto_save():
+    payload = request.get_json(silent=True) or {}
+    ls_data = payload.get("local_storage")
+    if not isinstance(ls_data, dict):
+        ls_data = {}
+
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    bk_dir = _jc_get_auto_backup_dir()
+    dst_path = os.path.join(bk_dir, "JohnnyChess_AutoBackup.jcbackup")
+    tmp_dir = tempfile.mkdtemp(prefix="jc_abk_")
+    tmp_zip = os.path.join(tmp_dir, "auto.jcbackup")
+    try:
+        with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            manifest = {"version": 1, "created_at": ts, "auto": True, "dbs": [], "jsons": []}
+            for db_name, db_path in _jc_list_user_progress_dbs():
+                snap_path = os.path.join(tmp_dir, db_name)
+                src_conn = None
+                dst_conn = None
+                try:
+                    src_conn = _jc_bk_sql.connect(db_path, timeout=10.0)
+                    dst_conn = _jc_bk_sql.connect(snap_path)
+                    src_conn.backup(dst_conn)
+                    dst_conn.commit()
+                finally:
+                    if dst_conn:
+                        dst_conn.close()
+                    if src_conn:
+                        src_conn.close()
+                zf.write(snap_path, f"dbs/{db_name}")
+                manifest["dbs"].append(db_name)
+            for jname in _JC_BACKUP_JSON_FILES:
+                jpath = os.path.join(APP_DIR, jname)
+                if os.path.isfile(jpath):
+                    zf.write(jpath, f"json/{jname}")
+                    manifest["jsons"].append(jname)
+            zf.writestr("local_storage.json", json.dumps(ls_data))
+            zf.writestr("manifest.json", json.dumps(manifest))
+
+        part_dst = dst_path + ".tmp"
+        shutil.copy2(tmp_zip, part_dst)
+        os.replace(part_dst, dst_path)
+        return jsonify({"ok": True, "path": dst_path, "time": datetime.now().strftime("%H:%M")})
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
 # === END_JOHNNY_OFFLINE_BACKUP_RESTORE_V1 ===
 
 if __name__ == '__main__':

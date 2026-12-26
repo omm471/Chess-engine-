@@ -598,7 +598,15 @@ function renderVaultCards(matches, container) {
 
     cleanList.forEach(m => {
         let resultLower = (m.result || "").toString().toLowerCase();
-        let isInProgress = resultLower.includes("in progress") || resultLower.includes("progress");
+        let isExplicitOver = resultLower.includes("checkmate") || resultLower.includes("resign") || resultLower.includes("time") || resultLower.includes("draw") || resultLower.includes("stalemate") || resultLower.includes("repetition") || resultLower.includes("1-0") || resultLower.includes("0-1") || resultLower.includes("1/2");
+        let isFenGameOver = false;
+        try {
+            if (m.fen && typeof Chess === 'function') {
+                let _chkG = new Chess(m.fen);
+                isFenGameOver = Boolean(_chkG.game_over && _chkG.game_over());
+            }
+        } catch (e) {}
+        let isInProgress = resultLower.includes("in progress") || resultLower.includes("progress") || (!isExplicitOver && !isFenGameOver);
         let actionBtnText = isInProgress ? "▶ Resume" : "▶ Replay";
         let actionBtnColor = isInProgress ? "#2ea043" : "#81b64c";
 
@@ -819,14 +827,26 @@ window.loadVaultMatch = function(id, fen, isResume, whiteName, blackName) {
         if (typeof matchEnded !== 'undefined') matchEnded = false;
         if (typeof isAnalysisBranchMode !== 'undefined') isAnalysisBranchMode = false;
 
-        let bStr = (black || '').toLowerCase();
-        if (bStr.includes('stockfish') || bStr.includes('bot') || bStr.includes('ai') || bStr.includes('gm')) {
-            if (typeof gameMode !== 'undefined') gameMode = 'pvb';
-            if (typeof playerColor !== 'undefined') playerColor = 'w';
-        } else {
-            if (typeof gameMode !== 'undefined') gameMode = 'pvp';
+        let detected = window._jcDetectMatchBotAndSide ? window._jcDetectMatchBotAndSide(white, black) : { mode: 'pvb', humanColor: 'w', bot: null };
+        if (typeof gameMode !== 'undefined') gameMode = detected.mode;
+        window.gameMode = detected.mode;
+        if (detected.mode === 'pvb') {
+            if (typeof playerColor !== 'undefined') playerColor = detected.humanColor;
+            window.playerColor = detected.humanColor;
+            if (typeof currentBoardOrientation !== 'undefined') currentBoardOrientation = detected.humanColor;
+            window.currentBoardOrientation = detected.humanColor;
+            if (detected.bot && window.ChessisState) {
+                window.ChessisState.activeBotId = detected.bot.id;
+                window.ChessisState.selectedBotId = detected.bot.id;
+                try {
+                    localStorage.setItem('chessis_v4_active_bot', detected.bot.id);
+                    localStorage.setItem('chessis_v4_selected_bot', detected.bot.id);
+                } catch (e) {}
+                if (typeof currentBlackElo !== 'undefined') currentBlackElo = String(detected.bot.elo);
+            }
         }
 
+        if (typeof window.syncChessisOpponentBar === 'function') window.syncChessisOpponentBar();
         if (typeof renderBoard === 'function') renderBoard();
         if (typeof updateEvalBar === 'function') updateEvalBar(historyIndex);
         if (typeof updateMaterial === 'function') updateMaterial(game.fen());
@@ -834,8 +854,8 @@ window.loadVaultMatch = function(id, fen, isResume, whiteName, blackName) {
         if (typeof startTimer === 'function') startTimer();
         $('#status').text("Resumed match from archive.");
 
-        if (typeof gameMode !== 'undefined' && gameMode === 'pvb' && typeof game !== 'undefined' && game.turn() === 'b') {
-            if (typeof makeAiMove === 'function') setTimeout(makeAiMove, 300);
+        if (detected.mode === 'pvb' && typeof game !== 'undefined' && !game.game_over() && game.turn() !== detected.humanColor) {
+            if (typeof makeAiMove === 'function') setTimeout(makeAiMove, 350);
         }
     } else {
         window.lastSavedVaultMatchId = id;
@@ -1043,7 +1063,7 @@ window.syncAnalysisToVaultArchive = function(depthVal, sourceLbl, summaryObj) {
         date: (match && match.date) || getUserDeviceFormattedDate(),
         white: (match && match.white) || ((typeof getWhiteDisplayName === 'function') ? getWhiteDisplayName() : 'White'),
         black: (match && match.black) || ((typeof getBlackDisplayName === 'function') ? getBlackDisplayName() : 'Black'),
-        result: (match && match.result) || 'Match Over',
+        result: (match && match.result) || ((typeof game !== 'undefined' && game && game.game_over && game.game_over()) ? 'Checkmate!' : ((typeof matchEnded !== 'undefined' && matchEnded) ? 'Match Over' : 'In Progress')),
         w_acc: wAccStr,
         b_acc: bAccStr,
         opening: opStr,
@@ -1066,3 +1086,88 @@ window.syncAnalysisToVaultArchive = function(depthVal, sourceLbl, summaryObj) {
     });
 };
 // === END_JC_ANALYSIS_ARCHIVE_SYNC_V1 ===
+
+// === JC_BOT_RESUME_AND_PLAY_FROM_HERE_V1 ===
+window._jcDetectMatchBotAndSide = function(whiteName, blackName) {
+    let wClean = String(whiteName || '').replace(/\([^)]*\)/g, '').replace(/[^a-zA-Z0-9\s-]/g, ' ').trim().toLowerCase();
+    let bClean = String(blackName || '').replace(/\([^)]*\)/g, '').replace(/[^a-zA-Z0-9\s-]/g, ' ').trim().toLowerCase();
+    let savedUser = '';
+    try { savedUser = (localStorage.getItem('chess_username') || 'player').trim().toLowerCase(); } catch (e) {}
+
+    let bots = (window.ChessisState && Array.isArray(window.ChessisState.botsList)) ? window.ChessisState.botsList : [];
+    function findBot(cleanName) {
+        if (!cleanName) return null;
+        for (let i = 0; i < bots.length; i++) {
+            let bn = String(bots[i].name || '').trim().toLowerCase();
+            if (bn && (cleanName === bn || cleanName.startsWith(bn + ' ') || cleanName.includes(bn))) {
+                return bots[i];
+            }
+        }
+        return null;
+    }
+
+    let bBot = findBot(bClean);
+    let wBot = findBot(wClean);
+    if (bBot && !wBot) return { mode: 'pvb', humanColor: 'w', bot: bBot };
+    if (wBot && !bBot) return { mode: 'pvb', humanColor: 'b', bot: wBot };
+
+    let isGenericBot = function(s) { return /stockfish|bot|engine|\bai\b|\bgm\b|master|rookie|novice|casual|club|maia/.test(s); };
+    if (isGenericBot(bClean) && !isGenericBot(wClean)) return { mode: 'pvb', humanColor: 'w', bot: null };
+    if (isGenericBot(wClean) && !isGenericBot(bClean)) return { mode: 'pvb', humanColor: 'b', bot: null };
+
+    if (wClean === 'player' || (savedUser && wClean === savedUser)) return { mode: 'pvb', humanColor: 'w', bot: bBot };
+    if (bClean === 'player' || (savedUser && bClean === savedUser)) return { mode: 'pvb', humanColor: 'b', bot: wBot };
+    return { mode: 'pvp', humanColor: 'w', bot: null };
+};
+
+window.playBotFromCurrentPosition = function() {
+    if (typeof gameHistory === 'undefined' || !gameHistory || !gameHistory.length) return;
+    let idx = (typeof historyIndex === 'number' && historyIndex >= 0 && historyIndex < gameHistory.length) ? historyIndex : (gameHistory.length - 1);
+    let rec = gameHistory[idx];
+    if (!rec || !rec.fen) return;
+
+    let whiteNm = window.activeWhiteDisplayName || (typeof getWhiteDisplayName === 'function' ? getWhiteDisplayName() : 'White');
+    let blackNm = window.activeBlackDisplayName || (typeof getBlackDisplayName === 'function' ? getBlackDisplayName() : 'Black');
+    let detected = window._jcDetectMatchBotAndSide(whiteNm, blackNm);
+    let humanCol = detected.humanColor || 'w';
+
+    if (typeof stopAllActiveMatchProcesses === 'function') stopAllActiveMatchProcesses();
+    window._jcMainlineBackup = null;
+    if (typeof window.syncAnalysisBranchBar === 'function') window.syncAnalysisBranchBar();
+
+    gameHistory = gameHistory.slice(0, idx + 1);
+    historyIndex = gameHistory.length - 1;
+    game.load(rec.fen);
+
+    if (typeof matchEnded !== 'undefined') matchEnded = false;
+    window.matchEnded = false;
+    if (typeof isAnalysisBranchMode !== 'undefined') isAnalysisBranchMode = false;
+    window.isAnalysisBranchMode = false;
+    if (typeof gameMode !== 'undefined') gameMode = 'pvb';
+    window.gameMode = 'pvb';
+    if (typeof playerColor !== 'undefined') playerColor = humanCol;
+    window.playerColor = humanCol;
+    if (typeof currentBoardOrientation !== 'undefined') currentBoardOrientation = humanCol;
+    window.currentBoardOrientation = humanCol;
+    window.activeGameEndStatus = null;
+    if (typeof window.clearKingEndEffects === 'function') window.clearKingEndEffects();
+
+    if (detected.bot && window.ChessisState) {
+        window.ChessisState.activeBotId = detected.bot.id;
+        window.ChessisState.selectedBotId = detected.bot.id;
+    }
+
+    if (typeof window.syncChessisOpponentBar === 'function') window.syncChessisOpponentBar();
+    if (typeof renderBoard === 'function') renderBoard();
+    if (typeof updateStatus === 'function') updateStatus();
+    if (typeof startTimer === 'function') startTimer();
+
+    let botLbl = detected.bot ? detected.bot.name : 'Bot';
+    if (game.turn() !== humanCol && !game.game_over()) {
+        $('#status').text(botLbl + ' thinking from Move ' + Math.ceil(idx / 2) + '...');
+        if (typeof makeAiMove === 'function') setTimeout(makeAiMove, 300);
+    } else {
+        $('#status').text('Playing vs ' + botLbl + ' — Your turn!');
+    }
+};
+// === END_JC_BOT_RESUME_AND_PLAY_FROM_HERE_V1 ===

@@ -606,6 +606,12 @@ window.applyKundliClassifierSummary = function(summary) {
     setT('k-b-mid', b.middle_grade || '--');
     setT('k-w-end', w.endgame_grade || '--');
     setT('k-b-end', b.endgame_grade || '--');
+    if (typeof gameHistory !== 'undefined' && gameHistory) {
+        window._jcServerSummaryMoveCount = gameHistory.length;
+    }
+    if (typeof window.jcRenderReportHeroRings === 'function') {
+        window.jcRenderReportHeroRings(w, b);
+    }
 
     // Populate Move Quality Table with ALL Chess.com Classes + Colored SVG Icons
     var tbody = document.getElementById('kundli-counts-body');
@@ -729,6 +735,9 @@ window.jumpToClassifiedMoment = function(plyIdx) {
 };
 
 window.updateAccuracySummary = function() {
+    if (window._jcServerSummaryMoveCount && typeof gameHistory !== 'undefined' && gameHistory && gameHistory.length === window._jcServerSummaryMoveCount) {
+        return;
+    }
     var wTotal = 0, bTotal = 0, wCount = 0, bCount = 0;
     if (typeof gameHistory === 'undefined' || !Array.isArray(gameHistory)) return;
 
@@ -895,15 +904,23 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     var ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    var parentEl = canvas.parentElement;
+    var parentInnerW = parentEl ? Math.max(120, parentEl.clientWidth - 14) : 300;
     var rect = canvas.getBoundingClientRect();
-    var w = Math.round(rect.width || canvas.clientWidth || canvas.width || 310);
-    var h = Math.round(rect.height || canvas.clientHeight || canvas.height || 75);
+    var w = Math.min(parentInnerW, Math.round(rect.width || parentInnerW));
+    var h = (canvasId === 'kundli-eval-graph') ? 96 : 42;
+    if (w < 100) w = Math.max(100, parentInnerW);
 
-    if (w < 60) w = 310;
-    if (h < 30) h = 75;
-
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
+    var dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
+    var targetW = Math.round(w * dpr);
+    var targetH = Math.round(h * dpr);
+    if (canvas.width !== targetW) canvas.width = targetW;
+    if (canvas.height !== targetH) canvas.height = targetH;
+    canvas.style.width = '100%';
+    canvas.style.maxWidth = '100%';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
 
     var len = (typeof gameHistory !== 'undefined' && gameHistory) ? gameHistory.length : 0;
     if (len === 0) {
@@ -950,22 +967,17 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
     var lastX = (len === 1) ? w : ((drawLimit - 1) * step);
     ctx.lineTo(lastX, h);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(238, 238, 238, 0.82)';
+    ctx.fillStyle = 'rgba(244, 242, 236, 0.94)';
     ctx.fill();
 
-    // 3. RED BASELINE (0.0 Center Equal Line)
+    // 3. CLEAN NEUTRAL SOLID CENTER LINE
     ctx.beginPath();
-    ctx.strokeStyle = '#ff3b30';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = 'rgba(160, 158, 150, 0.38)';
+    ctx.lineWidth = 1.0;
+    ctx.setLineDash([]);
     ctx.moveTo(0, midY);
     ctx.lineTo(w, midY);
     ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = '#ff3b30';
-    ctx.font = 'bold 9px monospace';
-    ctx.fillText('0.0', 4, midY - 3);
 
     // 4. Green Trendline on Top (draws progressively live!)
     ctx.beginPath();
@@ -1003,60 +1015,7 @@ function renderChessComGraphOnCanvas(canvasId, isInteractive) {
         }
     }
 
-    // 6. BRILLIANT (Teal), GREAT (Blue), BOOK (Brown), MISS (Coral), BLUNDER (Red), MISTAKE (Orange), INACCURACY (Yellow)
-    for (var k = 1; k < drawLimit; k++) {
-        var rec = gameHistory[k];
-        if (!rec) continue;
-
-        var cls = rec.classification;
-        if (!cls && window.classifyMoveByEval) {
-            cls = window.classifyMoveByEval(k);
-        }
-        if (!cls) continue;
-
-        var sc3 = getNormalizedEvalScore(rec);
-        var cl3 = Math.max(3, Math.min(97, sc3));
-        var dotX = k * step;
-        var dotY = h - (cl3 / 100.0) * h;
-
-        var dotColor = null;
-        var radius = 3.5;
-        var cKey = cls.key || String(cls.label || '').toLowerCase();
-
-        if (cKey === 'brilliant') {
-            dotColor = '#1baca6';
-            radius = 5.2;
-        } else if (cKey === 'great') {
-            dotColor = '#5c8bb0';
-            radius = 4.4;
-        } else if (cKey === 'book') {
-            dotColor = '#a88865';
-            radius = 3.0;
-        } else if (cKey === 'miss') {
-            dotColor = '#ee6b5b';
-            radius = 4.6;
-        } else if (cKey === 'blunder' || cls.symbol === '??') {
-            dotColor = '#ca3431';
-            radius = 5.0;
-        } else if (cKey === 'mistake' || cls.symbol === '?') {
-            dotColor = '#e6912c';
-            radius = 4.0;
-        } else if (cKey === 'inaccuracy' || cls.symbol === '?!') {
-            dotColor = '#f0c15c';
-            radius = 3.2;
-        }
-
-        if (dotColor) {
-            ctx.beginPath();
-            ctx.arc(dotX, dotY, radius, 0, Math.PI * 2);
-            ctx.fillStyle = dotColor;
-            ctx.fill();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.1;
-            ctx.stroke();
-        }
-    }
-
+    // 6. Clean Graph Mode (no white-ring dots)
     // 7. Interactive Scrubber Tap (Jump to Move)
     if (!canvas.dataset.graphBound) {
         canvas.dataset.graphBound = "1";
@@ -2010,3 +1969,85 @@ window.addEventListener('load', function() {
     }
 });
 // === END_JC_AUTO_DEEP_AND_SCAN_LOCK_V1 ===
+
+// === JC_SHARP_REPORT_HERO_RINGS_V1 ===
+window.jcRenderReportHeroRings = function(w, b) {
+    var modal = document.getElementById('kundli-modal');
+    var graphCanvas = document.getElementById('kundli-eval-graph');
+    if (!modal || !graphCanvas) return;
+    var graphBox = graphCanvas.parentNode;
+    if (!graphBox || !graphBox.parentNode) return;
+
+    var hero = document.getElementById('jc-report-hero');
+    if (!hero) {
+        hero = document.createElement('div');
+        hero.id = 'jc-report-hero';
+        graphBox.parentNode.insertBefore(hero, graphBox.nextSibling);
+    }
+
+    var wAcc = Math.max(0, Math.min(100, Number(w && w.accuracy || 0)));
+    var bAcc = Math.max(0, Math.min(100, Number(b && b.accuracy || 0)));
+    var wElo = (w && w.est_elo) ? w.est_elo : '--';
+    var bElo = (b && b.est_elo) ? b.est_elo : '--';
+    var wName = (document.getElementById('kundli-w-name') && document.getElementById('kundli-w-name').innerText.trim()) ||
+                (typeof getWhiteDisplayName === 'function' ? getWhiteDisplayName() : 'White');
+    var bName = (document.getElementById('kundli-b-name') && document.getElementById('kundli-b-name').innerText.trim()) ||
+                (typeof getBlackDisplayName === 'function' ? getBlackDisplayName() : 'Black');
+
+    var resScore = '&bull;';
+    try {
+        var ctx = window._jcGetGameEloContext ? window._jcGetGameEloContext() : null;
+        if (ctx && ctx.result === '1-0') resScore = '<span style="color:#81b64c;">1</span> - <span style="color:#e05252;">0</span>';
+        else if (ctx && ctx.result === '0-1') resScore = '<span style="color:#e05252;">0</span> - <span style="color:#81b64c;">1</span>';
+        else if (ctx && ctx.result === '1/2-1/2') resScore = '<span style="color:#f0c15c;">1/2 - 1/2</span>';
+    } catch (e) {}
+
+    function ringSvg(pct, colorHex) {
+        var r = 34;
+        var circ = 2 * Math.PI * r;
+        var dash = (pct / 100) * circ;
+        return '' +
+            '<svg viewBox="0 0 84 84" width="76" height="76" style="display:block;margin:0 auto;">' +
+                '<circle cx="42" cy="42" r="' + r + '" fill="#191815" stroke="#2f2d29" stroke-width="5.5"/>' +
+                '<circle cx="42" cy="42" r="' + r + '" fill="none" stroke="' + colorHex + '" stroke-width="5.5" ' +
+                    'stroke-linecap="round" stroke-dasharray="' + dash.toFixed(1) + ' ' + circ.toFixed(1) + '" ' +
+                    'transform="rotate(-90 42 42)"/>' +
+                '<text x="42" y="47" text-anchor="middle" fill="#ffffff" font-family="system-ui,-apple-system,sans-serif" font-size="16" font-weight="800">' + pct.toFixed(1) + '</text>' +
+            '</svg>';
+    }
+
+    var wCol = wAcc >= 80 ? '#81b64c' : (wAcc >= 60 ? '#f0c15c' : '#e6912c');
+    var bCol = bAcc >= 80 ? '#81b64c' : (bAcc >= 60 ? '#f0c15c' : '#e6912c');
+
+    hero.innerHTML = '' +
+        '<div class="jc-rh-grid">' +
+            '<div class="jc-rh-col">' +
+                ringSvg(wAcc, wCol) +
+                '<div class="jc-rh-name">' + wName + '</div>' +
+                '<div class="jc-rh-elo">' + wElo + '</div>' +
+            '</div>' +
+            '<div class="jc-rh-mid">' +
+                '<div class="jc-rh-lbl">Accuracy</div>' +
+                '<div class="jc-rh-score">' + resScore + '</div>' +
+                '<div class="jc-rh-lbl" style="margin-top:6px;">Game Rating</div>' +
+            '</div>' +
+            '<div class="jc-rh-col">' +
+                ringSvg(bAcc, bCol) +
+                '<div class="jc-rh-name">' + bName + '</div>' +
+                '<div class="jc-rh-elo">' + bElo + '</div>' +
+            '</div>' +
+        '</div>' +
+        '<button type="button" class="jc-rh-review-btn" onclick="window.jcStartStepReviewFromReport()">&#9654; Start Move-by-Move Review</button>';
+};
+
+window.jcStartStepReviewFromReport = function() {
+    if (typeof closeModal === 'function') closeModal('kundli-modal');
+    if (typeof gameHistory !== 'undefined' && gameHistory && gameHistory.length > 1) {
+        historyIndex = 1;
+        if (typeof renderBoard === 'function') renderBoard();
+        if (typeof showAnalysisStatus === 'function') showAnalysisStatus();
+        if (typeof drawAllEvalGraphs === 'function') drawAllEvalGraphs();
+        if (typeof updateCoachReasoningBanner === 'function') updateCoachReasoningBanner();
+    }
+};
+// === END_JC_SHARP_REPORT_HERO_RINGS_V1 ===

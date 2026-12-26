@@ -311,11 +311,13 @@
     };
 
     var _origApplyLiveEngineHardware = window.applyLiveEngineHardware;
-    window.applyLiveEngineHardware = function() {
-        ChessisState.autoHardware = false;
-        localStorage.setItem("chessis_auto_hardware", "off");
-        var autoSel = byId("setting-auto-hardware");
-        if (autoSel) autoSel.value = "off";
+    window.applyLiveEngineHardware = function(isManualUserChange) {
+        if (isManualUserChange === true) {
+            ChessisState.autoHardware = false;
+            localStorage.setItem("chessis_auto_hardware", "off");
+            var autoSel = byId("setting-auto-hardware");
+            if (autoSel) autoSel.value = "off";
+        }
         if (typeof _origApplyLiveEngineHardware === "function") {
             _origApplyLiveEngineHardware();
         }
@@ -1575,10 +1577,16 @@
     function getOpPieceUrl(fenChar) {
         var color = (fenChar === fenChar.toUpperCase()) ? "w" : "b";
         var type = fenChar.toLowerCase();
+        var code = color + type.toUpperCase();
+        var savedP = "";
+        try { savedP = localStorage.getItem("jc_last_piece_style") || localStorage.getItem("saved_chess_piece_style") || "chesscom_neo"; } catch (e) {}
+        if (savedP && savedP.indexOf("chesscom_") === 0) {
+            return "/static/pieces/" + savedP + "/" + code + ".png";
+        }
         if (typeof window.getPieceImageUrl === "function") {
             return window.getPieceImageUrl(color, type);
         }
-        return "/api/piece/cburnett/" + color + type.toUpperCase();
+        return "/static/pieces/chesscom_neo/" + code + ".png";
     }
 
     function renderOpMiniBoard(fen) {
@@ -1666,8 +1674,13 @@
         }
 
         var fens = d.fens || [];
-        var idx = Math.max(0, Math.min(opState.ply, fens.length - 1));
+        var maxPly = Math.max(0, fens.length - 1);
+        var idx = Math.max(0, Math.min(opState.ply, maxPly));
         if (fens[idx]) renderOpMiniBoard(fens[idx]);
+        var prevBtn = byId("chessis-op-prev-btn");
+        var nextBtn = byId("chessis-op-next-btn");
+        if (prevBtn) { prevBtn.disabled = (idx <= 0); prevBtn.style.opacity = (idx <= 0) ? "0.35" : "1"; }
+        if (nextBtn) { nextBtn.disabled = (idx >= maxPly); nextBtn.style.opacity = (idx >= maxPly) ? "0.35" : "1"; }
     }
 
     function buildLocalFallbackOpening(openingText, histSan) {
@@ -1807,15 +1820,38 @@
     window.openingPreviewPractice = function() { loadOpLineToMain(true); };
     window.openingPreviewToMainBoard = function() { loadOpLineToMain(false); };
     window.openingPreviewOpenExplorer = function() {
-        var searchQ = (opState.data && opState.data.name) ? opState.data.name.split(",")[0].trim() : "";
+        var searchQ = (opState.data && opState.data.name) ? opState.data.name.split(":")[0].split(",")[0].trim() : "";
         window.closeOpeningPreviewModal();
-        if (typeof openOpeningTrainerModal === "function") {
-            openOpeningTrainerModal();
-            var inp = byId("trainer-search-input");
-            if (inp && searchQ && searchQ.toLowerCase() !== "starting position") {
-                inp.value = searchQ;
-                if (typeof filterOpeningTrainerList === "function") filterOpeningTrainerList();
+        var openedAcademy = false;
+        if (typeof window.openOpeningAcademy === "function") {
+            window.openOpeningAcademy();
+            openedAcademy = true;
+        } else if (typeof window.jcOpenOpeningAcademy === "function") {
+            window.jcOpenOpeningAcademy();
+            openedAcademy = true;
+        } else {
+            var btns = document.querySelectorAll("button, .sidebar-nav-item");
+            for (var i = 0; i < btns.length; i++) {
+                if ((btns[i].textContent || "").indexOf("Opening Academy") !== -1) {
+                    btns[i].click();
+                    openedAcademy = true;
+                    break;
+                }
             }
+        }
+        if (openedAcademy && searchQ && searchQ.toLowerCase() !== "starting position") {
+            setTimeout(function() {
+                var oaOverlay = document.getElementById("jc-oa-overlay") || document.querySelector("[id*='oa-overlay'], [id*='opening-academy']");
+                var inp = oaOverlay ? oaOverlay.querySelector("input[type='text'], input[type='search'], input") : null;
+                if (inp) {
+                    inp.value = searchQ;
+                    inp.dispatchEvent(new Event("input", { bubbles: true }));
+                }
+            }, 220);
+            return;
+        }
+        if (!openedAcademy && typeof openOpeningTrainerModal === "function") {
+            openOpeningTrainerModal();
         }
     };
 

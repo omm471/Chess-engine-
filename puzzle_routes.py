@@ -454,6 +454,11 @@ def puzzles_page():
 
 @puzzle_bp.route("/api/puzzles/dashboard")
 def api_dashboard():
+    if "_jc_spawn_prefetch" in globals():
+        try:
+            _jc_spawn_prefetch(("rated", "", "", 0, False), "rated", None, None, None, False)
+        except Exception:
+            pass
     return jsonify({
         "profile": engine.get_profile(),
         "source": engine.resolve_puzzle_source(),
