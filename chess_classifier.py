@@ -2261,7 +2261,7 @@ def classify_move_chesscom(
         return base + " " + " ".join(m["text"] for m in motifs[:limit])
 
     # 1. BOOK CHECK FIRST (transposition-safe FEN lookup, re-entry allowed within the first 12 plies)
-    if (in_book_so_far or ply_number <= 12) and ply_number <= 24 and opening_fen_index:
+    if (in_book_so_far or ply_number <= 4) and ply_number <= 24 and opening_fen_index:
         after_key = _board_fen_key(board_after)
         if after_key in opening_fen_index:
             eco, op_name = opening_fen_index[after_key]

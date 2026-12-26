@@ -480,6 +480,51 @@ def api_config():
         return jsonify(engine.set_bundle_path(d["bundle_path"]))
     return jsonify({"ok": False, "error": "Invalid config"})
 
+
+# === JC_FAST_PUZZLE_PREFETCH_V1 ===
+_JC_PREFETCH_LOCK = threading.Lock()
+_JC_PREFETCH_MAP = {}
+_JC_PREFETCH_BUSY = set()
+
+def _jc_prefetch_worker(key, mode, track, theme, band, rated_manual):
+    try:
+        for _ in range(2):
+            with _JC_PREFETCH_LOCK:
+                if len(_JC_PREFETCH_MAP.get(key, [])) >= 3:
+                    break
+            p = engine.get_next_puzzle(mode=mode, track=track, theme=theme, rush_step=0, band=band, manual_rated=rated_manual)
+            meta = dict(getattr(engine, "last_plan_meta", None) or {})
+            if not p:
+                break
+            with _JC_PREFETCH_LOCK:
+                lst = _JC_PREFETCH_MAP.setdefault(key, [])
+                if not any(x[0].get("puzzle_id") == p.get("puzzle_id") for x in lst):
+                    lst.append((p, meta))
+                if len(_JC_PREFETCH_MAP) > 8:
+                    for old_k in list(_JC_PREFETCH_MAP.keys()):
+                        if old_k != key:
+                            _JC_PREFETCH_MAP.pop(old_k, None)
+                            break
+    except Exception:
+        pass
+    finally:
+        with _JC_PREFETCH_LOCK:
+            _JC_PREFETCH_BUSY.discard(key)
+
+def _jc_spawn_prefetch(key, mode, track, theme, band, rated_manual):
+    if mode in ("daily", "mistakes", "rush_3m", "rush_5m", "survival"):
+        return
+    with _JC_PREFETCH_LOCK:
+        if key in _JC_PREFETCH_BUSY or len(_JC_PREFETCH_MAP.get(key, [])) >= 3:
+            return
+        _JC_PREFETCH_BUSY.add(key)
+    threading.Thread(
+        target=_jc_prefetch_worker,
+        args=(key, mode, track, theme, band, rated_manual),
+        daemon=True
+    ).start()
+# === END_JC_FAST_PUZZLE_PREFETCH_V1 ===
+
 @puzzle_bp.route("/api/puzzles/next")
 def api_next():
     mode = request.args.get("mode", "rated")
@@ -499,9 +544,21 @@ def api_next():
     if skip_id:
         engine._consume_from_ram(skip_id)
         _att_drop(skip_id)
-    p = engine.get_next_puzzle(mode=mode, track=track, theme=theme, rush_step=rush_step,
-                               band=band, manual_rated=rated_manual)
-    meta = getattr(engine, "last_plan_meta", None)
+    _pf_key = (mode, track or "", theme or "", band or 0, bool(rated_manual))
+    p, meta = None, None
+    if mode not in ("daily", "mistakes", "rush_3m", "rush_5m", "survival"):
+        with _JC_PREFETCH_LOCK:
+            _q = _JC_PREFETCH_MAP.get(_pf_key)
+            while _q:
+                _cand_p, _cand_m = _q.pop(0)
+                if not skip_id or str(_cand_p.get("puzzle_id")) != skip_id:
+                    p, meta = _cand_p, _cand_m
+                    break
+    if p is None:
+        p = engine.get_next_puzzle(mode=mode, track=track, theme=theme, rush_step=rush_step,
+                                   band=band, manual_rated=rated_manual)
+        meta = getattr(engine, "last_plan_meta", None)
+    _jc_spawn_prefetch(_pf_key, mode, track, theme, band, rated_manual)
     resp = {"ok": bool(p), "puzzle": p, "profile": engine.get_profile(),
             "why_picked": (meta or {}).get("why_picked", ""), "plan": meta}
     if p:

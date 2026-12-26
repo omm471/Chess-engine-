@@ -889,7 +889,7 @@ def save_match():
         'result': request.form.get('result', 'Match Over'),
         'w_acc': request.form.get('w_acc', '--%'), 'b_acc': request.form.get('b_acc', '--%'),
         'opening': request.form.get('opening', 'Standard'),
-        'pgn': request.form.get('pgn', ''), 'fen': request.form.get('fen', '')
+        'pgn': request.form.get('pgn', ''), 'fen': request.form.get('fen', ''), 'analysis_json': request.form.get('analysis_json', '')
     }
     with vault_storage_lock:
         try:
@@ -933,6 +933,8 @@ def save_match():
                     return jsonify({'status': 'error', 'message': 'Match ownership could not be verified.'}), 503
         elif numeric_id and existing is None:
             return jsonify({'status': 'error', 'message': 'Match ownership could not be verified.'}), 503
+        if not match_payload.get('analysis_json') and existing and existing.get('analysis_json'):
+            match_payload['analysis_json'] = existing.get('analysis_json')
         match_payload['id'] = assigned_id
         local = [m for m in local if not (isinstance(m, dict) and m.get('device_id') == device_id
                  and str(m.get('id')) in {match_id, assigned_id})]
@@ -4106,7 +4108,7 @@ def _run_flask_server(port):
         logging.getLogger('waitress.queue').setLevel(logging.ERROR)
         logging.getLogger('waitress').setLevel(logging.ERROR)
         from waitress import serve
-        serve(app, host='127.0.0.1', port=port, threads=6, channel_timeout=120)
+        serve(app, host='127.0.0.1', port=port, threads=16, channel_timeout=120)
     except ImportError:
         app.run(host='127.0.0.1', port=port, debug=False, use_reloader=False)
 
@@ -4389,6 +4391,8 @@ def _johnny_nocache_ui_assets(resp):
             resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             resp.headers["Pragma"] = "no-cache"
             resp.headers["Expires"] = "0"
+        elif any(p.endswith(ext) for ext in (".png", ".svg", ".webp", ".jpg", ".mp3", ".ogg", ".webm")) or "/static/pieces/" in p or "/bundle/assets/" in p:
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     except Exception:
         pass
     return resp

@@ -630,7 +630,7 @@ function renderVaultCards(matches, container) {
             </div>
             <div style="display:flex;gap:6px;">
                 <button onclick="window.loadVaultMatch('${m.id}', '${m.fen || ''}', ${isInProgress}, '${m.white || ''}', '${m.black || ''}')" style="flex:1.2;background:${actionBtnColor};color:#fff;border:none;padding:7px;border-radius:4px;font-weight:bold;cursor:pointer;">${actionBtnText}</button>
-                <button onclick="window.viewVaultMatchReport('${encodeURIComponent(m.pgn || '')}')" style="flex:1;background:#2b5278;color:#fff;border:none;padding:7px;border-radius:4px;font-weight:bold;cursor:pointer;">📊 Report</button>
+                <button onclick="window.viewVaultMatchReport('${m.id}')" style="flex:1;background:#2b5278;color:#fff;border:none;padding:7px;border-radius:4px;font-weight:bold;cursor:pointer;">📊 Report</button>
                 <button onclick="window.saveVaultMatchPGN('${m.id}')" style="flex:1;background:#3a3b40;color:#ddd;border:none;padding:7px;border-radius:4px;font-weight:bold;cursor:pointer;">💾 PGN</button>
                 <button onclick="window.deleteSingleMatch('${m.id}')" style="background:#da3633;color:#fff;border:none;padding:7px 12px;border-radius:4px;cursor:pointer;font-weight:bold;">✕</button>
             </div>
@@ -647,32 +647,53 @@ window.refreshMatchVaultList = function() {
     }
     if (!container.length) return;
 
-    container.html('<div style="text-align:center;padding:24px;color:#aaa;">Loading Games Archive...</div>');
+    let cachedNow = [];
+    try { cachedNow = readDeviceVaultCache(); } catch (e) {}
+    if (cachedNow && cachedNow.length > 0) {
+        renderVaultCards(cachedNow, container);
+    } else {
+        container.html('<div style="text-align:center;padding:24px;color:#aaa;">Loading Games Archive...</div>');
+    }
 
     let devId = getOrCreateDeviceId();
-    $.get('/get_matches', { device_id: devId }, function(data) {
-        let matches = cacheDeviceVaultResponse(data && data.matches);
-        try {
-            writeDeviceVaultCache(matches);
-        } catch(e) {}
-        renderVaultCards(matches, container);
-    }).fail(function() {
-        let localMatches = [];
-        try {
-            localMatches = readDeviceVaultCache();
-        } catch(e) {}
-        renderVaultCards(localMatches, container);
+    $.ajax({
+        url: '/get_matches',
+        method: 'GET',
+        data: { device_id: devId, _t: Date.now() },
+        timeout: 5000,
+        success: function(data) {
+            let matches = cacheDeviceVaultResponse(data && data.matches);
+            try { writeDeviceVaultCache(matches); } catch(e) {}
+            renderVaultCards(matches, container);
+        },
+        error: function() {
+            let localMatches = [];
+            try { localMatches = readDeviceVaultCache(); } catch(e) {}
+            renderVaultCards(localMatches, container);
+        }
     });
 };
 
-window.viewVaultMatchReport = function(encodedPgn) {
-    let rawPgn = decodeURIComponent(encodedPgn || "");
-    if (!rawPgn) return;
-    if (window.openReportModalWithPgn) {
-        window.openReportModalWithPgn(rawPgn);
-    } else if (window.openReportModal) {
-        window.openReportModal();
+window.viewVaultMatchReport = function(idOrPgn) {
+    let match = (window.vaultMatchesById && window.vaultMatchesById[idOrPgn]) ? window.vaultMatchesById[idOrPgn] : null;
+    if (match) {
+        window.loadVaultMatch(match.id, match.fen || '', false, match.white || 'White', match.black || 'Black');
+        setTimeout(function() {
+            if (typeof window.openDeepReport === 'function') window.openDeepReport();
+            else {
+                let km = document.getElementById('kundli-modal');
+                if (km) km.style.display = 'flex';
+            }
+        }, 120);
+        return;
     }
+    let rawPgn = decodeURIComponent(idOrPgn || "");
+    if (!rawPgn) return;
+    if (typeof window.injectPgnAnalyzerBox === 'function') window.injectPgnAnalyzerBox();
+    let km = document.getElementById('kundli-modal');
+    if (km) km.style.display = 'flex';
+    let inp = document.getElementById('jc-pgn-import-input');
+    if (inp) { inp.value = rawPgn; if (typeof window.loadAndAnalyzePastedPGN === 'function') window.loadAndAnalyzePastedPGN(); }
 };
 
 window.copySingleVaultPgn = function(encodedPgn) {
@@ -817,10 +838,49 @@ window.loadVaultMatch = function(id, fen, isResume, whiteName, blackName) {
             if (typeof makeAiMove === 'function') setTimeout(makeAiMove, 300);
         }
     } else {
+        window.lastSavedVaultMatchId = id;
+        window.gameMode = 'archive';
+        try { gameMode = 'archive'; } catch (e) {}
+        window._jcLockedGameOpening = (match && match.opening) ? match.opening : '';
         if (typeof matchEnded !== 'undefined') matchEnded = true;
         if (typeof isAnalysisBranchMode !== 'undefined') isAnalysisBranchMode = true;
         if (typeof stopAllActiveMatchProcesses === 'function') stopAllActiveMatchProcesses();
-        
+        ['top-bot-pills', 'bottom-bot-pills', 'live-player-elo-pill', 'top-bot-avatar', 'bottom-bot-avatar'].forEach(function(pid) {
+            let el = document.getElementById(pid); if (el) el.style.display = 'none';
+        });
+        if (match && match.opening) {
+            let opEl = document.getElementById('opening-bar');
+            if (opEl) opEl.innerText = match.opening;
+        }
+        if (pgnData && typeof window.jcApplyPgnClocksToHistory === 'function') {
+            window.jcApplyPgnClocksToHistory(pgnData);
+        }
+        if (match && match.analysis_json) {
+            try {
+                let parsedAn = (typeof match.analysis_json === 'string') ? JSON.parse(match.analysis_json) : match.analysis_json;
+                if (parsedAn && Array.isArray(parsedAn.moves)) {
+                    for (let ai = 0; ai < parsedAn.moves.length && ai < gameHistory.length; ai++) {
+                        let sm = parsedAn.moves[ai];
+                        if (!sm) continue;
+                        if (sm.cp !== undefined) gameHistory[ai].cp = sm.cp;
+                        if (sm.evalScore !== undefined) gameHistory[ai].evalScore = sm.evalScore;
+                        if (sm.evalText) gameHistory[ai].evalText = sm.evalText;
+                        if (sm.bestMoveUci) gameHistory[ai].bestMoveUci = sm.bestMoveUci;
+                        if (sm.bestMoveSan) gameHistory[ai].bestMoveSan = sm.bestMoveSan;
+                        if (sm.in_book !== undefined) gameHistory[ai].in_book = sm.in_book;
+                        if (sm.opening_book) gameHistory[ai].opening_book = sm.opening_book;
+                        if (sm.classification) {
+                            sm.classification._fromServer = true;
+                            gameHistory[ai].classification = sm.classification;
+                        }
+                    }
+                }
+                if (parsedAn && parsedAn.summary && typeof window.applyKundliClassifierSummary === 'function') {
+                    window.applyKundliClassifierSummary(parsedAn.summary);
+                }
+            } catch (e) {}
+        }
+
         if (typeof renderBoard === 'function') renderBoard();
         if (typeof updateEvalBar === 'function') updateEvalBar(historyIndex);
         if (typeof updateMaterial === 'function') updateMaterial(gameHistory[historyIndex].fen);
@@ -901,6 +961,7 @@ window.saveCurrentMatchToVault = function(resultTitle, onComplete) {
               (payload.pgn && m.pgn === payload.pgn))));
         if (data && data.id) {
             window.currentActiveMatchDbId = data.id;
+            window.lastSavedVaultMatchId = data.id;
             localStorage.setItem('chess_current_db_id', data.id);
             localStorage.setItem('chess_current_db_device_id', devId);
         }
@@ -909,6 +970,9 @@ window.saveCurrentMatchToVault = function(resultTitle, onComplete) {
             window.currentActiveMatchDbId = null;
             localStorage.removeItem('chess_current_db_id');
             localStorage.removeItem('chess_current_db_device_id');
+            if (typeof window.triggerSilentAutoBackup === 'function') {
+                window.triggerSilentAutoBackup('match_saved');
+            }
         }
 
         if (typeof onComplete === 'function') onComplete(data);
@@ -940,3 +1004,65 @@ window.manualSaveToVault = function() {
         window.refreshMatchVaultList();
     });
 };
+
+// === JC_ANALYSIS_ARCHIVE_SYNC_V1 ===
+window.syncAnalysisToVaultArchive = function(depthVal, sourceLbl, summaryObj) {
+    let targetId = window.lastSavedVaultMatchId || window.currentActiveMatchDbId || "";
+    if (!targetId || typeof gameHistory === 'undefined' || !Array.isArray(gameHistory) || gameHistory.length <= 1) return;
+    let match = (window.vaultMatchesById && window.vaultMatchesById[targetId]) ? window.vaultMatchesById[targetId] : null;
+    if (!match) {
+        try {
+            let cached = readDeviceVaultCache();
+            match = cached.find(m => String(m.id) === String(targetId)) || null;
+        } catch (e) {}
+    }
+    let compactMoves = gameHistory.map(function(r) {
+        return {
+            cp: r.cp || 0,
+            evalScore: (r.evalScore !== undefined) ? r.evalScore : 50.0,
+            evalText: r.evalText || '0.0',
+            bestMoveUci: r.bestMoveUci || '',
+            bestMoveSan: r.bestMoveSan || '',
+            in_book: !!r.in_book,
+            opening_book: r.opening_book || '',
+            classification: r.classification ? {
+                key: r.classification.key, label: r.classification.label, symbol: r.classification.symbol,
+                color: r.classification.color, text: r.classification.text, reason: r.classification.reason || '',
+                win_drop: r.classification.win_drop || 0, move_acc: r.classification.move_acc || 100
+            } : null
+        };
+    });
+    let wAccStr = (summaryObj && summaryObj.white) ? (summaryObj.white.accuracy + '%') : ((typeof getTextSafe === 'function') ? getTextSafe('k-w-acc', '--%') : '--%');
+    let bAccStr = (summaryObj && summaryObj.black) ? (summaryObj.black.accuracy + '%') : ((typeof getTextSafe === 'function') ? getTextSafe('k-b-acc', '--%') : '--%');
+    let opStr = (typeof getTextSafe === 'function') ? getTextSafe('opening-bar', (match && match.opening) || 'Standard') : ((match && match.opening) || 'Standard');
+    let snap = JSON.stringify({ depth: depthVal || 14, source: sourceLbl || 'Stockfish', summary: summaryObj || null, moves: compactMoves });
+
+    let payload = {
+        id: targetId,
+        device_id: getOrCreateDeviceId(),
+        date: (match && match.date) || getUserDeviceFormattedDate(),
+        white: (match && match.white) || ((typeof getWhiteDisplayName === 'function') ? getWhiteDisplayName() : 'White'),
+        black: (match && match.black) || ((typeof getBlackDisplayName === 'function') ? getBlackDisplayName() : 'Black'),
+        result: (match && match.result) || 'Match Over',
+        w_acc: wAccStr,
+        b_acc: bAccStr,
+        opening: opStr,
+        pgn: (match && match.pgn) || (window.buildBrandedPGN ? window.buildBrandedPGN() : ''),
+        fen: (match && match.fen) || ((typeof game !== 'undefined') ? game.fen() : ''),
+        analysis_json: snap
+    };
+    $.post('/save_match', payload, function(res) {
+        if (res && res.id) {
+            payload.id = res.id;
+            window.lastSavedVaultMatchId = res.id;
+            window.vaultMatchesById[res.id] = payload;
+            try {
+                let c = readDeviceVaultCache();
+                let ix = c.findIndex(x => String(x.id) === String(res.id));
+                if (ix >= 0) c[ix] = payload; else c.unshift(payload);
+                writeDeviceVaultCache(c);
+            } catch (e) {}
+        }
+    });
+};
+// === END_JC_ANALYSIS_ARCHIVE_SYNC_V1 ===

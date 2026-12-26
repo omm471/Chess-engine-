@@ -230,7 +230,7 @@ window.classifyMoveByEval = function(idx) {
     }
 
     // Immediate Book hit if server /eval flagged this FEN in book
-    if ((curr.in_book === true) && (_jcIsBookChainUpTo(idx) || idx <= 12) && idx <= 24) {
+    if ((curr.in_book === true) && (_jcIsBookChainUpTo(idx) || idx <= 4) && idx <= 24) {
         var bk = Object.assign({}, window.JC_BADGE_META.book, {
             in_book: true,
             move_acc: 100.0,
@@ -278,6 +278,7 @@ window.classifyMoveByEval = function(idx) {
 var _jcClassifyInFlight = {};
 
 window.classifyMoveFromServer = function(idx, force) {
+    if (window._jcScanInProgress && !force) return;
     if (idx <= 0 || typeof gameHistory === 'undefined' || !gameHistory || idx >= gameHistory.length) return;
     var curr = gameHistory[idx];
     var prev = gameHistory[idx - 1];
@@ -1338,14 +1339,27 @@ window.loadAndAnalyzePastedPGN = function() {
     isAnalysisBranchMode = true;
     matchEnded = true;
 
+    window.gameMode = 'archive';
+    try { gameMode = 'archive'; } catch (e) {}
+    window._jcLockedGameOpening = '';
     var headers = (typeof tempChess.header === 'function') ? tempChess.header() : {};
-    if (headers && headers.White) {
-        window.activeWhiteDisplayName = headers.White;
-        if (typeof safeText === 'function') safeText(['bottom-player-name', 'kundli-w-name'], headers.White);
+    var wHdr = (headers && headers.White) ? headers.White : 'White';
+    var bHdr = (headers && headers.Black) ? headers.Black : 'Black';
+    window.activeWhiteDisplayName = wHdr;
+    window.activeBlackDisplayName = bHdr;
+    if (typeof safeText === 'function') {
+        safeText(['bottom-player-name', 'kundli-w-name'], wHdr);
+        safeText('bottom-player-label', 'White');
+        safeText(['top-player-name', 'kundli-b-name'], bHdr);
+        safeText('top-player-label', 'Black');
     }
-    if (headers && headers.Black) {
-        window.activeBlackDisplayName = headers.Black;
-        if (typeof safeText === 'function') safeText(['top-player-name', 'kundli-b-name'], headers.Black);
+    ['top-bot-pills', 'bottom-bot-pills', 'live-player-elo-pill', 'top-bot-avatar', 'bottom-bot-avatar'].forEach(function(id) {
+        var el = document.getElementById(id); if (el) el.style.display = 'none';
+    });
+    if (headers && (headers.ECO || headers.Opening)) {
+        var opStr = [headers.ECO, headers.Opening].filter(Boolean).join(': ');
+        var opBar = document.getElementById('opening-bar');
+        if (opBar && opStr) opBar.innerText = opStr;
     }
 
     var startFen = (headers && headers.FEN) ? String(headers.FEN).trim() : '';
@@ -1369,11 +1383,12 @@ window.loadAndAnalyzePastedPGN = function() {
             promotion: verboseMoves[i].promotion || 'q'
         });
         if (!mv) break;
+        var _sType = (typeof detectMoveSoundType === 'function') ? detectMoveSoundType(game, mv) : (mv.captured ? 'capture' : ((mv.san && mv.san.indexOf('+') !== -1) ? 'check' : 'move'));
         gameHistory.push({
             fen: game.fen(),
             move: { from: mv.from, to: mv.to },
             moveObj: mv,
-            soundType: 'move',
+            soundType: _sType,
             evalScore: 50.0,
             evalText: '0.0',
             cp: 0,
@@ -1382,6 +1397,7 @@ window.loadAndAnalyzePastedPGN = function() {
         });
     }
 
+    if (typeof window.jcApplyPgnClocksToHistory === 'function') window.jcApplyPgnClocksToHistory(rawPgn);
     historyIndex = gameHistory.length - 1;
     if (typeof renderBoard === 'function') renderBoard();
     if (typeof window.syncDesktopMovesList === 'function') window.syncDesktopMovesList();
@@ -1599,12 +1615,17 @@ window._jcRunLivePartialClassifierSync = function(maxPly, scanToken) {
     });
 };
 
-window.runFullPgnStockfishScan = function() {
+window.runFullPgnStockfishScan = function(opts) {
+    opts = opts || {};
     if (typeof gameHistory === 'undefined' || !gameHistory || gameHistory.length <= 1) return;
     _jcPgnScanToken++;
     var myToken = _jcPgnScanToken;
+    window._jcScanInProgress = true;
     window._jcLiveServerSyncBusy = false;
     window._jcScanAnalyzedUpTo = 0;
+    if (typeof window.cancelProgressiveEval === 'function') window.cancelProgressiveEval();
+    if (window._activeEvalXhr && window._activeEvalXhr.abort) { try { window._activeEvalXhr.abort(); } catch (e) {} }
+    $.post('/cancel_analysis', {});
 
     // Clear stale classifications from previous game so metrics stream cleanly from move 1!
     for (var ci = 1; ci < gameHistory.length; ci++) {
@@ -1621,8 +1642,8 @@ window.runFullPgnStockfishScan = function() {
         opt16.text = 'Depth 16 (Pro NNUE)';
         depthSel.appendChild(opt16);
     }
-    var scanDepth = depthSel ? parseInt(depthSel.value, 10) : 14;
-    if (isNaN(scanDepth) || scanDepth < 10) scanDepth = 12;
+    var scanDepth = opts.depth ? parseInt(opts.depth, 10) : (depthSel ? parseInt(depthSel.value, 10) : 14);
+    if (isNaN(scanDepth) || scanDepth < 8) scanDepth = 14;
 
     var modeSel = document.getElementById('jc-deep-engine-mode');
     var engMode = modeSel ? modeSel.value : 'cloud';
@@ -1649,12 +1670,19 @@ window.runFullPgnStockfishScan = function() {
             if (progTxt) progTxt.innerText = 'Finalizing Tactics, Sacrifices & Coach Reasoning (100%)...';
             if (progFill) progFill.style.width = '100%';
             $.post('/release_deep_engine', {});
-            window.runFullGameClassifierSync(function() {
+            window._jcScanInProgress = false;
+            window.runFullGameClassifierSync(function(clsResp) {
                 if (myToken !== _jcPgnScanToken) return;
                 var smartLbl = smartOn ? ' • Smart ON' : '';
                 if (progTxt) progTxt.innerText = 'Deep Analysis Complete (' + lastSrc + ' • Base D' + scanDepth + smartLbl + ')!';
                 if (progFill) progFill.style.width = '100%';
                 window.updateCoachReasoningBanner();
+                if (typeof window.syncAnalysisToVaultArchive === 'function') {
+                    window.syncAnalysisToVaultArchive(scanDepth, lastSrc, clsResp && clsResp.summary ? clsResp.summary : null);
+                }
+                if (typeof window.triggerSilentAutoBackup === 'function') {
+                    window.triggerSilentAutoBackup('deep_analysis_complete');
+                }
             });
             return;
         }
@@ -1667,15 +1695,20 @@ window.runFullPgnStockfishScan = function() {
         var stepTime = (activeMode === 'local_fast') ? 3.5 : 4.5;
         var prevCpParam = (idx > 0 && gameHistory[idx - 1] && gameHistory[idx - 1].cp !== undefined) ? gameHistory[idx - 1].cp : '';
 
-        $.post('/deep_eval', {
-            fen: gameHistory[idx].fen,
-            depth: scanDepth,
-            time: stepTime,
-            mode: activeMode,
-            smart: smartOn,
-            ply: idx,
-            prev_cp: prevCpParam
-        }, function(data) {
+        $.ajax({
+            url: '/deep_eval',
+            method: 'POST',
+            timeout: 14000,
+            data: {
+                fen: gameHistory[idx].fen,
+                depth: scanDepth,
+                time: stepTime,
+                mode: activeMode,
+                smart: smartOn,
+                ply: idx,
+                prev_cp: prevCpParam
+            },
+            success: function(data) {
             if (myToken !== _jcPgnScanToken) return;
             if (data && gameHistory[idx]) {
                 // Never overwrite real engine name with terminal labels like "Checkmate" or "Draw"
@@ -1723,12 +1756,14 @@ window.runFullPgnStockfishScan = function() {
                 window.drawAllEvalGraphs();
                 window.syncMoveHistoryBadges();
             }
-            scanStep(idx + 1);
-        }).fail(function() {
-            if (myToken !== _jcPgnScanToken) return;
-            window._jcScanAnalyzedUpTo = idx;
-            window.drawAllEvalGraphs();
-            scanStep(idx + 1);
+            setTimeout(function() { scanStep(idx + 1); }, 15);
+            },
+            error: function() {
+                if (myToken !== _jcPgnScanToken) return;
+                window._jcScanAnalyzedUpTo = idx;
+                window.drawAllEvalGraphs();
+                setTimeout(function() { scanStep(idx + 1); }, 30);
+            }
         });
     }
 
@@ -1944,3 +1979,34 @@ window.analyzeCurrentPuzzlePosition = function() {
     if (typeof safeText === 'function') safeText('status', 'Analysis Free Play Mode — Move pieces freely or tap Hint.');
     if (typeof openDeepReport === 'function') openDeepReport();
 };
+
+// === JC_AUTO_DEEP_AND_SCAN_LOCK_V1 ===
+window.addEventListener('load', function() {
+    window.runDeepKundliScan = function(forceRescan) {
+        if (typeof window.injectPgnAnalyzerBox === 'function') window.injectPgnAnalyzerBox();
+        if (forceRescan) {
+            window.runFullPgnStockfishScan();
+        } else {
+            if (typeof renderChessComGraphOnCanvas === 'function') renderChessComGraphOnCanvas('kundli-eval-graph');
+            if (typeof window.runFullGameClassifierSync === 'function') window.runFullGameClassifierSync();
+        }
+    };
+    if (typeof window.triggerGameOverSequence === 'function' && !window.triggerGameOverSequence._jcAutoDeepWrapped) {
+        var _origTrigOver = window.triggerGameOverSequence;
+        window.triggerGameOverSequence = function() {
+            var out = _origTrigOver.apply(this, arguments);
+            try {
+                if (window.gameMode !== 'archive' && Array.isArray(window.gameHistory) && window.gameHistory.length > 2) {
+                    setTimeout(function() {
+                        if (!window._jcScanInProgress && window.gameMode !== 'archive' && typeof window.runFullPgnStockfishScan === 'function') {
+                            window.runFullPgnStockfishScan({ autoSilent: true, depth: 14 });
+                        }
+                    }, 1200);
+                }
+            } catch (e) {}
+            return out;
+        };
+        window.triggerGameOverSequence._jcAutoDeepWrapped = true;
+    }
+});
+// === END_JC_AUTO_DEEP_AND_SCAN_LOCK_V1 ===

@@ -1498,6 +1498,64 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        @JavascriptInterface
+        fun autoSaveBackup(localStorageJson: String) {
+            thread(name = "JohnnyAutoBackup") {
+                try {
+                    val conn = URL("http://127.0.0.1:5000/api/backup/export").openConnection() as HttpURLConnection
+                    conn.requestMethod = "POST"
+                    conn.connectTimeout = 5000
+                    conn.readTimeout = 15000
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    val bodyBytes = ("{\"local_storage\":" + localStorageJson + "}").toByteArray(Charsets.UTF_8)
+                    conn.outputStream.use { it.write(bodyBytes) }
+                    if (conn.responseCode !in 200..299) {
+                        conn.disconnect()
+                        return@thread
+                    }
+                    val autoName = "JohnnyChess_AutoBackup.jcbackup"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val relPath = Environment.DIRECTORY_DOCUMENTS + "/JohnnyChess_Backup/"
+                        val filesUri = MediaStore.Files.getContentUri("external")
+                        var targetUri: Uri? = null
+                        val proj = arrayOf(MediaStore.MediaColumns._ID)
+                        val sel = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?"
+                        contentResolver.query(filesUri, proj, sel, arrayOf(autoName, relPath), null)?.use { c ->
+                            if (c.moveToFirst()) {
+                                val id = c.getLong(0)
+                                targetUri = Uri.withAppendedPath(filesUri, id.toString())
+                            }
+                        }
+                        if (targetUri == null) {
+                            val cv = ContentValues().apply {
+                                put(MediaStore.MediaColumns.DISPLAY_NAME, autoName)
+                                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                            }
+                            targetUri = contentResolver.insert(filesUri, cv)
+                        }
+                        if (targetUri != null) {
+                            contentResolver.openOutputStream(targetUri!!, "wt")?.use { out ->
+                                conn.inputStream.use { inp -> inp.copyTo(out) }
+                            }
+                        }
+                    } else {
+                        val bkDir = File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "JohnnyChess_Backup")
+                        bkDir.mkdirs()
+                        FileOutputStream(File(bkDir, autoName)).use { out ->
+                            conn.inputStream.use { inp -> inp.copyTo(out) }
+                        }
+                    }
+                    conn.disconnect()
+                    runOnUiThread {
+                        try {
+                            webView.evaluateJavascript("window._onAndroidAutoBackupSaved && window._onAndroidAutoBackupSaved();", null)
+                        } catch (_: Exception) {}
+                    }
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1517,6 +1575,18 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             runStartupPipeline()
+        }
+    }
+
+        override fun onResume() {
+        super.onResume()
+        enableFullScreenMode()
+        if (::webView.isInitialized && webView.visibility == View.VISIBLE) {
+            thread(name = "JohnnyResumeWatchdog") {
+                if (!isLocalServerAlive()) {
+                    bootPythonAndLoadUi()
+                }
+            }
         }
     }
 

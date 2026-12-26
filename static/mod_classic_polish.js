@@ -1169,7 +1169,7 @@
   }, true);
 
   setInterval(function () {
-    fixGameReportMetrics();
+    /* Unified with chess_classifier.py & mod_analysis.js */
     enhanceCheckmateModal();
   }, 350);
 })();

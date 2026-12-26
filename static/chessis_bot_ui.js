@@ -533,7 +533,7 @@
     // 4. ACTIVE GAME OPPONENT BAR (ZERO 2500/2800+ TEXT) & OPENING BANNER
     // =========================================================================
     function getBotBarPosition() {
-        if (typeof gameMode === "undefined" || gameMode !== "pvb") return null;
+        if (typeof gameMode === "undefined" || gameMode !== "pvb" || gameMode === "archive") return null;
         var botColor = (playerColor === "w") ? "b" : "w";
         var topIsBot = (currentBoardOrientation !== botColor);
         return topIsBot ? "top" : "bottom";
@@ -808,10 +808,20 @@
             },
             error: function(xhr, textStatus) {
                 activeAiXhr = null;
-                setBotThinkingUI(false);
                 if (textStatus === "abort" || (xhr && xhr.statusText === "abort") || (typeof isMatchOver === "function" && isMatchOver()) || isAnalysisBranchMode) {
+                    setBotThinkingUI(false);
                     return;
                 }
+                if (!window._jcBotRetryOnce && game.fen() === requestFen) {
+                    window._jcBotRetryOnce = true;
+                    if (statusEl) statusEl.textContent = "Reconnecting bot engine...";
+                    setTimeout(function() {
+                        window._jcBotRetryOnce = false;
+                        if (game.fen() === requestFen && !isMatchOver() && !isAnalysisBranchMode) window.makeAiMove();
+                    }, 900);
+                    return;
+                }
+                setBotThinkingUI(false);
                 var msg = (xhr && xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : "Could not reach Chessis bot engine.";
                 if (statusEl) statusEl.textContent = msg;
             }

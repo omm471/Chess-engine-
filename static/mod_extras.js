@@ -241,7 +241,7 @@ function renderReportMetricsFromHistory() {
                 ply: i,
                 moveNo: Math.ceil(i / 2) + (side === 'w' ? '.' : '...'),
                 san: playedSan,
-                bestSan: bestSan || "Engine Line",
+                bestSan: bestSan || "",
                 bestUci: curr.bestMoveUci || "",
                 label: cls.label,
                 color: cls.color,
@@ -297,7 +297,7 @@ function renderReportMetricsFromHistory() {
                 let row = $('<div>').addClass('blunder-item').css('border-left-color', item.color).html(`
                     <div>
                         <b style="color:${item.color};">${item.moveNo} ${item.san} (${item.label})</b>
-                        <div style="color:#999; font-size:10px;">Best was <b>${item.bestSan}</b> • Loss: ${item.loss} CPL</div>
+                        <div style="color:#999; font-size:10px;">${item.bestSan ? ("Best was <b>" + item.bestSan + "</b> • ") : ""}Loss: ${item.loss} CPL</div>
                     </div>
                     <span style="color:#5c9ded; font-weight:bold; font-size:10.5px;">View →</span>
                 `);

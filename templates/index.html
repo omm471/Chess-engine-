@@ -1336,10 +1336,10 @@
     <script src="/static/js/chess.min.js"></script>
     <script src="/static/mod_core.js?v=pc32r12"></script>
     <script src="/static/mod_openings.js?v=pc32r5"></script>
-    <script src="/static/mod_analysis.js?v=pc32r7"></script>
+    <script src="/static/mod_analysis.js?v=pc32r15"></script>
     <script src="/static/mod_drawing.js?v=pc32r5"></script>
-    <script src="/static/mod_extras.js?v=pc32r6"></script>
-    <script src="/static/mod_share_vault.js?v=pc32r5"></script>
+    <script src="/static/mod_extras.js?v=pc32r15"></script>
+    <script src="/static/mod_share_vault.js?v=pc32r15"></script>
 
     <!-- MASTER CONTROLLER SCRIPT -->
     <script>
@@ -2165,10 +2165,10 @@
         </div>
     </div>
 
-    <script src="/static/chessis_bot_ui.js?v=chessis50"></script>
+    <script src="/static/chessis_bot_ui.js?v=chessis51"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
     <script src="/static/mod_native_tactics.js?v=1215"></script>
-    <script src="/static/mod_move_timing.js?v=2"></script>
+    <script src="/static/mod_move_timing.js?v=15"></script>
 
 <!-- JOHNNY_V3_RESTORED_UI_ADDON -->
 <style>
@@ -3191,7 +3191,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 
-  <script src="/static/mod_classic_polish.js?v=24"></script>
+  <script src="/static/mod_classic_polish.js?v=25"></script>
   <script src="/static/opening_academy_ui.js?v=19"></script>
 
 
@@ -6056,5 +6056,110 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_CHESSIS_SPRING_EVAL_V1 -->
+
+<!-- JC_TRUSTED_AUTO_BACKUP_UI_V1 -->
+<script>
+(function () {
+  var KEY = "jc_auto_backup_enabled";
+  var lastRunTs = 0;
+  var debTimer = null;
+
+  function isAutoBkOn() {
+    try { return localStorage.getItem(KEY) !== "off"; } catch (e) { return true; }
+  }
+
+  function updateAutoBkLabel(statusMsg) {
+    var el = document.getElementById("jc-autobk-status");
+    if (el) {
+      el.textContent = statusMsg || (isAutoBkOn() ? "Documents/JohnnyChess_Backup/ • Auto ON" : "Auto-Backup OFF (Manual only)");
+    }
+  }
+
+  window._onAndroidAutoBackupSaved = function () {
+    var now = new Date();
+    var hh = String(now.getHours()).padStart(2, "0");
+    var mm = String(now.getMinutes()).padStart(2, "0");
+    updateAutoBkLabel("Documents/JohnnyChess_Backup • Synced " + hh + ":" + mm);
+  };
+
+  window.triggerSilentAutoBackup = function (reason) {
+    if (!isAutoBkOn()) return;
+    if (!(window.AndroidBackup && typeof window.AndroidBackup.autoSaveBackup === "function")) return;
+    var now = Date.now();
+    if (debTimer) clearTimeout(debTimer);
+    var wait = Math.max(1500, 25000 - (now - lastRunTs));
+    debTimer = setTimeout(function () {
+      debTimer = null;
+      if (!isAutoBkOn()) return;
+      lastRunTs = Date.now();
+      var out = {};
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k) out[k] = localStorage.getItem(k);
+        }
+      } catch (e) {}
+      try { window.AndroidBackup.autoSaveBackup(JSON.stringify(out)); } catch (e) {}
+    }, wait);
+  };
+
+  function mountAutoBackupToggle() {
+    if (document.getElementById("jc-autobk-box")) return;
+    var inp = document.getElementById("jc-backup-file-input");
+    if (!inp || !inp.parentNode) return;
+    var box = document.createElement("div");
+    box.id = "jc-autobk-box";
+    box.style.cssText = "background:#181a1f;border:1px solid #2e333c;border-radius:6px;padding:7px 9px;margin:2px 0 7px 0;font-size:11px;color:#cfd6e0;";
+    box.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+        '<span style="font-weight:700;color:#a4e066;">🔄 Auto-Backup</span>' +
+        '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-weight:700;">' +
+          '<input type="checkbox" id="jc-autobk-chk" ' + (isAutoBkOn() ? 'checked ' : '') + 'style="width:15px;height:15px;accent-color:#81b64c;"> ON' +
+        '</label>' +
+      '</div>' +
+      '<div id="jc-autobk-status" style="font-size:9.5px;color:#8e96a3;margin-top:3px;">Documents/JohnnyChess_Backup/ • Auto ON</div>';
+    inp.parentNode.insertBefore(box, inp.nextSibling);
+    var chk = document.getElementById("jc-autobk-chk");
+    if (chk) {
+      chk.addEventListener("change", function () {
+        try { localStorage.setItem(KEY, chk.checked ? "on" : "off"); } catch (e) {}
+        updateAutoBkLabel();
+        if (chk.checked) window.triggerSilentAutoBackup("enabled");
+      });
+    }
+    updateAutoBkLabel();
+  }
+
+  window.addEventListener("jc:puzzle-result", function (ev) {
+    if (ev && ev.detail && ev.detail.solved) window.triggerSilentAutoBackup("puzzle_solved");
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) return;
+    setTimeout(function () {
+      document.querySelectorAll("img").forEach(function (im) {
+        if (im.src && (!im.complete || im.naturalWidth === 0)) {
+          var s = im.src; im.src = ""; im.src = s;
+        }
+      });
+      if (typeof window.renderBoard === "function") { try { window.renderBoard(); } catch (e) {} }
+    }, 350);
+  });
+
+  window.addEventListener("load", function () {
+    mountAutoBackupToggle();
+    if (typeof window.saveSettings === "function" && !window.saveSettings._jcBkWrapped) {
+      var origSS = window.saveSettings;
+      window.saveSettings = function () {
+        var r = origSS.apply(this, arguments);
+        window.triggerSilentAutoBackup("settings_saved");
+        return r;
+      };
+      window.saveSettings._jcBkWrapped = true;
+    }
+  });
+})();
+</script>
+<!-- END_JC_TRUSTED_AUTO_BACKUP_UI_V1 -->
 </body>
 </html>

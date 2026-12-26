@@ -48,7 +48,7 @@ def start_server(workspace_dir, stockfish_path):
 
         import app as jc_app
         from waitress import serve
-        serve(jc_app.app, host="127.0.0.1", port=5000, threads=4)
+        serve(jc_app.app, host="127.0.0.1", port=5000, threads=16, channel_timeout=60)
         return "STOPPED"
     except Exception:
         _SERVER_STARTED = False

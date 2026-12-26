@@ -121,7 +121,50 @@
         return parts.join(" ");
     }
 
+    function isClkExportEnabled() {
+        try { return localStorage.getItem("jc_include_pgn_clk") !== "off"; } catch (e) { return true; }
+    }
+    window.jcTogglePgnClkExport = function(on) {
+        try { localStorage.setItem("jc_include_pgn_clk", on ? "on" : "off"); } catch (e) {}
+        var boxes = document.querySelectorAll("#branded-pgn-box, #share-pgn-box, #share-modal textarea");
+        if (boxes.length && typeof window.buildBrandedPGN === "function") {
+            var basePgn = window.buildBrandedPGN();
+            for (var i = 0; i < boxes.length; i++) {
+                boxes[i].value = on ? enhancePgnString(basePgn) : basePgn.replace(/\s*\{\[%(?:clk|emt)[^}]*\]\}/g, "");
+            }
+        }
+    };
+    window.jcApplyPgnClocksToHistory = function(rawPgn) {
+        if (!rawPgn || !window.gameHistory || window.gameHistory.length <= 1) return;
+        var matches = [];
+        var re = /\{\[%(clk|emt)\s+(\d+):(\d+):(\d+(?:\.\d+)?)\]\}/gi;
+        var m;
+        while ((m = re.exec(rawPgn)) !== null) {
+            var sec = parseInt(m[2], 10) * 3600 + parseInt(m[3], 10) * 60 + parseFloat(m[4]);
+            matches.push({ kind: m[1].toLowerCase(), sec: sec });
+        }
+        if (!matches.length) return;
+        var prevW = null, prevB = null;
+        for (var i = 0; i < matches.length && (i + 1) < window.gameHistory.length; i++) {
+            var rec = window.gameHistory[i + 1];
+            var it = matches[i];
+            var isW = (i % 2 === 0);
+            if (it.kind === "emt") {
+                rec.timeSpent = Math.max(0.1, Math.round(it.sec * 10) / 10);
+                rec.emtTag = formatClkTag(it.sec);
+            } else {
+                var prev = isW ? prevW : prevB;
+                if (prev !== null) rec.timeSpent = Math.max(0.1, Math.round(Math.max(0.1, prev - it.sec) * 10) / 10);
+                else rec.timeSpent = 0.5;
+                if (isW) prevW = it.sec; else prevB = it.sec;
+                rec.clkRemaining = it.sec;
+                rec.clkTag = formatClkTag(it.sec);
+            }
+        }
+    };
+
     function enhancePgnString(rawPgn) {
+        if (!isClkExportEnabled()) return rawPgn ? rawPgn.replace(/\s*\{\[%(?:clk|emt)[^}]*\]\}/g, "") : rawPgn;
         if (!rawPgn || (document.body && document.body.classList.contains("jc-tactics-active"))) return rawPgn;
         if (!window.gameHistory || window.gameHistory.length <= 1) return rawPgn;
 
@@ -161,7 +204,7 @@
         st.id = "jc-move-time-css";
         st.textContent = [
             "#jc-move-time-panel { background:#161512; border:1px solid #312f2c; border-radius:8px; padding:10px; margin-top:10px; text-align:left; }",
-            ".jc-mt-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }",
+            ".jc-mt-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; }",
             ".jc-mt-title { color:#f0c15c; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.4px; }",
             ".jc-mt-summary { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px; }",
             ".jc-mt-card { background:#1e1d1a; border:1px solid #2e2c29; border-radius:6px; padding:6px 8px; font-size:11px; color:#ccc; }",
@@ -222,13 +265,18 @@
             });
         }
 
+        if (wCnt === 0 && bCnt === 0) {
+            host.style.display = "none";
+            return;
+        }
+        host.style.display = "block";
         var wAvg = wCnt ? (wTotal / wCnt).toFixed(1) + "s" : "--";
         var bAvg = bCnt ? (bTotal / bCnt).toFixed(1) + "s" : "--";
 
         var html = [
             '<div class="jc-mt-head">',
             '  <span class="jc-mt-title">⏱ Move Time Comparison (White vs Black)</span>',
-            '  <span style="font-size:10px;color:#81b64c;font-weight:700;">PGN [%clk] Ready ✓</span>',
+            '  <label style="display:inline-flex;align-items:center;gap:4px;font-size:10px;color:#81b64c;font-weight:700;cursor:pointer;white-space:nowrap;"><input type="checkbox" ' + (isClkExportEnabled() ? 'checked ' : '') + 'onchange="window.jcTogglePgnClkExport(this.checked)" style="width:13px;height:13px;accent-color:#81b64c;"> Attach [%clk] to PGN</label>',
             '</div>',
             '<div class="jc-mt-summary">',
             '  <div class="jc-mt-card">♔ White Avg: <b>' + wAvg + '</b> • Max: <b>' + (wCnt ? formatShortSec(wMax) : "--") + '</b></div>',
@@ -306,9 +354,20 @@
             window.openShareModal = function() {
                 var out = _origShare.apply(this, arguments);
                 setTimeout(function() {
-                    var boxes = document.querySelectorAll("#share-pgn-box, #share-pgn-text, #pgn-box, #share-modal textarea");
+                    var sm = document.getElementById("share-modal");
+                    if (sm && !document.getElementById("jc-share-clk-row")) {
+                        var ta = sm.querySelector("textarea");
+                        if (ta && ta.parentNode) {
+                            var row = document.createElement("label");
+                            row.id = "jc-share-clk-row";
+                            row.style.cssText = "display:flex;align-items:center;justify-content:space-between;background:#181715;border:1px solid #312f2c;border-radius:5px;padding:6px 8px;margin-top:6px;font-size:11px;color:#d8d8d8;cursor:pointer;";
+                            row.innerHTML = '<span>⏱ Include Move Timestamps ([%clk]) in PGN</span><input type="checkbox" ' + (isClkExportEnabled() ? 'checked ' : '') + 'onchange="window.jcTogglePgnClkExport(this.checked)" style="width:16px;height:16px;accent-color:#81b64c;">';
+                            ta.parentNode.insertBefore(row, ta.nextSibling);
+                        }
+                    }
+                    var boxes = document.querySelectorAll("#branded-pgn-box, #share-pgn-box, #share-pgn-text, #pgn-box, #share-modal textarea");
                     for (var i = 0; i < boxes.length; i++) {
-                        if (boxes[i].value && boxes[i].value.indexOf("[%clk") === -1) {
+                        if (boxes[i].value) {
                             boxes[i].value = enhancePgnString(boxes[i].value);
                         }
                     }
