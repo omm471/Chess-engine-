@@ -5,27 +5,30 @@ window.__jcReadVaultMeta = function() {
 window.__jcWriteVaultMeta = function(map) {
     try {
         var keys = Object.keys(map || {});
-        if (keys.length > 120) {
-            keys.slice(0, keys.length - 120).forEach(function(k) { delete map[k]; });
+        if (keys.length > 140) {
+            keys.slice(0, keys.length - 140).forEach(function(k) { delete map[k]; });
         }
         localStorage.setItem('jc_vault_meta_v2', JSON.stringify(map));
     } catch (e) {}
 };
 window.__jcVaultPgnSig = function(pgn) {
-    var s = String(pgn || '')
+    var raw = String(pgn || '')
         .replace(/\[[^\]]*\]/g, ' ')
         .replace(/\{[^}]*\}/g, ' ')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\$\d+/g, ' ')
         .replace(/\d+\.+/g, ' ')
         .replace(/(1-0|0-1|1\/2-1\/2|\*)/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    if (s.length < 4) return '';
+        .replace(/[!?]+/g, ' ');
+    var toks = raw.match(/(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?|[a-h][1-8](?:=[QRBN])?[+#]?)/g);
+    if (!toks || toks.length < 2) return '';
+    var norm = toks.join(' ');
     var h = 2166136261;
-    for (var i = 0; i < s.length; i++) {
-        h ^= s.charCodeAt(i);
+    for (var i = 0; i < norm.length; i++) {
+        h ^= norm.charCodeAt(i);
         h = (h * 16777619) >>> 0;
     }
-    return 'pgn_' + s.length + '_' + h.toString(16);
+    return 'pgn_' + toks.length + '_' + h.toString(16);
 };
 window.__jcHasRealEngineAnalysis = function(summaryObj) {
     try {
@@ -38,7 +41,7 @@ window.__jcHasRealEngineAnalysis = function(summaryObj) {
             if (analyzedCount >= Math.min(3, gameHistory.length - 1)) return true;
         }
         if (summaryObj && summaryObj.white && summaryObj.black) {
-            if (Number(summaryObj.white.avg_cpl || 0) > 0 || Number(summaryObj.black.avg_cpl || 0) > 0) return true;
+            if (Number(summaryObj.white.acpl || summaryObj.white.avg_cpl || 0) > 0 || Number(summaryObj.black.acpl || summaryObj.black.avg_cpl || 0) > 0) return true;
         }
     } catch (e) {}
     return false;
@@ -46,6 +49,9 @@ window.__jcHasRealEngineAnalysis = function(summaryObj) {
 window.__jcSaveCurrentVaultHighlights = function(matchId, pgnStr, summaryObj, forceReal) {
     try {
         var sig = window.__jcVaultPgnSig(pgnStr);
+        if (!sig && typeof gameHistory !== 'undefined' && Array.isArray(gameHistory) && gameHistory.length > 2) {
+            sig = window.__jcVaultPgnSig(gameHistory.slice(1).map(function(r){ return (r && r.moveObj && r.moveObj.san) || ''; }).join(' '));
+        }
         if (!sig) return;
         var isReal = Boolean(forceReal) || window.__jcHasRealEngineAnalysis(summaryObj);
         var map = window.__jcReadVaultMeta();
@@ -55,15 +61,20 @@ window.__jcSaveCurrentVaultHighlights = function(matchId, pgnStr, summaryObj, fo
             var wc = (summaryObj.white && summaryObj.white.counts) || {};
             var bc = (summaryObj.black && summaryObj.black.counts) || {};
             var gm = (typeof gameMode !== 'undefined') ? String(gameMode) : 'pvb';
-            var isHuman = (gm === 'pvb' || gm === 'pvb_unrated');
-            var pCol = (typeof playerColor !== 'undefined' && playerColor) ? playerColor : 'w';
-            if (isHuman) {
-                var mc = (pCol === 'w') ? wc : bc;
-                counts.brilliant = mc.brilliant || 0;
+            var wName = (typeof getWhiteDisplayName === 'function') ? String(getWhiteDisplayName() || '') : '';
+            var bName = (typeof getBlackDisplayName === 'function') ? String(getBlackDisplayName() || '') : '';
+            var myProf = '';
+            try { myProf = String(localStorage.getItem('jc_player_name') || localStorage.getItem('player_name') || 'Player'); } catch (e) {}
+            var wIsUser = (wName.toLowerCase() === 'player' || (myProf && wName.toLowerCase() === myProf.toLowerCase()));
+            var bIsUser = (bName.toLowerCase() === 'player' || (myProf && bName.toLowerCase() === myProf.toLowerCase()));
+            var isHumanMatch = (gm === 'pvb' || gm === 'pvb_unrated') && (wIsUser !== bIsUser);
+            if (isHumanMatch) {
+                var mc = wIsUser ? wc : bc;
+                counts.brilliant = (mc.brilliant || 0) + (mc.genius || 0);
                 counts.great = mc.great || 0;
                 counts.blunder = mc.blunder || 0;
             } else {
-                counts.brilliant = (wc.brilliant || 0) + (bc.brilliant || 0);
+                counts.brilliant = (wc.brilliant || 0) + (bc.brilliant || 0) + (wc.genius || 0) + (bc.genius || 0);
                 counts.great = (wc.great || 0) + (bc.great || 0);
                 counts.blunder = (wc.blunder || 0) + (bc.blunder || 0);
             }
@@ -157,6 +168,8 @@ window.__jcDedupeVaultMatches = function(list) {
     return out;
 };
 // === END_JC_V22_VAULT_HIGHLIGHTS_AND_CLOCKS ===
+
+
 
 
 

@@ -1,3 +1,13 @@
+// === JC_V32_SCAN_CANCEL_GUARD ===
+window.__jcScanToken = window.__jcScanToken || 0;
+window.__jcAbortActiveScan = function() {
+    window.__jcScanToken = (window.__jcScanToken || 0) + 1;
+    window._jcScanInProgress = false;
+    window._jcGameOverAwaitScan = false;
+    try { if (window._jcActiveScanXhr && typeof window._jcActiveScanXhr.abort === 'function') window._jcActiveScanXhr.abort(); } catch (e) {}
+    window._jcActiveScanXhr = null;
+};
+// === END_JC_V32_SCAN_CANCEL_GUARD ===
 /* JC_P3_PHASE3_UI */
 /* ============================================================================
    static/mod_analysis.js (v132 - Chess.com / Open-Brilly-Finder / Lichess / Chessis Engine)
@@ -1575,6 +1585,7 @@ window._jcRunLivePartialClassifierSync = function(maxPly, scanToken) {
 };
 
 window.runFullPgnStockfishScan = function(opts) {
+    var __jcMyScanTok = ++window.__jcScanToken;
     opts = opts || {};
     if (typeof gameHistory === 'undefined' || !gameHistory || gameHistory.length <= 1) return;
     _jcPgnScanToken++;
@@ -1655,7 +1666,7 @@ window.runFullPgnStockfishScan = function(opts) {
         if (progFill) progFill.style.width = pct + '%';
         if (typeof window.jcUpdateGameOverScanProgress === 'function') window.jcUpdateGameOverScanProgress(pct, idx + 1, total);
 
-        var _jcSmartOn = (function(){ try { var km=document.getElementById('kundli-modal'); if (km) { var cbs=km.querySelectorAll('input[type="checkbox"]'); for (var ci=0;ci<cbs.length;ci++){ var pt=((cbs[ci].parentNode&&cbs[ci].parentNode.textContent)||'')+' '+((cbs[ci].parentNode&&cbs[ci].parentNode.parentNode&&cbs[ci].parentNode.parentNode.textContent)||''); if (/smart\s*analysis/i.test(pt)) return !!cbs[ci].checked; } } return localStorage.getItem('jc_smart_analysis') !== '0'; } catch(e){ return true; } })();
+        var _jcSmartOn = (function(){ try { var km=document.getElementById('kundli-modal'); if (km) { var cbs=km.querySelectorAll('input[type="checkbox"]'); for (var ci=0;ci<cbs.length;ci++){ if (__jcMyScanTok !== window.__jcScanToken) { window._jcScanInProgress = false; return; } var pt=((cbs[ci].parentNode&&cbs[ci].parentNode.textContent)||'')+' '+((cbs[ci].parentNode&&cbs[ci].parentNode.parentNode&&cbs[ci].parentNode.parentNode.textContent)||''); if (/smart\s*analysis/i.test(pt)) return !!cbs[ci].checked; } } return localStorage.getItem('jc_smart_analysis') !== '0'; } catch(e){ return true; } })();
         var stepTime = opts.autoSilent ? 0.22 : (!_jcSmartOn ? (typeof targetDepth !== 'undefined' && targetDepth >= 18 ? 24.0 : (typeof targetDepth !== 'undefined' && targetDepth >= 16 ? 14.0 : 8.0)) : ((activeMode === 'local_fast') ? 0.35 : 3.2));
         var prevCpParam = (idx > 0 && gameHistory[idx - 1] && gameHistory[idx - 1].cp !== undefined) ? gameHistory[idx - 1].cp : '';
 

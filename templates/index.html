@@ -1339,10 +1339,10 @@
     <script src="/static/js/chess.min.js"></script>
     <script src="/static/mod_core.js?v=v22r2"></script>
     <script src="/static/mod_openings.js?v=pc32r5"></script>
-    <script src="/static/mod_analysis.js?v=v31r1"></script>
+    <script src="/static/mod_analysis.js?v=v32r1"></script>
     <script src="/static/mod_drawing.js?v=pc32r5"></script>
     <script src="/static/mod_extras.js?v=pc32r15"></script>
-    <script src="/static/mod_share_vault.js?v=v26r1"></script>
+    <script src="/static/mod_share_vault.js?v=v32r1"></script>
 
     <!-- MASTER CONTROLLER SCRIPT -->
     <script>
@@ -10114,7 +10114,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var lastIdx = Math.max(1, n - 1);
     var liveMax = detectLiveScanMaxPly();
     var isScanningNow = Boolean(window._jcScanInProgress || (liveMax >= 0 && liveMax < n));
-    var maxAllowedIdx = isScanningNow ? Math.max(0, liveMax - 1) : (n - 1);
+    var maxAllowedIdx = isScanningNow ? Math.max(0, liveMax - 2) : (n - 1);
+    var maxAllowedX = isScanningNow ? Math.max(0, ((Math.max(0, liveMax - 1)) / lastIdx) * cssW - 4.5) : cssW;
 
     var pts = [];
     var inacCands = [];
@@ -10155,6 +10156,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var cx = Math.max(r + 1, Math.min(cssW - r - 1, p.x));
       var cy = Math.max(r + 1, Math.min(cssH - r - 1, p.y));
 
+      if (isScanningNow && (cx + r > maxAllowedX)) continue;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = p.spec.fill;
@@ -10774,23 +10776,25 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 </script>
 <!-- END_JC_V28_SYNC_RESTORE_NO_RING_READABLE_PHASES_3D_FLY -->
 
-<!-- JC_V31_STRICT_DEPTH_AND_PGN_SPLIT -->
-<style id="jc-v31-css">
+
+
+<!-- JC_V32_PGN_CONTROLS_BACKDROP_SCAN_ABORT -->
+<style id="jc-v32-css">
   #jc-pgn-import-modal {
     display: none; position: fixed; inset: 0; z-index: 9500;
     background: rgba(0, 0, 0, 0.78); align-items: center; justify-content: center;
-    padding: 14px; box-sizing: border-box;
+    padding: 12px; box-sizing: border-box;
   }
   #jc-pgn-import-modal.open { display: flex !important; }
   .jc-pgn-modal-card {
-    width: 100%; max-width: 460px; max-height: 88vh; overflow-y: auto;
+    width: 100%; max-width: 460px; max-height: 90vh; overflow-y: auto;
     background: #211f1c; color: #eceae4; border: 1px solid #3f3c36;
-    border-radius: 14px; padding: 14px 15px 16px 15px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.78); box-sizing: border-box;
+    border-radius: 14px; padding: 13px 14px 16px 14px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.80); box-sizing: border-box;
   }
   .jc-pgn-modal-head {
     display: flex; align-items: center; justify-content: space-between;
-    margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #34322d;
+    margin-bottom: 10px; padding-bottom: 9px; border-bottom: 1px solid #34322d;
   }
   .jc-pgn-modal-title {
     font-size: 15.5px; font-weight: 900; color: #fff; display: flex; align-items: center; gap: 7px;
@@ -10799,9 +10803,33 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     background: #33312d; color: #eee; border: 1px solid #4c4942;
     border-radius: 7px; padding: 5px 11px; font-size: 12px; font-weight: 800; cursor: pointer;
   }
-  .jc-pgn-modal-note {
-    font-size: 11.5px; color: #a7a39b; margin: 0 0 10px 0; line-height: 1.4;
+  .jc-pgn-opts-box {
+    background: #171614; border: 1px solid #33302b; border-radius: 10px;
+    padding: 10px 11px; margin-bottom: 10px;
   }
+  .jc-pgn-opts-lbl {
+    font-size: 10px; font-weight: 900; letter-spacing: 0.7px; color: #9c988f;
+    text-transform: uppercase; margin: 0 0 5px 0;
+  }
+  .jc-pgn-opts-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;
+  }
+  .jc-pgn-sel {
+    width: 100%; background: #262420; color: #f0eee9; border: 1px solid #47433c;
+    border-radius: 7px; padding: 7px 8px; font-size: 12px; font-weight: 700;
+    box-sizing: border-box;
+  }
+  .jc-pgn-smart-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #1f1e1a; border: 1px solid #37342e; border-radius: 8px; padding: 7px 10px;
+    margin-top: 6px;
+  }
+  .jc-pgn-smart-txt { font-size: 11.5px; font-weight: 800; color: #e8e6e0; }
+  .jc-pgn-smart-sub { font-size: 10px; color: #9c988f; margin-top: 1px; }
+  .jc-pgn-smart-chk-wrap {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 900; color: #81b64c; cursor: pointer;
+  }
+  .jc-pgn-smart-chk-wrap input { width: 16px; height: 16px; accent-color: #1baca6; cursor: pointer; }
   #jc-pgn-modal-slot textarea { width: 100% !important; box-sizing: border-box !important; }
 </style>
 <div id="jc-pgn-import-modal" class="modal" role="dialog" aria-label="Import and Analyze PGN">
@@ -10810,56 +10838,189 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       <div class="jc-pgn-modal-title">&#128229; Import &amp; Analyze PGN</div>
       <button type="button" class="jc-pgn-modal-close" onclick="window.jcClosePgnImportModal()">Close</button>
     </div>
-    <p class="jc-pgn-modal-note">Drop a <b>.pgn</b> file or paste any Chess.com / Lichess / Chessis PGN below to load and analyze it.</p>
+    <div class="jc-pgn-opts-box" id="jc-pgn-opts-box">
+      <div class="jc-pgn-opts-grid">
+        <div>
+          <div class="jc-pgn-opts-lbl">Analysis Depth</div>
+          <select id="jc-pgn-mirror-depth" class="jc-pgn-sel"></select>
+        </div>
+        <div>
+          <div class="jc-pgn-opts-lbl">Engine Source</div>
+          <select id="jc-pgn-mirror-source" class="jc-pgn-sel"></select>
+        </div>
+      </div>
+      <div>
+        <div class="jc-pgn-opts-lbl">Analysis Engine</div>
+        <select id="jc-pgn-mirror-engine" class="jc-pgn-sel"></select>
+      </div>
+      <div class="jc-pgn-smart-row">
+        <div>
+          <div class="jc-pgn-smart-txt">&#10024; Smart Analysis (Adaptive Depth)</div>
+          <div class="jc-pgn-smart-sub">ON: boosts sharp tactics, faster on book. OFF: strict locked depth.</div>
+        </div>
+        <label class="jc-pgn-smart-chk-wrap">
+          <input type="checkbox" id="jc-pgn-mirror-smart" checked />
+          <span id="jc-pgn-mirror-smart-lbl">ON</span>
+        </label>
+      </div>
+    </div>
     <div id="jc-pgn-modal-slot"></div>
   </div>
 </div>
-<script id="jc-v31-js">
+<script id="jc-v32-js">
 (function () {
+  window.__jcForceCloseSidebarAndBackdrops = function () {
+    try { if (typeof window.closeSidebar === "function") window.closeSidebar(); } catch (e) {}
+    var dr = document.getElementById("chess-sidebar-drawer");
+    if (dr) dr.classList.remove("open", "active", "show");
+    var bds = document.querySelectorAll("#sidebar-backdrop, .sidebar-backdrop");
+    for (var i = 0; i < bds.length; i++) {
+      bds[i].classList.remove("open", "active", "show");
+      bds[i].style.display = "none";
+      bds[i].style.pointerEvents = "none";
+    }
+    if (document.body) document.body.classList.remove("jc-sidebar-lock");
+  };
+
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("#menu-toggle-btn, .hamburger-btn, [onclick*='toggleSidebar'], [onclick*='openSidebar']") : null;
+    if (btn) {
+      var bds = document.querySelectorAll("#sidebar-backdrop, .sidebar-backdrop");
+      for (var i = 0; i < bds.length; i++) {
+        bds[i].style.display = "";
+        bds[i].style.pointerEvents = "";
+      }
+    }
+  }, true);
+
+  function findRealReportControls() {
+    var km = document.getElementById("kundli-modal");
+    var res = { depthSel: null, engineSel: null, sourceSel: null, smartChk: null };
+    if (!km) return res;
+    var sels = km.querySelectorAll("select");
+    for (var i = 0; i < sels.length; i++) {
+      var sel = sels[i];
+      if (sel.id && sel.id.indexOf("jc-pgn-mirror-") === 0) continue;
+      var txt = (sel.textContent || "").toLowerCase();
+      if (/depth\s*\d/i.test(txt) && !res.depthSel) res.depthSel = sel;
+      else if (/cloud|offline|lichess|local/i.test(txt) && !res.sourceSel) res.sourceSel = sel;
+      else if (/stockfish|nnue|fairy|engine/i.test(txt) && !res.engineSel) res.engineSel = sel;
+    }
+    var cbs = km.querySelectorAll('input[type="checkbox"]');
+    for (var j = 0; j < cbs.length; j++) {
+      var pt = ((cbs[j].parentNode && cbs[j].parentNode.textContent) || "") + " " +
+               ((cbs[j].parentNode && cbs[j].parentNode.parentNode && cbs[j].parentNode.parentNode.textContent) || "");
+      if (/smart\s*analysis/i.test(pt)) { res.smartChk = cbs[j]; break; }
+    }
+    return res;
+  }
+
+  function syncMirrorSelect(mirrorEl, realEl) {
+    if (!mirrorEl || !realEl) return;
+    mirrorEl.innerHTML = "";
+    for (var i = 0; i < realEl.options.length; i++) {
+      var o = realEl.options[i];
+      var opt = document.createElement("option");
+      opt.value = o.value;
+      opt.textContent = o.textContent;
+      mirrorEl.appendChild(opt);
+    }
+    mirrorEl.value = realEl.value;
+    if (!mirrorEl.getAttribute("data-jc-v32-bound")) {
+      mirrorEl.setAttribute("data-jc-v32-bound", "1");
+      mirrorEl.addEventListener("change", function () {
+        var curReal = findRealReportControls();
+        var target = (mirrorEl.id === "jc-pgn-mirror-depth") ? curReal.depthSel :
+                     ((mirrorEl.id === "jc-pgn-mirror-source") ? curReal.sourceSel : curReal.engineSel);
+        if (target) {
+          target.value = mirrorEl.value;
+          target.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+    }
+  }
+
+  function refreshPgnModalControls() {
+    var real = findRealReportControls();
+    syncMirrorSelect(document.getElementById("jc-pgn-mirror-depth"), real.depthSel);
+    syncMirrorSelect(document.getElementById("jc-pgn-mirror-source"), real.sourceSel);
+    syncMirrorSelect(document.getElementById("jc-pgn-mirror-engine"), real.engineSel);
+
+    var mSmart = document.getElementById("jc-pgn-mirror-smart");
+    var mLbl = document.getElementById("jc-pgn-mirror-smart-lbl");
+    if (mSmart) {
+      var isOn = real.smartChk ? !!real.smartChk.checked : (localStorage.getItem("jc_smart_analysis") !== "0");
+      mSmart.checked = isOn;
+      if (mLbl) mLbl.textContent = isOn ? "ON" : "OFF";
+      if (!mSmart.getAttribute("data-jc-v32-bound")) {
+        mSmart.setAttribute("data-jc-v32-bound", "1");
+        mSmart.addEventListener("change", function () {
+          var on = !!mSmart.checked;
+          if (mLbl) mLbl.textContent = on ? "ON" : "OFF";
+          try { localStorage.setItem("jc_smart_analysis", on ? "1" : "0"); } catch (e) {}
+          var r2 = findRealReportControls();
+          if (r2.smartChk && r2.smartChk.checked !== on) {
+            r2.smartChk.checked = on;
+            r2.smartChk.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+      }
+    }
+  }
+
   function isSmartAnalysisOn() {
     try {
-      var km = document.getElementById("kundli-modal");
-      if (km) {
-        var cbs = km.querySelectorAll('input[type="checkbox"]');
-        for (var i = 0; i < cbs.length; i++) {
-          var parTxt = ((cbs[i].parentNode && cbs[i].parentNode.textContent) || "") + " " +
-                       ((cbs[i].parentNode && cbs[i].parentNode.parentNode && cbs[i].parentNode.parentNode.textContent) || "");
-          if (/smart\s*analysis/i.test(parTxt)) return !!cbs[i].checked;
-        }
-      }
+      var r = findRealReportControls();
+      if (r.smartChk) return !!r.smartChk.checked;
       return localStorage.getItem("jc_smart_analysis") !== "0";
     } catch (e) { return true; }
   }
 
   function getSelectedDepthFromReport() {
-    var km = document.getElementById("kundli-modal");
-    if (!km) return 0;
-    var sels = km.querySelectorAll("select");
-    for (var i = 0; i < sels.length; i++) {
-      var v = parseInt(sels[i].value, 10);
+    var r = findRealReportControls();
+    if (r.depthSel) {
+      var v = parseInt(r.depthSel.value, 10);
       if (!isNaN(v) && v >= 8 && v <= 22) return v;
     }
     return 0;
   }
 
-  function installStrictDepthPatch() {
-    if (window.jQuery && window.jQuery.ajaxPrefilter && !window._jcV31StrictDepth) {
-      window._jcV31StrictDepth = true;
-      window.jQuery.ajaxPrefilter(function (options) {
+  function abortOldScanCleanly() {
+    window.__jcScanToken = (window.__jcScanToken || 0) + 1;
+    window._jcScanInProgress = false;
+    window._jcGameOverAwaitScan = false;
+    if (typeof window.__jcAbortActiveScan === "function") {
+      try { window.__jcAbortActiveScan(); } catch (e) {}
+    }
+    try {
+      if (window._jcActiveScanXhrs && window._jcActiveScanXhrs.length) {
+        window._jcActiveScanXhrs.forEach(function (x) { try { if (x && x.abort) x.abort(); } catch (e) {} });
+        window._jcActiveScanXhrs = [];
+      }
+    } catch (e) {}
+  }
+
+  function installCoreGuards() {
+    window._jcActiveScanXhrs = window._jcActiveScanXhrs || [];
+
+    if (window.jQuery && window.jQuery.ajaxPrefilter && !window._jcV32Prefilter) {
+      window._jcV32Prefilter = true;
+      window.jQuery.ajaxPrefilter(function (options, origOpts, jqXHR) {
         try {
           var u = String(options.url || "");
           if (!/\/(eval|deep_eval)(\?|$)/.test(u)) return;
           if (!window._jcScanInProgress) return;
+          window._jcActiveScanXhrs.push(jqXHR);
+          jqXHR.always(function () {
+            var ix = window._jcActiveScanXhrs.indexOf(jqXHR);
+            if (ix >= 0) window._jcActiveScanXhrs.splice(ix, 1);
+          });
+
           var smartOn = isSmartAnalysisOn();
           var selD = getSelectedDepthFromReport();
           if (!smartOn && selD >= 12 && options.data) {
             var isStr = (typeof options.data === "string");
-            var obj = null;
-            if (isStr && options.data.trim().charAt(0) === "{") {
-              obj = JSON.parse(options.data);
-            } else if (typeof options.data === "object") {
-              obj = options.data;
-            }
+            var obj = isStr && options.data.trim().charAt(0) === "{" ? JSON.parse(options.data) : (typeof options.data === "object" ? options.data : null);
             if (obj) {
               obj.depth = selD;
               obj.smart = false;
@@ -10867,7 +11028,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
               obj.strict_depth = true;
               var needT = (selD >= 18) ? 24.0 : ((selD >= 16) ? 14.0 : 8.0);
               if (obj.time !== undefined) obj.time = Math.max(Number(obj.time || 0), needT);
-              if (obj.time_limit !== undefined) obj.time_limit = Math.max(Number(obj.time_limit || 0), needT);
               if (obj.movetime !== undefined) obj.movetime = Math.max(Number(obj.movetime || 0), needT * 1000);
               obj.time_limit = Math.max(Number(obj.time_limit || 0), needT);
               if (isStr) options.data = JSON.stringify(obj);
@@ -10877,35 +11037,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       });
     }
 
-    if (typeof window.fetch === "function" && !window.fetch._jcV31Strict) {
-      var origFetch = window.fetch;
-      window.fetch = function (input, init) {
-        try {
-          var url = (typeof input === "string") ? input : (input && input.url) || "";
-          if (window._jcScanInProgress && /\/(eval|deep_eval)(\?|$)/.test(url) && init && typeof init.body === "string" && init.body.trim().charAt(0) === "{") {
-            var smartOn = isSmartAnalysisOn();
-            var selD = getSelectedDepthFromReport();
-            if (!smartOn && selD >= 12) {
-              var obj = JSON.parse(init.body);
-              obj.depth = selD;
-              obj.smart = false;
-              obj.smart_analysis = false;
-              obj.strict_depth = true;
-              var needT = (selD >= 18) ? 24.0 : ((selD >= 16) ? 14.0 : 8.0);
-              obj.time_limit = Math.max(Number(obj.time_limit || 0), needT);
-              if (obj.time !== undefined) obj.time = Math.max(Number(obj.time || 0), needT);
-              init = Object.assign({}, init, { body: JSON.stringify(obj) });
-            }
-          }
-        } catch (e) {}
-        return origFetch.call(this, input, init);
+    if (typeof window.loadVaultMatch === "function" && !window.loadVaultMatch._jcV32Abort) {
+      var origLoadV = window.loadVaultMatch;
+      window.loadVaultMatch = function () {
+        abortOldScanCleanly();
+        window.__jcForceCloseSidebarAndBackdrops();
+        return origLoadV.apply(this, arguments);
       };
-      window.fetch._jcV31Strict = true;
+      window.loadVaultMatch._jcV32Abort = true;
     }
 
-    if (typeof window.runFullPgnStockfishScan === "function" && !window.runFullPgnStockfishScan._jcV31Clear) {
+    if (typeof window.runFullPgnStockfishScan === "function" && !window.runFullPgnStockfishScan._jcV32Wrap) {
       var origScan = window.runFullPgnStockfishScan;
       window.runFullPgnStockfishScan = function (opts) {
+        abortOldScanCleanly();
         try {
           if (Array.isArray(window.gameHistory) && window.gameHistory.length > 1) {
             for (var i = 1; i < window.gameHistory.length; i++) {
@@ -10919,24 +11064,50 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         } catch (e) {}
         return origScan.apply(this, arguments);
       };
-      window.runFullPgnStockfishScan._jcV31Clear = true;
+      window.runFullPgnStockfishScan._jcV32Wrap = true;
+    }
+
+    if (typeof window.closeModal === "function" && !window.closeModal._jcV32Clean) {
+      var origCM = window.closeModal;
+      window.closeModal = function (id) {
+        if (id === "kundli-modal" && window._jcScanInProgress) {
+          abortOldScanCleanly();
+        }
+        window.__jcForceCloseSidebarAndBackdrops();
+        return origCM.apply(this, arguments);
+      };
+      window.closeModal._jcV32Clean = true;
+    }
+
+    if (typeof window.openDeepReport === "function" && !window.openDeepReport._jcV32Clean) {
+      var origODR = window.openDeepReport;
+      window.openDeepReport = function () {
+        window.jcClosePgnImportModal();
+        window.__jcForceCloseSidebarAndBackdrops();
+        return origODR.apply(this, arguments);
+      };
+      window.openDeepReport._jcV32Clean = true;
     }
   }
 
   window.jcOpenPgnImportModal = function () {
     movePgnWidgetsIntoDedicatedModal();
-    var dr = document.getElementById("chess-sidebar-drawer");
-    if (dr) dr.classList.remove("open");
-    var bd = document.getElementById("sidebar-backdrop");
-    if (bd) bd.classList.remove("open", "active");
-    if (document.body) document.body.classList.remove("jc-sidebar-lock");
+    refreshPgnModalControls();
+    window.__jcForceCloseSidebarAndBackdrops();
     var m = document.getElementById("jc-pgn-import-modal");
-    if (m) m.classList.add("open");
+    if (m) {
+      m.style.display = "flex";
+      m.classList.add("open");
+    }
   };
 
   window.jcClosePgnImportModal = function () {
     var m = document.getElementById("jc-pgn-import-modal");
-    if (m) m.classList.remove("open");
+    if (m) {
+      m.classList.remove("open");
+      m.style.display = "none";
+    }
+    window.__jcForceCloseSidebarAndBackdrops();
   };
 
   function movePgnWidgetsIntoDedicatedModal() {
@@ -10975,9 +11146,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     for (var b = 0; b < kmBtns.length; b++) {
       if (/Analyze PGN/i.test(kmBtns[b].textContent || "")) {
         btnRow = kmBtns[b].parentNode;
-        if (!kmBtns[b].getAttribute("data-jc-v31-close-on-go")) {
-          kmBtns[b].setAttribute("data-jc-v31-close-on-go", "1");
+        if (!kmBtns[b].getAttribute("data-jc-v32-close-on-go")) {
+          kmBtns[b].setAttribute("data-jc-v32-close-on-go", "1");
           kmBtns[b].addEventListener("click", function () {
+            abortOldScanCleanly();
+            var real = findRealReportControls();
+            var mD = document.getElementById("jc-pgn-mirror-depth");
+            var mS = document.getElementById("jc-pgn-mirror-source");
+            var mE = document.getElementById("jc-pgn-mirror-engine");
+            var mSm = document.getElementById("jc-pgn-mirror-smart");
+            if (real.depthSel && mD && mD.value) { real.depthSel.value = mD.value; real.depthSel.dispatchEvent(new Event("change", { bubbles: true })); }
+            if (real.sourceSel && mS && mS.value) { real.sourceSel.value = mS.value; real.sourceSel.dispatchEvent(new Event("change", { bubbles: true })); }
+            if (real.engineSel && mE && mE.value) { real.engineSel.value = mE.value; real.engineSel.dispatchEvent(new Event("change", { bubbles: true })); }
+            if (real.smartChk && mSm) { real.smartChk.checked = !!mSm.checked; real.smartChk.dispatchEvent(new Event("change", { bubbles: true })); }
+
             setTimeout(function () {
               window.jcClosePgnImportModal();
               if (typeof window.openDeepReport === "function") window.openDeepReport();
@@ -10985,7 +11167,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
                 var k = document.getElementById("kundli-modal");
                 if (k) k.style.display = "flex";
               }
-            }, 80);
+            }, 60);
           });
         }
         break;
@@ -11032,22 +11214,22 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     });
   }
 
-  function bootV31() {
-    installStrictDepthPatch();
+  function bootV32() {
+    installCoreGuards();
     injectSidebarImportPgnMenuItem();
     movePgnWidgetsIntoDedicatedModal();
     setInterval(function () {
-      installStrictDepthPatch();
+      installCoreGuards();
       injectSidebarImportPgnMenuItem();
       movePgnWidgetsIntoDedicatedModal();
     }, 650);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV31);
-  else bootV31();
-  window.addEventListener("load", bootV31);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV32);
+  else bootV32();
+  window.addEventListener("load", bootV32);
 })();
 </script>
-<!-- END_JC_V31_STRICT_DEPTH_AND_PGN_SPLIT -->
+<!-- END_JC_V32_PGN_CONTROLS_BACKDROP_SCAN_ABORT -->
 </body>
 </html>
