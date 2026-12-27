@@ -7935,21 +7935,43 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     border: 0; border-radius: 6px; padding: 5px 10px; font-weight: 800;
     font-size: 11px; cursor: pointer; box-shadow: 0 2px 0 #5d8a32;
   }
+
+  /* Clean Board Focus Mode on Mobile while Explain Why is open (Board + Coach ONLY!) */
+  @media (max-width: 779px) {
+    body.jc-explain-focus .top-header-row,
+    body.jc-explain-focus #opening-bar,
+    body.jc-explain-focus #review-bar,
+    body.jc-explain-focus #coach-bubble,
+    body.jc-explain-focus #status,
+    body.jc-explain-focus #multipv-bar,
+    body.jc-explain-focus #main-eval-graph-wrap,
+    body.jc-explain-focus .nav-row,
+    body.jc-explain-focus #front-match-bar,
+    body.jc-explain-focus #formal-main-bar,
+    body.jc-explain-focus #chessis-branch-bar {
+      display: none !important;
+    }
+    body.jc-explain-focus {
+      padding-top: 2px !important;
+      padding-bottom: 48vh !important;
+    }
+  }
+
   #jcx {
     display: none; position: fixed; left: 0; right: 0; bottom: 0;
-    max-height: 44vh; overflow-y: auto; overscroll-behavior: contain;
+    max-height: 46vh; overflow-y: auto; overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch; touch-action: pan-y;
     z-index: 99999; background: #211f1c; color: #eceae4;
     border-top: 3px solid #81b64c; border-radius: 16px 16px 0 0;
-    padding: 10px 14px 16px 14px; font-size: 13px; line-height: 1.5;
-    box-shadow: 0 -12px 34px rgba(0, 0, 0, 0.82); box-sizing: border-box;
+    padding: 10px 14px 18px 14px; font-size: 13px; line-height: 1.5;
+    box-shadow: 0 -12px 34px rgba(0, 0, 0, 0.84); box-sizing: border-box;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   #jcx.jc-jcx-peek { max-height: 52px !important; overflow: hidden !important; }
   #jcx.jc-jcx-tall { max-height: 76vh !important; }
   @media (min-width: 800px) {
     #jcx {
-      left: auto; right: 16px; bottom: 16px; width: 420px; max-height: 78vh;
+      left: auto; right: 16px; bottom: 16px; width: 425px; max-height: 80vh;
       border-radius: 14px; border: 1px solid #45413b; border-top: 3px solid #81b64c;
     }
   }
@@ -7962,17 +7984,26 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     border-radius: 6px; padding: 5px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer;
   }
   #jcx button.on { background: #81b64c; border-color: #95cc5d; color: #12170e; }
-  .jcx-demo-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+  .jcx-demo-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
   .jcx-play-btn {
-    flex: 1; min-width: 120px; padding: 8px 10px !important; font-size: 12px !important;
+    flex: 1; min-width: 115px; padding: 7px 9px !important; font-size: 11.5px !important;
     font-weight: 800 !important; border-radius: 8px !important; text-align: center;
   }
   .jcx-play-bad { background: #4a2121 !important; border-color: #d9534f !important; color: #ffd4d4 !important; }
   .jcx-play-good { background: #263d1b !important; border-color: #81b64c !important; color: #d4f7ae !important; }
-  .jcx-play-reset { background: #2a2d34 !important; border-color: #5c9ded !important; color: #b7d8ff !important; flex: 0 0 auto !important; }
+  .jcx-step-bar {
+    display: grid; grid-template-columns: 1fr 1.25fr 1fr 0.9fr; gap: 5px; margin-bottom: 8px;
+  }
+  .jcx-step-bar button {
+    padding: 7px 4px !important; font-size: 11.5px !important; font-weight: 800 !important;
+    border-radius: 7px !important; text-align: center;
+  }
+  .jcx-btn-pause { background: #3b3119 !important; border-color: #f0c15c !important; color: #ffe4a3 !important; }
+  .jcx-btn-pause.is-paused { background: #263d1b !important; border-color: #81b64c !important; color: #d4f7ae !important; }
   .jcx-live-banner {
     display: none; background: #161c24; border: 1px solid #3f6a9e; border-left: 4px solid #5c9ded;
-    border-radius: 8px; padding: 7px 10px; margin-bottom: 9px; font-size: 12px; color: #dcecff; font-weight: 700;
+    border-radius: 8px; padding: 8px 10px; margin-bottom: 9px; font-size: 12.2px; color: #e2f0ff;
+    font-weight: 700; line-height: 1.42;
   }
   .jcx-meta-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .jcx-pill {
@@ -8008,11 +8039,152 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   .jcx-chip-active-bad { background: #d9534f !important; color: #fff !important; border-color: #ff8e8e !important; }
 </style>
 <div id="jcx" role="dialog" aria-label="Coach Book Explanation"></div>
-<script>
+<script id="jc-v19-arrows-and-coach-js">
 (function () {
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function squareCenter320(sqName) {
+    if (!sqName || sqName.length < 2) return null;
+    var f = sqName.charCodeAt(0) - 97;
+    var r = parseInt(sqName[1], 10) - 1;
+    if (f < 0 || f > 7 || r < 0 || r > 7) return null;
+    var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation === "b") ? "b" : "w";
+    var col = (orient === "w") ? f : (7 - f);
+    var row = (orient === "w") ? (7 - r) : r;
+    return { x: col * 40 + 20, y: row * 40 + 20, col: col, row: row };
+  }
+
+  function appendSleekArrowToSvg(svg, fromSq, toSq, color) {
+    if (!svg) return;
+    var p1 = squareCenter320(fromSq);
+    var p2 = squareCenter320(toSq);
+    if (!p1 || !p2) return;
+    var col = color || "rgba(255, 170, 0, 0.86)";
+    var g = document.createElementNS(SVG_NS, "g");
+    g.setAttribute("opacity", "0.90");
+
+    if (p1.col === p2.col && p1.row === p2.row) {
+      var cir = document.createElementNS(SVG_NS, "circle");
+      cir.setAttribute("cx", String(p1.x));
+      cir.setAttribute("cy", String(p1.y));
+      cir.setAttribute("r", "16.5");
+      cir.setAttribute("fill", "none");
+      cir.setAttribute("stroke", col);
+      cir.setAttribute("stroke-width", "3.6");
+      g.appendChild(cir);
+      svg.appendChild(g);
+      return;
+    }
+
+    var dc = p2.col - p1.col;
+    var dr = p2.row - p1.row;
+    var isKnight = (Math.abs(dc) === 2 && Math.abs(dr) === 1) || (Math.abs(dc) === 1 && Math.abs(dr) === 2);
+
+    var headLen = 13.5;
+    var headHalfW = 9.5;
+    var shaftW = 6.8;
+
+    function addArrowHead(tipX, tipY, ux, uy) {
+      var bx = tipX - ux * headLen;
+      var by = tipY - uy * headLen;
+      var px = -uy * headHalfW;
+      var py = ux * headHalfW;
+      var poly = document.createElementNS(SVG_NS, "polygon");
+      poly.setAttribute("points",
+        tipX.toFixed(1) + "," + tipY.toFixed(1) + " " +
+        (bx + px).toFixed(1) + "," + (by + py).toFixed(1) + " " +
+        (bx - px).toFixed(1) + "," + (by - py).toFixed(1)
+      );
+      poly.setAttribute("fill", col);
+      g.appendChild(poly);
+      return { bx: bx, by: by };
+    }
+
+    if (isKnight) {
+      var bendX, bendY;
+      if (Math.abs(dc) === 2) { bendX = p2.x; bendY = p1.y; }
+      else { bendX = p1.x; bendY = p2.y; }
+      var vx = p2.x - bendX, vy = p2.y - bendY;
+      var vlen = Math.hypot(vx, vy) || 1;
+      var ux = vx / vlen, uy = vy / vlen;
+      var tipX = p2.x - ux * 3.0;
+      var tipY = p2.y - uy * 3.0;
+      var base = addArrowHead(tipX, tipY, ux, uy);
+
+      var sx0 = bendX - p1.x, sy0 = bendY - p1.y;
+      var slen0 = Math.hypot(sx0, sy0) || 1;
+      var startX = p1.x + (sx0 / slen0) * 8.0;
+      var startY = p1.y + (sy0 / slen0) * 8.0;
+
+      var path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d",
+        "M " + startX.toFixed(1) + " " + startY.toFixed(1) +
+        " L " + bendX.toFixed(1) + " " + bendY.toFixed(1) +
+        " L " + (base.bx + ux * 1.2).toFixed(1) + " " + (base.by + uy * 1.2).toFixed(1)
+      );
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", col);
+      path.setAttribute("stroke-width", String(shaftW));
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      g.insertBefore(path, g.firstChild);
+    } else {
+      var dx = p2.x - p1.x, dy = p2.y - p1.y;
+      var dist = Math.hypot(dx, dy) || 1;
+      var ux2 = dx / dist, uy2 = dy / dist;
+      var startX2 = p1.x + ux2 * 9.0;
+      var startY2 = p1.y + uy2 * 9.0;
+      var tipX2 = p2.x - ux2 * 3.5;
+      var tipY2 = p2.y - uy2 * 3.5;
+      var base2 = addArrowHead(tipX2, tipY2, ux2, uy2);
+
+      var line = document.createElementNS(SVG_NS, "line");
+      line.setAttribute("x1", startX2.toFixed(1));
+      line.setAttribute("y1", startY2.toFixed(1));
+      line.setAttribute("x2", (base2.bx + ux2 * 1.2).toFixed(1));
+      line.setAttribute("y2", (base2.by + uy2 * 1.2).toFixed(1));
+      line.setAttribute("stroke", col);
+      line.setAttribute("stroke-width", String(shaftW));
+      line.setAttribute("stroke-linecap", "round");
+      g.insertBefore(line, g.firstChild);
+    }
+    svg.appendChild(g);
+  }
+
+  function installSleekArrowOverride() {
+    window.jcDrawSleekArrow = function (fromSq, toSq, color) {
+      var svg = document.getElementById("arrow-overlay");
+      appendSleekArrowToSvg(svg, fromSq, toSq, color);
+    };
+    window.drawArrow = function (fromSq, toSq, color) {
+      var svg = document.getElementById("arrow-overlay");
+      if (!svg) return;
+      svg.innerHTML = "";
+      appendSleekArrowToSvg(svg, fromSq, toSq, color || "rgba(255, 170, 0, 0.86)");
+    };
+    window.drawMultiArrow = function (fromSq, toSq, color) {
+      var svg = document.getElementById("arrow-overlay");
+      appendSleekArrowToSvg(svg, fromSq, toSq, color || "rgba(255, 170, 0, 0.86)");
+    };
+    if (typeof window.clearArrows !== "function") {
+      window.clearArrows = function () {
+        var svg = document.getElementById("arrow-overlay");
+        if (svg) svg.innerHTML = "";
+      };
+    }
+  }
+  installSleekArrowOverride();
+  window.addEventListener("load", installSleekArrowOverride);
+
   var box = document.getElementById("jcx"), data = null, open = false, req = 0;
   var previewBackup = null;
   var autoTimer = null;
+  var pendingAutoTimeout = null;
+  var curStepsList = [];
+  var curIsBad = false;
+  var curLineKind = "";
+  var curStepIdx = -1;
+  var isPaused = false;
 
   function lang() { try { return localStorage.getItem("jc_coach_lang") === "hinglish" ? "hinglish" : "en"; } catch (e) { return "en"; } }
   function el(tag, text, parent, cls) {
@@ -8028,8 +8200,24 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     b.onclick = fn;
     return b;
   }
+
+  function updatePauseBtnLabel() {
+    var pb = document.getElementById("jcx-pause-btn");
+    if (!pb) return;
+    if (autoTimer && !isPaused) {
+      pb.textContent = "\u23f8 Pause";
+      pb.classList.remove("is-paused");
+    } else {
+      pb.textContent = "\u25b6 Play";
+      pb.classList.add("is-paused");
+    }
+  }
+
   function stopAutoPlay() {
     if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+    if (pendingAutoTimeout) { clearTimeout(pendingAutoTimeout); pendingAutoTimeout = null; }
+    isPaused = true;
+    updatePauseBtnLabel();
   }
 
   function ensurePreviewBackup() {
@@ -8048,6 +8236,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
   function restoreRealBoard() {
     stopAutoPlay();
+    curStepIdx = -1;
     if (previewBackup && typeof gameHistory !== "undefined" && gameHistory[previewBackup.idx]) {
       gameHistory[previewBackup.idx].fen = previewBackup.fen;
       gameHistory[previewBackup.idx].move = previewBackup.move;
@@ -8058,11 +8247,18 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (typeof window.clearArrows === "function") window.clearArrows();
     var banner = document.getElementById("jcx-live-banner");
     if (banner) banner.style.display = "none";
+    box.querySelectorAll("[data-jcx-chip]").forEach(function (b) {
+      b.classList.remove("jcx-chip-active", "jcx-chip-active-bad");
+    });
   }
 
   function showStepOnRealBoard(stepsList, stepIdx, isBad, lineKind) {
     if (!stepsList || stepIdx < 0 || stepIdx >= stepsList.length) return;
     if (!ensurePreviewBackup()) return;
+    curStepsList = stepsList;
+    curIsBad = isBad;
+    curLineKind = lineKind;
+    curStepIdx = stepIdx;
     var s = stepsList[stepIdx];
 
     gameHistory[previewBackup.idx].fen = s.fen_after;
@@ -8070,19 +8266,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     try { if (typeof game !== "undefined" && game && game.load) game.load(s.fen_after); } catch (e) {}
     if (typeof window.renderBoard === "function") window.renderBoard();
 
-    if (typeof window.clearArrows === "function") window.clearArrows();
-    if (typeof window.drawArrow === "function") {
+    var svg = document.getElementById("arrow-overlay");
+    if (svg) {
+      svg.innerHTML = "";
       var mainCol = isBad
-        ? (s.is_user ? "rgba(240, 193, 92, 0.92)" : "rgba(224, 82, 82, 0.95)")
-        : (s.is_user ? "rgba(129, 182, 76, 0.95)" : "rgba(92, 157, 237, 0.92)");
-      window.drawArrow(s.from, s.to, mainCol);
+        ? (s.is_user ? "rgba(255, 170, 0, 0.90)" : "rgba(230, 57, 70, 0.92)")
+        : (s.is_user ? "rgba(129, 182, 76, 0.94)" : "rgba(74, 143, 240, 0.90)");
+      appendSleekArrowToSvg(svg, s.from, s.to, mainCol);
       if (stepIdx + 1 < stepsList.length) {
         var nxt = stepsList[stepIdx + 1];
-        window.drawArrow(nxt.from, nxt.to, isBad ? "rgba(224, 82, 82, 0.55)" : "rgba(240, 193, 92, 0.55)");
+        appendSleekArrowToSvg(svg, nxt.from, nxt.to, isBad ? "rgba(230, 57, 70, 0.45)" : "rgba(255, 170, 0, 0.48)");
       }
       if (Array.isArray(s.threat_arrows)) {
         s.threat_arrows.forEach(function (ar) {
-          if (ar && ar.from && ar.to) window.drawArrow(ar.from, ar.to, ar.color || "rgba(224, 82, 82, 0.78)");
+          if (ar && ar.from && ar.to) appendSleekArrowToSvg(svg, ar.from, ar.to, ar.color || "rgba(230, 57, 70, 0.72)");
         });
       }
     }
@@ -8095,28 +8292,64 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var banner = document.getElementById("jcx-live-banner");
     if (banner) {
       banner.style.display = "block";
-      banner.textContent = "Board Preview (" + (stepIdx + 1) + "/" + stepsList.length + "): " + s[lang()];
+      banner.textContent = "Step " + (stepIdx + 1) + "/" + stepsList.length + " (" + s.san + "): " + s[lang()];
     }
-    box.querySelectorAll("[data-jcx-chip]").forEach(function (btnEl) {
-      btnEl.classList.remove("jcx-chip-active", "jcx-chip-active-bad");
-      if (btnEl.getAttribute("data-jcx-kind") === lineKind && Number(btnEl.getAttribute("data-jcx-idx")) === stepIdx) {
-        btnEl.classList.add(isBad ? "jcx-chip-active-bad" : "jcx-chip-active");
+    var allChips = box.querySelectorAll("[data-jcx-chip]");
+    for (var i = 0; i < allChips.length; i++) {
+      allChips[i].classList.remove("jcx-chip-active", "jcx-chip-active-bad");
+      if (allChips[i].getAttribute("data-jcx-kind") === lineKind && Number(allChips[i].getAttribute("data-jcx-idx")) === stepIdx) {
+        allChips[i].classList.add(isBad ? "jcx-chip-active-bad" : "jcx-chip-active");
       }
-    });
+    }
   }
 
-  function startVisualAutoPlay(stepsList, isBad, lineKind) {
+  function startVisualAutoPlay(stepsList, isBad, lineKind, startFromIdx) {
     if (!stepsList || !stepsList.length) return;
     stopAutoPlay();
+    isPaused = false;
+    curStepsList = stepsList;
+    curIsBad = isBad;
+    curLineKind = lineKind;
     box.classList.remove("jc-jcx-tall", "jc-jcx-peek");
-    var stepPos = 0;
-    showStepOnRealBoard(stepsList, 0, isBad, lineKind);
-    if (stepsList.length <= 1) return;
+
+    var pos = (typeof startFromIdx === "number" && startFromIdx >= 0 && startFromIdx < stepsList.length) ? startFromIdx : 0;
+    showStepOnRealBoard(stepsList, pos, isBad, lineKind);
+    if (stepsList.length <= 1) { updatePauseBtnLabel(); return; }
+
     autoTimer = setInterval(function () {
-      stepPos++;
-      if (stepPos >= stepsList.length) { stopAutoPlay(); return; }
-      showStepOnRealBoard(stepsList, stepPos, isBad, lineKind);
-    }, 1450);
+      if (!open || isPaused) { stopAutoPlay(); return; }
+      pos++;
+      if (pos >= stepsList.length) { stopAutoPlay(); return; }
+      showStepOnRealBoard(stepsList, pos, isBad, lineKind);
+    }, 2600);
+    updatePauseBtnLabel();
+  }
+
+  function togglePauseResume() {
+    if (autoTimer && !isPaused) { stopAutoPlay(); return; }
+    var list = curStepsList, bad = curIsBad, kind = curLineKind;
+    if (!list || !list.length) {
+      if (!data) return;
+      if (!data.is_best && data.played_steps && data.played_steps.length) { list = data.played_steps; bad = true; kind = "played"; }
+      else if (data.best_steps && data.best_steps.length) { list = data.best_steps; bad = false; kind = "best"; }
+      else return;
+    }
+    var resumeIdx = (curStepIdx >= 0 && curStepIdx + 1 < list.length) ? (curStepIdx + 1) : 0;
+    startVisualAutoPlay(list, bad, kind, resumeIdx);
+  }
+
+  function stepManual(delta) {
+    stopAutoPlay();
+    if (!curStepsList || !curStepsList.length) {
+      if (!data) return;
+      if (!data.is_best && data.played_steps && data.played_steps.length) { curStepsList = data.played_steps; curIsBad = true; curLineKind = "played"; }
+      else if (data.best_steps && data.best_steps.length) { curStepsList = data.best_steps; curIsBad = false; curLineKind = "best"; }
+      else return;
+    }
+    var nxt = (curStepIdx < 0) ? 0 : (curStepIdx + delta);
+    if (nxt < 0) nxt = 0;
+    if (nxt >= curStepsList.length) nxt = curStepsList.length - 1;
+    showStepOnRealBoard(curStepsList, nxt, curIsBad, curLineKind);
   }
 
   function buildLineChips(title, list, isBad, lineKind, host) {
@@ -8134,6 +8367,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     });
   }
 
+  function setFocusMode(on) {
+    if (document.body) document.body.classList.toggle("jc-explain-focus", !!on);
+    if (on) { try { window.scrollTo(0, 0); } catch (e) {} }
+  }
+
   function render(msg) {
     box.innerHTML = "";
     box.style.display = "block";
@@ -8141,7 +8379,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     [["en", "English"], ["hinglish", "Hinglish"]].forEach(function (p) {
       var b = mkBtn(p[1], function () {
         try { localStorage.setItem("jc_coach_lang", p[0]); } catch (e) {}
+        var savedIdx = curStepIdx, savedList = curStepsList, savedBad = curIsBad, savedKind = curLineKind;
         render(msg);
+        if (savedList && savedList.length && savedIdx >= 0) {
+          showStepOnRealBoard(savedList, savedIdx, savedBad, savedKind);
+        }
       }, top);
       if (lang() === p[0]) b.className = "on";
     });
@@ -8159,6 +8401,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var closeBtn = mkBtn("Close", function () {
       open = false;
       restoreRealBoard();
+      setFocusMode(false);
       box.classList.remove("jc-jcx-peek", "jc-jcx-tall");
       box.style.display = "none";
     }, top);
@@ -8171,22 +8414,19 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
     var demoBar = el("div", "", box, "jcx-demo-bar");
     if (!data.is_best && data.played_steps && data.played_steps.length) {
-      mkBtn(
-        curL === "hinglish" ? ("\u25b6 Board Par Dekho: " + data.played_san) : ("\u25b6 Watch " + data.played_san + " Line"),
-        function () { startVisualAutoPlay(data.played_steps, true, "played"); },
-        demoBar,
-        "jcx-play-btn jcx-play-bad"
-      );
+      mkBtn("\u25b6 Played: " + data.played_san, function () { startVisualAutoPlay(data.played_steps, true, "played", 0); }, demoBar, "jcx-play-btn jcx-play-bad");
     }
     if (data.best_steps && data.best_steps.length) {
-      mkBtn(
-        curL === "hinglish" ? ("\u25b6 Best Plan Dekho: " + data.best_san) : ("\u25b6 Watch Best: " + data.best_san),
-        function () { startVisualAutoPlay(data.best_steps, false, "best"); },
-        demoBar,
-        "jcx-play-btn jcx-play-good"
-      );
+      mkBtn("\u25b6 Best: " + data.best_san, function () { startVisualAutoPlay(data.best_steps, false, "best", 0); }, demoBar, "jcx-play-btn jcx-play-good");
     }
-    mkBtn("\u21a9 Reset", function () { restoreRealBoard(); }, demoBar, "jcx-play-btn jcx-play-reset");
+
+    var stepBar = el("div", "", box, "jcx-step-bar");
+    mkBtn("\u25c0 Prev", function () { stepManual(-1); }, stepBar);
+    var pBtn = mkBtn("\u23f8 Pause", togglePauseResume, stepBar, "jcx-btn-pause");
+    pBtn.id = "jcx-pause-btn";
+    mkBtn("Next \u25b6", function () { stepManual(1); }, stepBar);
+    mkBtn("\u21a9 Reset", function () { restoreRealBoard(); }, stepBar);
+    updatePauseBtnLabel();
 
     var liveBanner = el("div", "", box, "jcx-live-banner");
     liveBanner.id = "jcx-live-banner";
@@ -8242,7 +8482,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var rec = gameHistory[historyIndex], prev = gameHistory[historyIndex - 1], m = rec && rec.moveObj;
     var fen = m && (m.before || (prev && prev.fen));
     open = true; data = null;
-    box.classList.remove("jc-jcx-peek");
+    curStepsList = []; curStepIdx = -1;
+    box.classList.remove("jc-jcx-peek", "jc-jcx-tall");
+    setFocusMode(true);
     if (!fen) { render("Could not read the position before this move."); return; }
     var id = ++req, x = new XMLHttpRequest();
     render("Coach is analyzing the position & preparing board walkthrough...");
@@ -8255,11 +8497,16 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (r.ok) {
         data = r;
         render(null);
-        if (!data.is_best && data.played_steps && data.played_steps.length >= 2) {
-          setTimeout(function () { if (open && data === r) startVisualAutoPlay(data.played_steps, true, "played"); }, 350);
-        } else if (data.best_steps && data.best_steps.length >= 2) {
-          setTimeout(function () { if (open && data === r) startVisualAutoPlay(data.best_steps, false, "best"); }, 350);
-        }
+        stopAutoPlay();
+        pendingAutoTimeout = setTimeout(function () {
+          pendingAutoTimeout = null;
+          if (!open || data !== r) return;
+          if (!data.is_best && data.played_steps && data.played_steps.length >= 2) {
+            startVisualAutoPlay(data.played_steps, true, "played", 0);
+          } else if (data.best_steps && data.best_steps.length >= 2) {
+            startVisualAutoPlay(data.best_steps, false, "best", 0);
+          }
+        }, 350);
       } else {
         render(r.error);
       }
@@ -8271,7 +8518,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   document.addEventListener("click", function (ev) {
     if (!previewBackup) return;
     var t = ev.target && ev.target.closest ? ev.target.closest(".nav-btn, .d-move-chip, #btn-new-game") : null;
-    if (t) restoreRealBoard();
+    if (t) {
+      restoreRealBoard();
+      if (open) { open = false; setFocusMode(false); box.style.display = "none"; }
+    }
   }, true);
 
   var bubble = document.getElementById("coach-bubble");
