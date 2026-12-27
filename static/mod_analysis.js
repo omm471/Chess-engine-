@@ -1655,7 +1655,8 @@ window.runFullPgnStockfishScan = function(opts) {
         if (progFill) progFill.style.width = pct + '%';
         if (typeof window.jcUpdateGameOverScanProgress === 'function') window.jcUpdateGameOverScanProgress(pct, idx + 1, total);
 
-        var stepTime = opts.autoSilent ? 0.22 : ((activeMode === 'local_fast') ? 0.35 : 3.2);
+        var _jcSmartOn = (function(){ try { var km=document.getElementById('kundli-modal'); if (km) { var cbs=km.querySelectorAll('input[type="checkbox"]'); for (var ci=0;ci<cbs.length;ci++){ var pt=((cbs[ci].parentNode&&cbs[ci].parentNode.textContent)||'')+' '+((cbs[ci].parentNode&&cbs[ci].parentNode.parentNode&&cbs[ci].parentNode.parentNode.textContent)||''); if (/smart\s*analysis/i.test(pt)) return !!cbs[ci].checked; } } return localStorage.getItem('jc_smart_analysis') !== '0'; } catch(e){ return true; } })();
+        var stepTime = opts.autoSilent ? 0.22 : (!_jcSmartOn ? (typeof targetDepth !== 'undefined' && targetDepth >= 18 ? 24.0 : (typeof targetDepth !== 'undefined' && targetDepth >= 16 ? 14.0 : 8.0)) : ((activeMode === 'local_fast') ? 0.35 : 3.2));
         var prevCpParam = (idx > 0 && gameHistory[idx - 1] && gameHistory[idx - 1].cp !== undefined) ? gameHistory[idx - 1].cp : '';
 
         $.ajax({

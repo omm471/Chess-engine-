@@ -1339,7 +1339,7 @@
     <script src="/static/js/chess.min.js"></script>
     <script src="/static/mod_core.js?v=v22r2"></script>
     <script src="/static/mod_openings.js?v=pc32r5"></script>
-    <script src="/static/mod_analysis.js?v=v23r2"></script>
+    <script src="/static/mod_analysis.js?v=v31r1"></script>
     <script src="/static/mod_drawing.js?v=pc32r5"></script>
     <script src="/static/mod_extras.js?v=pc32r15"></script>
     <script src="/static/mod_share_vault.js?v=v26r1"></script>
@@ -10114,7 +10114,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var lastIdx = Math.max(1, n - 1);
     var liveMax = detectLiveScanMaxPly();
     var isScanningNow = Boolean(window._jcScanInProgress || (liveMax >= 0 && liveMax < n));
-    var maxAllowedIdx = isScanningNow ? Math.max(0, liveMax) : (n - 1);
+    var maxAllowedIdx = isScanningNow ? Math.max(0, liveMax - 1) : (n - 1);
 
     var pts = [];
     var inacCands = [];
@@ -10279,21 +10279,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
   
   function isAnyBlockingModalOpen() {
-    var ids = ["kundli-modal", "vault-modal", "setup-modal", "settings-modal", "gameover-modal", "puzzle-modal", "academy-modal"];
-    for (var i = 0; i < ids.length; i++) {
-      var el = document.getElementById(ids[i]);
-      if (el && el.offsetParent !== null) {
-        var cs = getComputedStyle(el);
-        if (cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity || "1") > 0.05) return true;
-      }
+    function _isVis(el) {
+      if (!el) return false;
+      var cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") <= 0.05) return false;
+      var rc = el.getBoundingClientRect();
+      return rc.width > 12 && rc.height > 12;
     }
-    var mods = document.querySelectorAll(".modal, .modal-overlay");
+    var ids = ["kundli-modal", "vault-modal", "setup-modal", "settings-modal", "gameover-modal", "puzzle-modal", "academy-modal", "jc-pgn-import-modal", "jcx"];
+    for (var i = 0; i < ids.length; i++) {
+      if (_isVis(document.getElementById(ids[i]))) return true;
+    }
+    var mods = document.querySelectorAll(".modal, .modal-overlay, .modal-backdrop");
     for (var j = 0; j < mods.length; j++) {
-      var m = mods[j];
-      if (m.offsetParent !== null) {
-        var mcs = getComputedStyle(m);
-        if (mcs.display !== "none" && mcs.visibility !== "hidden" && parseFloat(mcs.opacity || "1") > 0.05) return true;
-      }
+      if (_isVis(mods[j])) return true;
     }
     return false;
   }
@@ -10774,5 +10773,281 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V28_SYNC_RESTORE_NO_RING_READABLE_PHASES_3D_FLY -->
+
+<!-- JC_V31_STRICT_DEPTH_AND_PGN_SPLIT -->
+<style id="jc-v31-css">
+  #jc-pgn-import-modal {
+    display: none; position: fixed; inset: 0; z-index: 9500;
+    background: rgba(0, 0, 0, 0.78); align-items: center; justify-content: center;
+    padding: 14px; box-sizing: border-box;
+  }
+  #jc-pgn-import-modal.open { display: flex !important; }
+  .jc-pgn-modal-card {
+    width: 100%; max-width: 460px; max-height: 88vh; overflow-y: auto;
+    background: #211f1c; color: #eceae4; border: 1px solid #3f3c36;
+    border-radius: 14px; padding: 14px 15px 16px 15px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.78); box-sizing: border-box;
+  }
+  .jc-pgn-modal-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #34322d;
+  }
+  .jc-pgn-modal-title {
+    font-size: 15.5px; font-weight: 900; color: #fff; display: flex; align-items: center; gap: 7px;
+  }
+  .jc-pgn-modal-close {
+    background: #33312d; color: #eee; border: 1px solid #4c4942;
+    border-radius: 7px; padding: 5px 11px; font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .jc-pgn-modal-note {
+    font-size: 11.5px; color: #a7a39b; margin: 0 0 10px 0; line-height: 1.4;
+  }
+  #jc-pgn-modal-slot textarea { width: 100% !important; box-sizing: border-box !important; }
+</style>
+<div id="jc-pgn-import-modal" class="modal" role="dialog" aria-label="Import and Analyze PGN">
+  <div class="jc-pgn-modal-card">
+    <div class="jc-pgn-modal-head">
+      <div class="jc-pgn-modal-title">&#128229; Import &amp; Analyze PGN</div>
+      <button type="button" class="jc-pgn-modal-close" onclick="window.jcClosePgnImportModal()">Close</button>
+    </div>
+    <p class="jc-pgn-modal-note">Drop a <b>.pgn</b> file or paste any Chess.com / Lichess / Chessis PGN below to load and analyze it.</p>
+    <div id="jc-pgn-modal-slot"></div>
+  </div>
+</div>
+<script id="jc-v31-js">
+(function () {
+  function isSmartAnalysisOn() {
+    try {
+      var km = document.getElementById("kundli-modal");
+      if (km) {
+        var cbs = km.querySelectorAll('input[type="checkbox"]');
+        for (var i = 0; i < cbs.length; i++) {
+          var parTxt = ((cbs[i].parentNode && cbs[i].parentNode.textContent) || "") + " " +
+                       ((cbs[i].parentNode && cbs[i].parentNode.parentNode && cbs[i].parentNode.parentNode.textContent) || "");
+          if (/smart\s*analysis/i.test(parTxt)) return !!cbs[i].checked;
+        }
+      }
+      return localStorage.getItem("jc_smart_analysis") !== "0";
+    } catch (e) { return true; }
+  }
+
+  function getSelectedDepthFromReport() {
+    var km = document.getElementById("kundli-modal");
+    if (!km) return 0;
+    var sels = km.querySelectorAll("select");
+    for (var i = 0; i < sels.length; i++) {
+      var v = parseInt(sels[i].value, 10);
+      if (!isNaN(v) && v >= 8 && v <= 22) return v;
+    }
+    return 0;
+  }
+
+  function installStrictDepthPatch() {
+    if (window.jQuery && window.jQuery.ajaxPrefilter && !window._jcV31StrictDepth) {
+      window._jcV31StrictDepth = true;
+      window.jQuery.ajaxPrefilter(function (options) {
+        try {
+          var u = String(options.url || "");
+          if (!/\/(eval|deep_eval)(\?|$)/.test(u)) return;
+          if (!window._jcScanInProgress) return;
+          var smartOn = isSmartAnalysisOn();
+          var selD = getSelectedDepthFromReport();
+          if (!smartOn && selD >= 12 && options.data) {
+            var isStr = (typeof options.data === "string");
+            var obj = null;
+            if (isStr && options.data.trim().charAt(0) === "{") {
+              obj = JSON.parse(options.data);
+            } else if (typeof options.data === "object") {
+              obj = options.data;
+            }
+            if (obj) {
+              obj.depth = selD;
+              obj.smart = false;
+              obj.smart_analysis = false;
+              obj.strict_depth = true;
+              var needT = (selD >= 18) ? 24.0 : ((selD >= 16) ? 14.0 : 8.0);
+              if (obj.time !== undefined) obj.time = Math.max(Number(obj.time || 0), needT);
+              if (obj.time_limit !== undefined) obj.time_limit = Math.max(Number(obj.time_limit || 0), needT);
+              if (obj.movetime !== undefined) obj.movetime = Math.max(Number(obj.movetime || 0), needT * 1000);
+              obj.time_limit = Math.max(Number(obj.time_limit || 0), needT);
+              if (isStr) options.data = JSON.stringify(obj);
+            }
+          }
+        } catch (e) {}
+      });
+    }
+
+    if (typeof window.fetch === "function" && !window.fetch._jcV31Strict) {
+      var origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        try {
+          var url = (typeof input === "string") ? input : (input && input.url) || "";
+          if (window._jcScanInProgress && /\/(eval|deep_eval)(\?|$)/.test(url) && init && typeof init.body === "string" && init.body.trim().charAt(0) === "{") {
+            var smartOn = isSmartAnalysisOn();
+            var selD = getSelectedDepthFromReport();
+            if (!smartOn && selD >= 12) {
+              var obj = JSON.parse(init.body);
+              obj.depth = selD;
+              obj.smart = false;
+              obj.smart_analysis = false;
+              obj.strict_depth = true;
+              var needT = (selD >= 18) ? 24.0 : ((selD >= 16) ? 14.0 : 8.0);
+              obj.time_limit = Math.max(Number(obj.time_limit || 0), needT);
+              if (obj.time !== undefined) obj.time = Math.max(Number(obj.time || 0), needT);
+              init = Object.assign({}, init, { body: JSON.stringify(obj) });
+            }
+          }
+        } catch (e) {}
+        return origFetch.call(this, input, init);
+      };
+      window.fetch._jcV31Strict = true;
+    }
+
+    if (typeof window.runFullPgnStockfishScan === "function" && !window.runFullPgnStockfishScan._jcV31Clear) {
+      var origScan = window.runFullPgnStockfishScan;
+      window.runFullPgnStockfishScan = function (opts) {
+        try {
+          if (Array.isArray(window.gameHistory) && window.gameHistory.length > 1) {
+            for (var i = 1; i < window.gameHistory.length; i++) {
+              if (window.gameHistory[i]) {
+                window.gameHistory[i].classification = null;
+                window.gameHistory[i].evalDepth = 0;
+                window.gameHistory[i].in_book = false;
+              }
+            }
+          }
+        } catch (e) {}
+        return origScan.apply(this, arguments);
+      };
+      window.runFullPgnStockfishScan._jcV31Clear = true;
+    }
+  }
+
+  window.jcOpenPgnImportModal = function () {
+    movePgnWidgetsIntoDedicatedModal();
+    var dr = document.getElementById("chess-sidebar-drawer");
+    if (dr) dr.classList.remove("open");
+    var bd = document.getElementById("sidebar-backdrop");
+    if (bd) bd.classList.remove("open", "active");
+    if (document.body) document.body.classList.remove("jc-sidebar-lock");
+    var m = document.getElementById("jc-pgn-import-modal");
+    if (m) m.classList.add("open");
+  };
+
+  window.jcClosePgnImportModal = function () {
+    var m = document.getElementById("jc-pgn-import-modal");
+    if (m) m.classList.remove("open");
+  };
+
+  function movePgnWidgetsIntoDedicatedModal() {
+    var km = document.getElementById("kundli-modal");
+    var slot = document.getElementById("jc-pgn-modal-slot");
+    if (!km || !slot) return;
+
+    var hdrs = km.querySelectorAll("div, span, button, summary, h3, h4");
+    for (var i = 0; i < hdrs.length; i++) {
+      var el = hdrs[i];
+      if (el.children.length > 1) continue;
+      var txt = (el.textContent || "").trim();
+      if (/Import PGN\s*&\s*Engine Options/i.test(txt)) {
+        el.textContent = txt.replace(/Import PGN\s*&\s*Engine Options/i, "Engine & Analysis Options");
+      } else if (/^PGN FILE\s*&\s*SMART ANALYSIS$/i.test(txt)) {
+        el.textContent = "ENGINE SOURCE & SMART ANALYSIS";
+      }
+    }
+
+    if (slot.getAttribute("data-jc-pgn-moved") === "1") return;
+    var pgnInput = km.querySelector("#jc-pgn-import-input, textarea[placeholder*='PGN'], textarea");
+    if (!pgnInput) return;
+
+    var dropEl = null;
+    var kmDivs = km.querySelectorAll("div, label");
+    for (var d = 0; d < kmDivs.length; d++) {
+      var dt = (kmDivs[d].textContent || "").trim();
+      if (/Drag\s*&\s*Drop\s*\.PGN\s*File/i.test(dt) && kmDivs[d].children.length <= 4) {
+        dropEl = kmDivs[d];
+        break;
+      }
+    }
+
+    var btnRow = null;
+    var kmBtns = km.querySelectorAll("button");
+    for (var b = 0; b < kmBtns.length; b++) {
+      if (/Analyze PGN/i.test(kmBtns[b].textContent || "")) {
+        btnRow = kmBtns[b].parentNode;
+        if (!kmBtns[b].getAttribute("data-jc-v31-close-on-go")) {
+          kmBtns[b].setAttribute("data-jc-v31-close-on-go", "1");
+          kmBtns[b].addEventListener("click", function () {
+            setTimeout(function () {
+              window.jcClosePgnImportModal();
+              if (typeof window.openDeepReport === "function") window.openDeepReport();
+              else {
+                var k = document.getElementById("kundli-modal");
+                if (k) k.style.display = "flex";
+              }
+            }, 80);
+          });
+        }
+        break;
+      }
+    }
+
+    if (dropEl) slot.appendChild(dropEl);
+    var fileInp = km.querySelector('input[type="file"]');
+    if (fileInp) slot.appendChild(fileInp);
+    slot.appendChild(pgnInput);
+    if (btnRow && btnRow !== slot) slot.appendChild(btnRow);
+    slot.setAttribute("data-jc-pgn-moved", "1");
+  }
+
+  function injectSidebarImportPgnMenuItem() {
+    if (document.getElementById("jc-sidebar-import-pgn-btn")) return;
+    var dr = document.getElementById("chess-sidebar-drawer");
+    if (!dr) return;
+
+    var items = dr.querySelectorAll("button, a, div.sidebar-item, div.menu-item");
+    var anchor = null;
+    for (var i = 0; i < items.length; i++) {
+      if (/Full Game Report/i.test(items[i].textContent || "") && items[i].children.length <= 3) {
+        anchor = items[i];
+        break;
+      }
+    }
+    if (!anchor || !anchor.parentNode) return;
+
+    var btn = document.createElement(anchor.tagName.toLowerCase() === "button" ? "button" : "div");
+    btn.id = "jc-sidebar-import-pgn-btn";
+    btn.className = anchor.className;
+    if (btn.tagName === "BUTTON") btn.type = "button";
+    btn.style.cssText = anchor.style.cssText;
+    btn.innerHTML = '<span>&#128229; Import &amp; Analyze PGN</span><span>&#8594;</span>';
+    btn.onclick = function () { window.jcOpenPgnImportModal(); };
+    anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+  }
+
+  var pgnModal = document.getElementById("jc-pgn-import-modal");
+  if (pgnModal) {
+    pgnModal.addEventListener("click", function (ev) {
+      if (ev.target === pgnModal) window.jcClosePgnImportModal();
+    });
+  }
+
+  function bootV31() {
+    installStrictDepthPatch();
+    injectSidebarImportPgnMenuItem();
+    movePgnWidgetsIntoDedicatedModal();
+    setInterval(function () {
+      installStrictDepthPatch();
+      injectSidebarImportPgnMenuItem();
+      movePgnWidgetsIntoDedicatedModal();
+    }, 650);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV31);
+  else bootV31();
+  window.addEventListener("load", bootV31);
+})();
+</script>
+<!-- END_JC_V31_STRICT_DEPTH_AND_PGN_SPLIT -->
 </body>
 </html>
