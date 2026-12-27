@@ -9803,23 +9803,31 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 </script>
 <!-- END_JC_V22_MASTER_FIX_VAULT_HINT_RESUME_SAGAR_ARROWS -->
 
-<!-- JC_V23_FINAL_MASTER_POLISH -->
-<style id="jc-v23-css">
-  #jc-report-sync-btn {
-    background: #2c4a20; color: #c8f79b; border: 1px solid #81b64c;
-    border-radius: 7px; padding: 6px 10px; font-size: 11.5px; font-weight: 800;
-    cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+
+
+<!-- JC_V24_CHESSIS_SPEED_AND_ORIGINAL_GRAPH -->
+<style id="jc-v24-css">
+  #jc-chessis-report-bar {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    margin: 6px 0 8px 0; padding: 7px 8px;
+    background: #1b1a17; border: 1px solid #35332e; border-radius: 10px;
   }
-  #jc-report-sync-btn.synced { background: #1d3517; color: #81b64c; }
-  #jc-report-smart-pill {
-    background: #252320; color: #ddd; border: 1px solid #4a4740;
-    border-radius: 7px; padding: 6px 9px; font-size: 11px; font-weight: 800;
-    cursor: pointer; margin-left: 6px;
+  #jc-chessis-report-bar button {
+    border-radius: 7px; padding: 6px 9px; font-size: 11.5px; font-weight: 800;
+    cursor: pointer; border: 1px solid #48453e; background: #2c2a26; color: #eee;
+    display: inline-flex; align-items: center; gap: 4px;
   }
-  #jc-report-smart-pill.on { background: #1c312f; border-color: #1baca6; color: #7ef2ec; }
+  #jc-btn-quick-rep { background: #29451d !important; border-color: #81b64c !important; color: #d3f7ad !important; flex: 1; justify-content: center; }
+  #jc-btn-deep-rep  { background: #1e334a !important; border-color: #5c9ded !important; color: #bddbff !important; flex: 1; justify-content: center; }
+  #jc-btn-smart-rep.on { background: #173432 !important; border-color: #1baca6 !important; color: #7ef2ec !important; }
+  #jc-btn-sync-rep  { background: #3b3019 !important; border-color: #f0c15c !important; color: #ffe39e !important; }
+  #jc-btn-sync-rep.synced { background: #1d3818 !important; border-color: #81b64c !important; color: #a8f078 !important; }
 </style>
-<script id="jc-v23-js">
+<script id="jc-v24-js">
 (function () {
+  /* -----------------------------------------------------------------------
+     1. GAME OVER POPUP: ZERO-FREE SMART PILLS (1, 2, or 3 non-zero pills ONLY!)
+     ----------------------------------------------------------------------- */
   var BADGE_SVG = {
     brilliant:  { bg: "#1baca6", col: "#1baca6", lbl: "Brilliant",  svg: '<svg viewBox="0 0 24 24"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">!!</text></svg>' },
     great:      { bg: "#5c8bb0", col: "#5c8bb0", lbl: "Great",      svg: '<svg viewBox="0 0 24 24"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="17">!</text></svg>' },
@@ -9855,24 +9863,18 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var wC = (summary.white && summary.white.counts) || {};
     var bC = (summary.black && summary.black.counts) || {};
     var winner = (typeof gameEndEffect !== "undefined" && gameEndEffect) ? gameEndEffect.winner : null;
-    var srcC;
-    if (isHuman) {
-      srcC = (pCol === "w") ? wC : bC;
-    } else {
-      var winC = (winner === "b") ? bC : wC;
-      srcC = {
-        brilliant: (wC.brilliant || 0) + (bC.brilliant || 0),
-        great: (wC.great || 0) + (bC.great || 0),
-        excellent: (wC.excellent || 0) + (bC.excellent || 0),
-        good: (wC.good || 0) + (bC.good || 0),
-        best: winC.best || 0,
-        blunder: (wC.blunder || 0) + (bC.blunder || 0),
-        miss: (wC.miss || 0) + (bC.miss || 0),
-        mistake: (wC.mistake || 0) + (bC.mistake || 0),
-        inaccuracy: (wC.inaccuracy || 0) + (bC.inaccuracy || 0),
-        book: (wC.book || 0) + (bC.book || 0)
-      };
-    }
+    var srcC = isHuman ? ((pCol === "w") ? wC : bC) : {
+      brilliant: (wC.brilliant || 0) + (bC.brilliant || 0),
+      great: (wC.great || 0) + (bC.great || 0),
+      excellent: (wC.excellent || 0) + (bC.excellent || 0),
+      good: (wC.good || 0) + (bC.good || 0),
+      best: ((winner === "b") ? bC : wC).best || 0,
+      blunder: (wC.blunder || 0) + (bC.blunder || 0),
+      miss: (wC.miss || 0) + (bC.miss || 0),
+      mistake: (wC.mistake || 0) + (bC.mistake || 0),
+      inaccuracy: (wC.inaccuracy || 0) + (bC.inaccuracy || 0),
+      book: (wC.book || 0) + (bC.book || 0)
+    };
     var pills = pickNonZeroPills(srcC);
     if (!pills.length) { grid.style.display = "none"; return; }
     grid.style.display = "grid";
@@ -9891,139 +9893,166 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }).join("");
   }
 
-  var GRAPH_ICONS = {
-    brilliant: { bg: "#1baca6", txt: "!!", fg: "#fff", pri: 10 },
-    great:     { bg: "#5c8bb0", txt: "!",  fg: "#fff", pri: 8 },
-    blunder:   { bg: "#ca3431", txt: "??", fg: "#fff", pri: 9 },
-    miss:      { bg: "#ee6b5b", txt: "\u00d7", fg: "#fff", pri: 7 },
-    mistake:   { bg: "#e6912c", txt: "?",  fg: "#fff", pri: 6 },
-    book:      { bg: "#a88865", txt: "B",  fg: "#fff", pri: 5 }
-  };
+  /* -----------------------------------------------------------------------
+     2. BLAZING-FAST CHESSIS-STYLE BATCHED LOCAL STOCKFISH ANALYSIS RUNNER
+     ----------------------------------------------------------------------- */
+  var scanRunId = 0;
 
-  function drawSmoothChessComGraph(canvasId) {
-    if (canvasId !== "kundli-eval-graph") return;
-    var cv = document.getElementById(canvasId);
-    if (!cv || !cv.getContext || typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || gameHistory.length < 2) return;
-    var ctx = cv.getContext("2d");
-    var w = cv.width, h = cv.height;
-    var n = gameHistory.length;
-    var padX = 8, padY = 6;
-    var pts = [];
-    for (var i = 0; i < n; i++) {
-      var sc = (gameHistory[i] && typeof gameHistory[i].evalScore === "number") ? gameHistory[i].evalScore : 50;
-      sc = Math.max(2, Math.min(98, sc));
-      var x = padX + (i / Math.max(1, n - 1)) * (w - padX * 2);
-      var y = h - padY - (sc / 100.0) * (h - padY * 2);
-      pts.push({ x: x, y: y, idx: i });
-    }
-
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#2b2926";
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, h);
-    ctx.lineTo(pts[0].x, pts[0].y);
-    for (var j = 1; j < pts.length - 1; j++) {
-      var xc = (pts[j].x + pts[j + 1].x) / 2;
-      var yc = (pts[j].y + pts[j + 1].y) / 2;
-      ctx.quadraticCurveTo(pts[j].x, pts[j].y, xc, yc);
-    }
-    var lastP = pts[pts.length - 1];
-    ctx.lineTo(lastP.x, lastP.y);
-    ctx.lineTo(lastP.x, h);
-    ctx.closePath();
-    ctx.fillStyle = "#e8e6e0";
-    ctx.fill();
-
-    ctx.save();
-    ctx.strokeStyle = "rgba(130, 128, 122, 0.45)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(0, h / 2);
-    ctx.lineTo(w, h / 2);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (var k = 1; k < pts.length - 1; k++) {
-      var xc2 = (pts[k].x + pts[k + 1].x) / 2;
-      var yc2 = (pts[k].y + pts[k + 1].y) / 2;
-      ctx.quadraticCurveTo(pts[k].x, pts[k].y, xc2, yc2);
-    }
-    ctx.lineTo(lastP.x, lastP.y);
-    ctx.strokeStyle = "#81b64c";
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-
-    if (typeof historyIndex === "number" && historyIndex >= 0 && historyIndex < pts.length) {
-      var cp = pts[historyIndex];
-      ctx.save();
-      ctx.strokeStyle = "rgba(240, 193, 92, 0.85)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cp.x, 0);
-      ctx.lineTo(cp.x, h);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    var cands = [];
-    var lastBookIdx = -1;
-    for (var m = 1; m < n; m++) {
-      var cls = gameHistory[m] && gameHistory[m].classification;
-      if (!cls || !cls.key) continue;
-      if (cls.key === "book") { lastBookIdx = m; continue; }
-      if (GRAPH_ICONS[cls.key]) {
-        cands.push({ idx: m, key: cls.key, pri: GRAPH_ICONS[cls.key].pri, x: pts[m].x, y: pts[m].y });
-      }
-    }
-    if (lastBookIdx > 0) {
-      cands.push({ idx: lastBookIdx, key: "book", pri: GRAPH_ICONS.book.pri, x: pts[lastBookIdx].x, y: pts[lastBookIdx].y });
-    }
-    cands.sort(function (a, b) { return b.pri - a.pri; });
-    var placed = [];
-    for (var c = 0; c < cands.length && placed.length < 10; c++) {
-      var item = cands[c];
-      if (!placed.some(function (p) { return Math.abs(p.x - item.x) < 18; })) placed.push(item);
-    }
-
-    for (var d = 0; d < placed.length; d++) {
-      var it = placed[d];
-      var st = GRAPH_ICONS[it.key];
-      var cy = Math.max(10, Math.min(h - 10, it.y));
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(it.x, cy, 7.2, 0, Math.PI * 2);
-      ctx.fillStyle = st.bg;
-      ctx.fill();
-      ctx.lineWidth = 1.4;
-      ctx.strokeStyle = "#181714";
-      ctx.stroke();
-      ctx.fillStyle = st.fg;
-      ctx.font = "900 8.5px Arial, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(st.txt, it.x, cy + 0.5);
-      ctx.restore();
-    }
+  function isSmartEnabled() {
+    try { return localStorage.getItem("jc_smart_analysis") !== "0"; } catch (e) { return true; }
   }
 
-  function injectReportSyncControls() {
-    var km = document.getElementById("kundli-modal");
-    if (!km) return;
-    var analyzeBtn = km.querySelector("button[onclick*='runFullPgnStockfishScan'], button[onclick*='runDeepKundliScan']");
-    if (!analyzeBtn || !analyzeBtn.parentNode) return;
-    if (document.getElementById("jc-report-sync-btn")) return;
+  function updateReportStatusText(txt, pct) {
+    var st = document.getElementById("kundli-scan-status") || document.getElementById("jc-scan-status");
+    if (st) st.textContent = txt;
+    var pf = document.getElementById("kundli-progress-fill") || document.getElementById("jc-scan-progress-fill");
+    if (pf && typeof pct === "number") pf.style.width = Math.max(4, Math.min(100, pct)) + "%";
+  }
 
-    var syncBtn = document.createElement("button");
-    syncBtn.id = "jc-report-sync-btn";
-    syncBtn.type = "button";
-    syncBtn.innerHTML = "&#128190; Sync";
-    syncBtn.title = "Save this analysis to Saved Games History";
-    syncBtn.onclick = function () {
+  window.jcRunFastBatchedAnalysis = function (opts) {
+    opts = opts || {};
+    if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || gameHistory.length < 2) return;
+    var myRun = ++scanRunId;
+    var mode = (opts.mode === "deep") ? "deep" : "quick";
+    var depth = opts.depth || (mode === "quick" ? 14 : 16);
+    var smart = (opts.smart !== undefined) ? !!opts.smart : isSmartEnabled();
+    var total = gameHistory.length;
+    var chunkSz = (mode === "quick") ? 8 : 6;
+
+    window._jcScanInProgress = true;
+    var modeLabel = (mode === "quick") ? ("Quick D" + depth) : ("Deep D" + depth);
+    updateReportStatusText("Starting " + modeLabel + " (" + (smart ? "Smart ON" : "Fixed") + ")...", 5);
+    if (typeof window.jcUpdateGameOverScanProgress === "function") {
+      window.jcUpdateGameOverScanProgress(6, 1, total);
+    }
+
+    var cursor = 0;
+
+    function nextBatch() {
+      if (myRun !== scanRunId) return;
+      if (cursor >= total) {
+        updateReportStatusText("Finalizing classifications...", 96);
+        if (typeof window.jcUpdateGameOverScanProgress === "function") {
+          window.jcUpdateGameOverScanProgress(96, total, total);
+        }
+        if (typeof window.runFullGameClassifierSync === "function") {
+          window.runFullGameClassifierSync(function (clsResp) {
+            window._jcScanInProgress = false;
+            window._jcGameOverAwaitScan = false;
+            var sum = clsResp && clsResp.summary;
+            window.lastKundliSummary = sum || window.lastKundliSummary;
+            updateReportStatusText(modeLabel + " Complete (Local Stockfish 19 \u2022 " + (smart ? "Smart ON" : "Fixed") + ")", 100);
+            if (typeof window.drawAllEvalGraphs === "function") window.drawAllEvalGraphs();
+            else if (typeof window.renderChessComGraphOnCanvas === "function") window.renderChessComGraphOnCanvas("kundli-eval-graph");
+            if (typeof window.jcFinishGameOverOdometer === "function" && sum) {
+              window.jcFinishGameOverOdometer(sum);
+              setTimeout(function () { applyNonZeroGameOverPills(sum); }, 50);
+            }
+          });
+        } else {
+          window._jcScanInProgress = false;
+          window._jcGameOverAwaitScan = false;
+        }
+        return;
+      }
+
+      var endIdx = Math.min(total, cursor + chunkSz);
+      var fens = [];
+      for (var i = cursor; i < endIdx; i++) {
+        fens.push(gameHistory[i] && gameHistory[i].fen ? gameHistory[i].fen : "");
+      }
+
+      fetch("/api/analyze_game_fast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fens: fens, mode: mode, depth: depth, smart: smart, start_ply: cursor })
+      })
+      .then(function (r) { return r.json(); })
+      .then(function (resp) {
+        if (myRun !== scanRunId) return;
+        if (resp && resp.ok && Array.isArray(resp.results)) {
+          for (var j = 0; j < resp.results.length; j++) {
+            var idx = cursor + j;
+            var item = resp.results[j];
+            if (!gameHistory[idx] || !item) continue;
+            gameHistory[idx].cp = item.cp;
+            gameHistory[idx].evalScore = item.win_pct;
+            gameHistory[idx].evalText = item.text;
+            gameHistory[idx].evalDepth = item.depth || depth;
+            gameHistory[idx].in_book = !!item.in_book;
+            gameHistory[idx].nextBestUci = item.best_uci || "";
+            gameHistory[idx].nextSecondCp = (item.second_cp !== undefined) ? item.second_cp : null;
+            if (idx + 1 < total && gameHistory[idx + 1]) {
+              gameHistory[idx + 1].bestMoveUci = item.best_uci || "";
+            }
+          }
+        }
+        cursor = endIdx;
+        var pct = Math.round((cursor / Math.max(1, total)) * 92);
+        updateReportStatusText("Live " + modeLabel + " " + cursor + "/" + total + " (" + pct + "%) \u2022 Local Stockfish 19", pct);
+        if (typeof window.jcUpdateGameOverScanProgress === "function") {
+          window.jcUpdateGameOverScanProgress(pct, cursor, total);
+        }
+        if (typeof window.renderChessComGraphOnCanvas === "function") {
+          window.renderChessComGraphOnCanvas("kundli-eval-graph");
+        }
+        setTimeout(nextBatch, 15);
+      })
+      .catch(function () {
+        window._jcScanInProgress = false;
+        window._jcGameOverAwaitScan = false;
+        updateReportStatusText("Analysis paused - tap Quick or Deep to retry.", 0);
+      });
+    }
+
+    nextBatch();
+  };
+
+  /* -----------------------------------------------------------------------
+     3. MOUNT VISIBLE CHESSIS-STYLE CONTROL BAR RIGHT ABOVE #kundli-eval-graph
+     ----------------------------------------------------------------------- */
+  function mountChessisReportBar() {
+    if (document.getElementById("jc-chessis-report-bar")) return;
+    var graphCv = document.getElementById("kundli-eval-graph");
+    if (!graphCv || !graphCv.parentNode) return;
+
+    var bar = document.createElement("div");
+    bar.id = "jc-chessis-report-bar";
+
+    var bQuick = document.createElement("button");
+    bQuick.id = "jc-btn-quick-rep";
+    bQuick.type = "button";
+    bQuick.textContent = "\u26a1 Quick (D14)";
+    bQuick.title = "Fast 1-line analysis like Chessis Quick Report (~4-6s)";
+    bQuick.onclick = function () { window.jcRunFastBatchedAnalysis({ mode: "quick", depth: 14 }); };
+
+    var bDeep = document.createElement("button");
+    bDeep.id = "jc-btn-deep-rep";
+    bDeep.type = "button";
+    bDeep.textContent = "\ud83d\udd0d Deep (D16)";
+    bDeep.title = "2-line Deep Report for Brilliants & Great moves (~10-14s)";
+    bDeep.onclick = function () { window.jcRunFastBatchedAnalysis({ mode: "deep", depth: 16 }); };
+
+    var bSmart = document.createElement("button");
+    bSmart.id = "jc-btn-smart-rep";
+    bSmart.type = "button";
+    function paintSmart() {
+      var on = isSmartEnabled();
+      bSmart.classList.toggle("on", on);
+      bSmart.textContent = on ? "Smart: ON" : "Smart: OFF";
+    }
+    bSmart.onclick = function () {
+      try { localStorage.setItem("jc_smart_analysis", isSmartEnabled() ? "0" : "1"); } catch (e) {}
+      paintSmart();
+    };
+    paintSmart();
+
+    var bSync = document.createElement("button");
+    bSync.id = "jc-btn-sync-rep";
+    bSync.type = "button";
+    bSync.innerHTML = "&#128190; Sync";
+    bSync.title = "Save this Report to Saved Games History";
+    bSync.onclick = function () {
       try {
         var realRes = window.currentLoadedVaultResult || "";
         if (!realRes && typeof game !== "undefined" && game) {
@@ -10032,8 +10061,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
           else if (game.in_draw && game.in_draw()) realRes = "Draw";
           else realRes = "Saved Match";
         }
+        var pgnNow = (typeof window.buildBrandedPGN === "function") ? window.buildBrandedPGN() : (typeof game !== "undefined" && game.pgn ? game.pgn() : "");
         if (typeof window.__jcSaveCurrentVaultHighlights === "function") {
-          var pgnNow = (typeof window.buildBrandedPGN === "function") ? window.buildBrandedPGN() : (typeof game !== "undefined" && game.pgn ? game.pgn() : "");
           window.__jcSaveCurrentVaultHighlights(window.currentActiveMatchDbId || "", pgnNow, window.lastKundliSummary || null, true);
         }
         if (typeof window.saveCurrentMatchToVault === "function") {
@@ -10041,42 +10070,37 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
             if (typeof window.refreshMatchVaultList === "function") window.refreshMatchVaultList();
           });
         }
-        syncBtn.classList.add("synced");
-        syncBtn.innerHTML = "&#10003; Synced";
-        if (typeof showAndroidToast === "function") showAndroidToast("Analysis synced to Saved Games History!");
-        setTimeout(function () {
-          syncBtn.classList.remove("synced");
-          syncBtn.innerHTML = "&#128190; Sync";
-        }, 2500);
+        bSync.classList.add("synced");
+        bSync.innerHTML = "&#10003; Synced";
+        if (typeof showAndroidToast === "function") showAndroidToast("Report synced to Saved Games History!");
+        setTimeout(function () { bSync.classList.remove("synced"); bSync.innerHTML = "&#128190; Sync"; }, 2500);
       } catch (e) {}
     };
-    analyzeBtn.parentNode.appendChild(syncBtn);
 
-    if (!document.getElementById("jc-report-smart-pill")) {
-      var smBtn = document.createElement("button");
-      smBtn.id = "jc-report-smart-pill";
-      smBtn.type = "button";
-      function refreshSm() {
-        var isOn = true;
-        try { isOn = localStorage.getItem("jc_smart_analysis") !== "0"; } catch (e) {}
-        smBtn.classList.toggle("on", isOn);
-        smBtn.textContent = isOn ? "\u26a1 Smart: ON" : "\u26a1 Smart: OFF";
-      }
-      smBtn.onclick = function () {
-        var cur = true;
-        try { cur = localStorage.getItem("jc_smart_analysis") !== "0"; } catch (e) {}
-        try { localStorage.setItem("jc_smart_analysis", cur ? "0" : "1"); } catch (e) {}
-        var chk = document.getElementById("smart-analysis-toggle");
-        if (chk) { chk.checked = !cur; chk.dispatchEvent(new Event("change")); }
-        refreshSm();
-      };
-      refreshSm();
-      analyzeBtn.parentNode.appendChild(smBtn);
-    }
+    bar.appendChild(bQuick);
+    bar.appendChild(bDeep);
+    bar.appendChild(bSmart);
+    bar.appendChild(bSync);
+    graphCv.parentNode.insertBefore(bar, graphCv);
   }
 
-  function bootV23() {
-    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV23Wrap) {
+  function bootV24() {
+    mountChessisReportBar();
+
+    // Route all auto-scans & manual Analyze button clicks through our blazing-fast batched runner!
+    if (typeof window.runFullPgnStockfishScan === "function" && !window.runFullPgnStockfishScan._jcV24Fast) {
+      window.runFullPgnStockfishScan = function (opts) {
+        opts = opts || {};
+        var depthSel = document.getElementById("kundli-depth-select") || document.getElementById("jc-depth-select");
+        var selVal = depthSel ? parseInt(depthSel.value, 10) : 0;
+        var useMode = opts.autoSilent ? "quick" : (selVal >= 14 ? "deep" : "quick");
+        var useDepth = opts.autoSilent ? 12 : (opts.depth || selVal || (useMode === "deep" ? 16 : 14));
+        window.jcRunFastBatchedAnalysis({ mode: useMode, depth: useDepth });
+      };
+      window.runFullPgnStockfishScan._jcV24Fast = true;
+    }
+
+    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV24Pills) {
       var origFin = window.jcFinishGameOverOdometer;
       window.jcFinishGameOverOdometer = function (summary) {
         window.lastKundliSummary = summary;
@@ -10084,38 +10108,26 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         setTimeout(function () { applyNonZeroGameOverPills(summary); }, 60);
         return r;
       };
-      window.jcFinishGameOverOdometer._jcV23Wrap = true;
+      window.jcFinishGameOverOdometer._jcV24Pills = true;
     }
 
-    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV23Track) {
+    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV24Track) {
       var origApply = window.applyKundliClassifierSummary;
       window.applyKundliClassifierSummary = function (summary) {
         window.lastKundliSummary = summary;
-        var r = origApply.apply(this, arguments);
-        try { drawSmoothChessComGraph("kundli-eval-graph"); } catch (e) {}
-        return r;
+        return origApply.apply(this, arguments);
       };
-      window.applyKundliClassifierSummary._jcV23Track = true;
+      window.applyKundliClassifierSummary._jcV24Track = true;
     }
 
-    if (typeof window.renderChessComGraphOnCanvas === "function" && !window.renderChessComGraphOnCanvas._jcV23Smooth) {
-      var origG = window.renderChessComGraphOnCanvas;
-      window.renderChessComGraphOnCanvas = function (canvasId) {
-        var r = origG.apply(this, arguments);
-        try { drawSmoothChessComGraph(canvasId); } catch (e) {}
-        return r;
-      };
-      window.renderChessComGraphOnCanvas._jcV23Smooth = true;
-    }
-
-    setInterval(injectReportSyncControls, 700);
+    setInterval(mountChessisReportBar, 700);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV23);
-  else bootV23();
-  window.addEventListener("load", bootV23);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV24);
+  else bootV24();
+  window.addEventListener("load", bootV24);
 })();
 </script>
-<!-- END_JC_V23_FINAL_MASTER_POLISH -->
+<!-- END_JC_V24_CHESSIS_SPEED_AND_ORIGINAL_GRAPH -->
 </body>
 </html>
