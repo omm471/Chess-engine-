@@ -10819,7 +10819,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       for (var n = 0; n < ch; n++) { var d = b.getChannelData(n); for (var i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, fade); }
       return b;
     };
-    return (window._jcFxBuf = { rate: ac.sampleRate, noise: make(1, 2, 0), hall: make(2, 1.8, 3) });
+    return (window._jcFxBuf = { rate: ac.sampleRate, noise: make(1, 2, 0), hall: null });
   }
 
   // Air and sub riser, a breath of silence, a deep warm boom with a glass tick, then crystal arpeggio and synth swell.
@@ -10857,8 +10857,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         var n = ac.createStereoPanner(); n.pan.value = p; n.connect(to); return n;
       };
       // space: hall reverb and a clean ping-pong echo
-      var hall = ac.createConvolver(), wet = ac.createGain(), send = ac.createGain(), dl = ac.createDelay(1), dr = ac.createDelay(1), fb = ac.createGain();
-      hall.buffer = bufs.hall; wet.gain.value = 0.5; hall.connect(wet); wet.connect(out);
+      var hall = ac.createGain(), wet = ac.createGain(), send = ac.createGain(), dl = ac.createDelay(1), dr = ac.createDelay(1), fb = ac.createGain();
+      hall.gain.value = 0.22; wet.gain.value = 0.25; hall.connect(send); hall.connect(wet); wet.connect(out);
       send.gain.value = 0.26; dl.delayTime.value = 0.17; dr.delayTime.value = 0.13; fb.gain.value = 0.32;
       send.connect(dl); dl.connect(dr); dr.connect(fb); fb.connect(dl); dl.connect(pan(-0.8, out)); dr.connect(pan(0.8, out));
 
@@ -10876,7 +10876,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
       // IMPACT
       var warm = ac.createWaveShaper(), low = ac.createGain(), env = ac.createGain();
-      warm.curve = curve(function (x) { return Math.tanh(1.7 * x) / Math.tanh(1.7); }); warm.oversample = "4x";
+      warm.curve = curve(function (x) { return Math.tanh(1.7 * x) / Math.tanh(1.7); }); warm.oversample = "none";
       low.gain.value = 0.7; warm.connect(low); low.connect(out); env.connect(warm);
       env.gain.setValueAtTime(0.0001, h); env.gain.exponentialRampToValueAtTime(1, h + 0.008);
       env.gain.setValueAtTime(1, h + 0.16); env.gain.exponentialRampToValueAtTime(0.001, h + 1.5);
@@ -10895,8 +10895,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       pad.frequency.exponentialRampToValueAtTime(3000, ch + 0.55);
       pad.frequency.exponentialRampToValueAtTime(900, ch + 2.3);
       var body = vol(out, ch, 0.07, 0.38, ch + 2.3); pad.connect(body); body.connect(hall);
-      [146.83, 220, 293.66, 369.99, 440, 659.26].forEach(function (f) {
-        [-7, 7].forEach(function (cents) { osc("sawtooth", f, f, ch, ch + 2.3, pan(cents / 10, pad)).detune.value = cents; });
+      [146.83, 293.66, 369.99, 440].forEach(function (f, idx) {
+        osc("triangle", f, f, ch, ch + 1.8, pan(idx % 2 ? 0.5 : -0.5, pad));
       });
       osc("sine", 73.42, 73.42, ch, ch + 1.8, vol(out, ch, 0.12, 0.3, ch + 1.8));
       [1174.66, 1479.98, 1760, 2349.32, 2637.02, 2959.96, 3520].forEach(function (f, n) {
@@ -11347,19 +11347,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
   .jc-pgn-tab-btn.primary { background: #263d1b; border-color: #81b64c; color: #d3f7ad; }
 
-  #jc-board-pgn-banner {
-    display: none; align-items: center; justify-content: space-between; gap: 6px;
-    background: #172729; border: 1px solid #1baca6; border-radius: 8px;
-    padding: 5px 9px; margin: 3px 0 5px 0; width: 100%; box-sizing: border-box;
-  }
-  #jc-board-pgn-banner.active { display: flex; }
-  #jc-board-pgn-banner span { font-size: 11px; font-weight: 800; color: #8af5ef; }
-  #jc-board-pgn-banner .jc-bp-btns { display: flex; gap: 5px; }
-  #jc-board-pgn-banner button {
-    border-radius: 5px; padding: 3px 7px; font-size: 10.5px; font-weight: 800; cursor: pointer;
-    border: 1px solid #3f6f6d; background: #21383a; color: #e8fffe;
-  }
-  #jc-board-pgn-banner button.ret { background: #2b451d; border-color: #81b64c; color: #d5f9ae; }
+  
 </style>
 
 <div id="jc-pgn-import-modal" class="modal" role="dialog" aria-label="Import and Analyze PGN">
@@ -11620,6 +11608,14 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var km = document.getElementById("kundli-modal");
     if (km) {
       var titleEl = km.querySelector("h2, h3, .modal-title");
+      if (!titleEl) {
+        var cands = km.querySelectorAll("div, span");
+        for (var ti = 0; ti < cands.length; ti++) {
+          if (cands[ti].children.length === 0 && /Game Report|Imported PGN Report/i.test(cands[ti].textContent || "")) {
+            titleEl = cands[ti]; break;
+          }
+        }
+      }
       if (titleEl && !titleEl.getAttribute("data-jc-orig-title")) {
         titleEl.setAttribute("data-jc-orig-title", titleEl.textContent.trim());
       }
@@ -11641,23 +11637,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (strip) strip.classList.toggle("active", on);
     }
 
-    var bBanner = document.getElementById("jc-board-pgn-banner");
-    if (!bBanner) {
-      var boardEl = document.getElementById("board");
-      if (boardEl && boardEl.parentNode) {
-        bBanner = document.createElement("div");
-        bBanner.id = "jc-board-pgn-banner";
-        bBanner.innerHTML =
-          '<span>&#128229; Reviewing Imported PGN</span>' +
-          '<div class="jc-bp-btns">' +
-            '<button type="button" onclick="if(window.openDeepReport) window.openDeepReport();">PGN Report</button>' +
-            '<button type="button" onclick="window.jcOpenPgnImportModal();">New PGN</button>' +
-            '<button type="button" class="ret" onclick="window.jcReturnToMainBoardGame();">&#8617; My Game</button>' +
-          '</div>';
-        boardEl.parentNode.insertBefore(bBanner, boardEl);
-      }
-    }
-    if (bBanner) bBanner.classList.toggle("active", on);
+    var oldB = document.getElementById("jc-board-pgn-banner"); if (oldB && oldB.parentNode) oldB.parentNode.removeChild(oldB);
   }
 
   function isSmartAnalysisOn() {
@@ -11678,6 +11658,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   function abortOldScanCleanly() {
+    _v34ScanAborted = true;
     window.__jcScanToken = (window.__jcScanToken || 0) + 1;
     window._jcScanInProgress = false;
     window._jcGameOverAwaitScan = false;
@@ -11693,11 +11674,18 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   var _v33LastAutoSyncedSig = "";
+  var _v34ScanAborted = false;
   function triggerAutomaticVaultSync(summary) {
     try {
       if (!summary || !summary.white || !summary.black) return;
-      if (window._jcScanInProgress) return;
+      if (window._jcScanInProgress || _v34ScanAborted) return;
       if (!Array.isArray(window.gameHistory) || window.gameHistory.length < 3) return;
+      var _totM = window.gameHistory.length - 1, _anM = 0;
+      for (var _mi = 1; _mi < window.gameHistory.length; _mi++) {
+        var _mr = window.gameHistory[_mi];
+        if (_mr && ((_mr.evalDepth && _mr.evalDepth >= 6) || (_mr.bestMoveUci && _mr.bestMoveUci.length >= 4) || _mr.in_book)) _anM++;
+      }
+      if (_anM < Math.max(2, Math.floor(_totM * 0.85))) return;
       var wAcc = Number(summary.white.accuracy || 0), bAcc = Number(summary.black.accuracy || 0);
       var wCpl = Number(summary.white.acpl || summary.white.avg_cpl || 0), bCpl = Number(summary.black.acpl || summary.black.avg_cpl || 0);
       if (window.gameHistory.length > 7 && wAcc >= 99.9 && bAcc >= 99.9 && wCpl === 0 && bCpl === 0) return;
@@ -11841,6 +11829,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var origScan = window.runFullPgnStockfishScan;
       window.runFullPgnStockfishScan = function (opts) {
         abortOldScanCleanly();
+        _v34ScanAborted = false;
         _v33LastAutoSyncedSig = "";
         try {
           if (Array.isArray(window.gameHistory) && window.gameHistory.length > 1) {
