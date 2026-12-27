@@ -7937,20 +7937,24 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
   #jcx {
     display: none; position: fixed; left: 0; right: 0; bottom: 0;
-    max-height: 48vh; overflow-y: auto; overscroll-behavior: contain;
+    max-height: 44vh; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; touch-action: pan-y;
     z-index: 99999; background: #211f1c; color: #eceae4;
     border-top: 3px solid #81b64c; border-radius: 16px 16px 0 0;
-    padding: 12px 14px 16px 14px; font-size: 13px; line-height: 1.5;
+    padding: 10px 14px 16px 14px; font-size: 13px; line-height: 1.5;
     box-shadow: 0 -12px 34px rgba(0, 0, 0, 0.82); box-sizing: border-box;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  #jcx.jc-jcx-peek { max-height: 54px !important; overflow: hidden !important; }
-  #jcx.jc-jcx-tall { max-height: 78vh !important; }
+  #jcx.jc-jcx-peek { max-height: 52px !important; overflow: hidden !important; }
+  #jcx.jc-jcx-tall { max-height: 76vh !important; }
   @media (min-width: 800px) {
-    #jcx { left: auto; right: 16px; bottom: 16px; width: 420px; max-height: 78vh; border-radius: 14px; border: 1px solid #45413b; border-top: 3px solid #81b64c; }
+    #jcx {
+      left: auto; right: 16px; bottom: 16px; width: 420px; max-height: 78vh;
+      border-radius: 14px; border: 1px solid #45413b; border-top: 3px solid #81b64c;
+    }
   }
   .jcx-topbar {
-    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
     padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #35332f;
   }
   #jcx button {
@@ -7958,6 +7962,18 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     border-radius: 6px; padding: 5px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer;
   }
   #jcx button.on { background: #81b64c; border-color: #95cc5d; color: #12170e; }
+  .jcx-demo-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+  .jcx-play-btn {
+    flex: 1; min-width: 120px; padding: 8px 10px !important; font-size: 12px !important;
+    font-weight: 800 !important; border-radius: 8px !important; text-align: center;
+  }
+  .jcx-play-bad { background: #4a2121 !important; border-color: #d9534f !important; color: #ffd4d4 !important; }
+  .jcx-play-good { background: #263d1b !important; border-color: #81b64c !important; color: #d4f7ae !important; }
+  .jcx-play-reset { background: #2a2d34 !important; border-color: #5c9ded !important; color: #b7d8ff !important; flex: 0 0 auto !important; }
+  .jcx-live-banner {
+    display: none; background: #161c24; border: 1px solid #3f6a9e; border-left: 4px solid #5c9ded;
+    border-radius: 8px; padding: 7px 10px; margin-bottom: 9px; font-size: 12px; color: #dcecff; font-weight: 700;
+  }
   .jcx-meta-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .jcx-pill {
     font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 99px;
@@ -7966,7 +7982,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   .jcx-pill.eval-pill { border-color: #5c9ded; color: #9ecbff; }
   .jcx-pill.loss-pill { border-color: #e05252; color: #ff9a9a; background: #331c1c; }
   .jcx-pill.gain-pill { border-color: #81b64c; color: #b7f07c; background: #1e2d17; }
-  .jcx-head { font-size: 16px; font-weight: 900; color: #fff; margin: 2px 0 10px 0; line-height: 1.28; }
+  .jcx-head { font-size: 15.5px; font-weight: 900; color: #fff; margin: 2px 0 9px 0; line-height: 1.28; }
   .jcx-sec {
     background: #181714; border: 1px solid #33302c; border-radius: 10px;
     padding: 10px 11px; margin-bottom: 9px; text-align: left;
@@ -7988,12 +8004,16 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   .jcx-rule-lbl { font-size: 10.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.6px; color: #f0c15c; margin-bottom: 3px; }
   .jcx-rule-txt { font-size: 12.2px; color: #f5e6bd; font-weight: 600; line-height: 1.44; }
   .jcx-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
-  .jcx-chip-note { font-size: 12px; color: #c7f09a; background: #151412; border-radius: 6px; padding: 6px 8px; margin-top: 4px; }
+  .jcx-chip-active { background: #81b64c !important; color: #111 !important; border-color: #a6e36b !important; }
+  .jcx-chip-active-bad { background: #d9534f !important; color: #fff !important; border-color: #ff8e8e !important; }
 </style>
 <div id="jcx" role="dialog" aria-label="Coach Book Explanation"></div>
 <script>
 (function () {
   var box = document.getElementById("jcx"), data = null, open = false, req = 0;
+  var previewBackup = null;
+  var autoTimer = null;
+
   function lang() { try { return localStorage.getItem("jc_coach_lang") === "hinglish" ? "hinglish" : "en"; } catch (e) { return "en"; } }
   function el(tag, text, parent, cls) {
     var n = document.createElement(tag);
@@ -8002,30 +8022,118 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     (parent || box).appendChild(n);
     return n;
   }
-  function mkBtn(text, fn, parent) {
-    var b = el("button", text, parent);
+  function mkBtn(text, fn, parent, cls) {
+    var b = el("button", text, parent, cls);
     b.type = "button";
     b.onclick = fn;
     return b;
   }
-  function drawStepArrow(s, isBad) {
-    if (window.clearArrows) window.clearArrows();
-    if (window.drawArrow) window.drawArrow(s.from, s.to, isBad ? "rgba(224,82,82,0.92)" : "rgba(129,182,76,0.94)");
+  function stopAutoPlay() {
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
   }
-  function buildLineCompare(title, list, isBad, host) {
+
+  function ensurePreviewBackup() {
+    if (previewBackup) return true;
+    if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || typeof historyIndex !== "number") return false;
+    var rec = gameHistory[historyIndex];
+    if (!rec) return false;
+    previewBackup = {
+      idx: historyIndex,
+      fen: rec.fen,
+      move: rec.move,
+      boardFen: (typeof game !== "undefined" && game && game.fen) ? game.fen() : rec.fen
+    };
+    return true;
+  }
+
+  function restoreRealBoard() {
+    stopAutoPlay();
+    if (previewBackup && typeof gameHistory !== "undefined" && gameHistory[previewBackup.idx]) {
+      gameHistory[previewBackup.idx].fen = previewBackup.fen;
+      gameHistory[previewBackup.idx].move = previewBackup.move;
+      try { if (typeof game !== "undefined" && game && game.load) game.load(previewBackup.boardFen); } catch (e) {}
+      previewBackup = null;
+      if (typeof window.renderBoard === "function") window.renderBoard();
+    }
+    if (typeof window.clearArrows === "function") window.clearArrows();
+    var banner = document.getElementById("jcx-live-banner");
+    if (banner) banner.style.display = "none";
+  }
+
+  function showStepOnRealBoard(stepsList, stepIdx, isBad, lineKind) {
+    if (!stepsList || stepIdx < 0 || stepIdx >= stepsList.length) return;
+    if (!ensurePreviewBackup()) return;
+    var s = stepsList[stepIdx];
+
+    gameHistory[previewBackup.idx].fen = s.fen_after;
+    gameHistory[previewBackup.idx].move = { from: s.from, to: s.to };
+    try { if (typeof game !== "undefined" && game && game.load) game.load(s.fen_after); } catch (e) {}
+    if (typeof window.renderBoard === "function") window.renderBoard();
+
+    if (typeof window.clearArrows === "function") window.clearArrows();
+    if (typeof window.drawArrow === "function") {
+      var mainCol = isBad
+        ? (s.is_user ? "rgba(240, 193, 92, 0.92)" : "rgba(224, 82, 82, 0.95)")
+        : (s.is_user ? "rgba(129, 182, 76, 0.95)" : "rgba(92, 157, 237, 0.92)");
+      window.drawArrow(s.from, s.to, mainCol);
+      if (stepIdx + 1 < stepsList.length) {
+        var nxt = stepsList[stepIdx + 1];
+        window.drawArrow(nxt.from, nxt.to, isBad ? "rgba(224, 82, 82, 0.55)" : "rgba(240, 193, 92, 0.55)");
+      }
+      if (Array.isArray(s.threat_arrows)) {
+        s.threat_arrows.forEach(function (ar) {
+          if (ar && ar.from && ar.to) window.drawArrow(ar.from, ar.to, ar.color || "rgba(224, 82, 82, 0.78)");
+        });
+      }
+    }
+    try {
+      if (typeof window.playSnd === "function") {
+        window.playSnd(String(s.san || "").indexOf("x") !== -1 ? "capture" : "move");
+      }
+    } catch (e) {}
+
+    var banner = document.getElementById("jcx-live-banner");
+    if (banner) {
+      banner.style.display = "block";
+      banner.textContent = "Board Preview (" + (stepIdx + 1) + "/" + stepsList.length + "): " + s[lang()];
+    }
+    box.querySelectorAll("[data-jcx-chip]").forEach(function (btnEl) {
+      btnEl.classList.remove("jcx-chip-active", "jcx-chip-active-bad");
+      if (btnEl.getAttribute("data-jcx-kind") === lineKind && Number(btnEl.getAttribute("data-jcx-idx")) === stepIdx) {
+        btnEl.classList.add(isBad ? "jcx-chip-active-bad" : "jcx-chip-active");
+      }
+    });
+  }
+
+  function startVisualAutoPlay(stepsList, isBad, lineKind) {
+    if (!stepsList || !stepsList.length) return;
+    stopAutoPlay();
+    box.classList.remove("jc-jcx-tall", "jc-jcx-peek");
+    var stepPos = 0;
+    showStepOnRealBoard(stepsList, 0, isBad, lineKind);
+    if (stepsList.length <= 1) return;
+    autoTimer = setInterval(function () {
+      stepPos++;
+      if (stepPos >= stepsList.length) { stopAutoPlay(); return; }
+      showStepOnRealBoard(stepsList, stepPos, isBad, lineKind);
+    }, 1450);
+  }
+
+  function buildLineChips(title, list, isBad, lineKind, host) {
     if (!list || !list.length) return;
     el("div", title, host, "jcx-sec-title");
     var row = el("div", "", host, "jcx-chips");
-    var note = el("div", "", host, "jcx-chip-note");
-    note.style.display = "none";
     list.forEach(function (s, idx) {
-      mkBtn((idx + 1) + ". " + s.san, function () {
-        drawStepArrow(s, isBad);
-        note.style.display = "block";
-        note.textContent = s[lang()];
+      var b = mkBtn((idx + 1) + ". " + s.san, function () {
+        stopAutoPlay();
+        showStepOnRealBoard(list, idx, isBad, lineKind);
       }, row);
+      b.setAttribute("data-jcx-chip", "1");
+      b.setAttribute("data-jcx-kind", lineKind);
+      b.setAttribute("data-jcx-idx", String(idx));
     });
   }
+
   function render(msg) {
     box.innerHTML = "";
     box.style.display = "block";
@@ -8050,9 +8158,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }, top);
     var closeBtn = mkBtn("Close", function () {
       open = false;
+      restoreRealBoard();
       box.classList.remove("jc-jcx-peek", "jc-jcx-tall");
       box.style.display = "none";
-      if (window.clearArrows) window.clearArrows();
     }, top);
     closeBtn.style.marginLeft = "auto";
 
@@ -8060,6 +8168,36 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
     var curL = lang();
     var t = data[curL] || data.en;
+
+    var demoBar = el("div", "", box, "jcx-demo-bar");
+    if (!data.is_best && data.played_steps && data.played_steps.length) {
+      mkBtn(
+        curL === "hinglish" ? ("\u25b6 Board Par Dekho: " + data.played_san) : ("\u25b6 Watch " + data.played_san + " Line"),
+        function () { startVisualAutoPlay(data.played_steps, true, "played"); },
+        demoBar,
+        "jcx-play-btn jcx-play-bad"
+      );
+    }
+    if (data.best_steps && data.best_steps.length) {
+      mkBtn(
+        curL === "hinglish" ? ("\u25b6 Best Plan Dekho: " + data.best_san) : ("\u25b6 Watch Best: " + data.best_san),
+        function () { startVisualAutoPlay(data.best_steps, false, "best"); },
+        demoBar,
+        "jcx-play-btn jcx-play-good"
+      );
+    }
+    mkBtn("\u21a9 Reset", function () { restoreRealBoard(); }, demoBar, "jcx-play-btn jcx-play-reset");
+
+    var liveBanner = el("div", "", box, "jcx-live-banner");
+    liveBanner.id = "jcx-live-banner";
+
+    var chipsBox = el("div", "", box, "jcx-sec tone-info");
+    if (!data.is_best && data.played_steps && data.played_steps.length) {
+      buildLineChips("Played Line (" + data.played_san + "):", data.played_steps, true, "played", chipsBox);
+    }
+    if (data.best_steps && data.best_steps.length) {
+      buildLineChips("Best Line (" + data.best_san + "):", data.best_steps, false, "best", chipsBox);
+    }
 
     var pills = el("div", "", box, "jcx-meta-bar");
     el("span", t.badge_tag, pills, "jcx-pill");
@@ -8097,39 +8235,44 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       el("div", t.tip_title || "Coach Tip", rBox, "jcx-rule-lbl");
       el("div", t.key_takeaway, rBox, "jcx-rule-txt");
     }
-
-    var det = el("details", "", box);
-    det.style.marginTop = "6px";
-    var sum = el("summary", curL === "hinglish" ? "Board Par Moves & Arrows Dekho (Tap Any Move)" : "Interactive Moves & Arrows (Tap Any Move)", det);
-    sum.style.cssText = "cursor:pointer;font-weight:800;font-size:12px;color:#9ecbff;padding:6px 2px;";
-    var cmpWrap = el("div", "", det);
-    cmpWrap.style.paddingTop = "6px";
-    buildLineCompare("Stockfish Best Line: " + data.best_san, data.best_steps, false, cmpWrap);
-    if (!data.is_best) {
-      buildLineCompare("Played Line: " + data.played_san, data.played_steps, true, cmpWrap);
-    }
   }
 
   function explain() {
+    restoreRealBoard();
     var rec = gameHistory[historyIndex], prev = gameHistory[historyIndex - 1], m = rec && rec.moveObj;
     var fen = m && (m.before || (prev && prev.fen));
     open = true; data = null;
     box.classList.remove("jc-jcx-peek");
     if (!fen) { render("Could not read the position before this move."); return; }
     var id = ++req, x = new XMLHttpRequest();
-    render("Coach is analyzing the position & calculating the full line...");
+    render("Coach is analyzing the position & preparing board walkthrough...");
     x.open("POST", "/api/coach/explain_why");
     x.setRequestHeader("Content-Type", "application/json");
     x.onload = function () {
       if (id !== req || !open) return;
       var r;
       try { r = JSON.parse(x.responseText); } catch (e) { r = { error: "Server error. Check Termux log." }; }
-      if (r.ok) data = r;
-      render(r.error);
+      if (r.ok) {
+        data = r;
+        render(null);
+        if (!data.is_best && data.played_steps && data.played_steps.length >= 2) {
+          setTimeout(function () { if (open && data === r) startVisualAutoPlay(data.played_steps, true, "played"); }, 350);
+        } else if (data.best_steps && data.best_steps.length >= 2) {
+          setTimeout(function () { if (open && data === r) startVisualAutoPlay(data.best_steps, false, "best"); }, 350);
+        }
+      } else {
+        render(r.error);
+      }
     };
     x.onerror = function () { if (id === req && open) render("Server is not reachable. Restart app.py."); };
     x.send(JSON.stringify({ fen: fen, uci: m.from + m.to + (m.promotion || "") }));
   }
+
+  document.addEventListener("click", function (ev) {
+    if (!previewBackup) return;
+    var t = ev.target && ev.target.closest ? ev.target.closest(".nav-btn, .d-move-chip, #btn-new-game") : null;
+    if (t) restoreRealBoard();
+  }, true);
 
   var bubble = document.getElementById("coach-bubble");
   function addBtn() {
@@ -8140,6 +8283,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   if (bubble) {
     new MutationObserver(addBtn).observe(bubble, { childList: true, attributes: true });
     addBtn();
+  }
+  if (box) {
+    box.addEventListener("touchmove", function (e) { e.stopPropagation(); }, { passive: true });
   }
 })();
 </script>
@@ -8858,19 +9004,19 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
 
 
-<!-- JC_V17_SCROLL_GRAPH_GAMEOVER_POLISH -->
-<style id="jc-v17-css">
-  html.jc-sidebar-lock, body.jc-sidebar-lock {
-    overflow: hidden !important;
-    overscroll-behavior: none !important;
-  }
-  .sidebar-drawer {
-    overscroll-behavior: contain !important;
-    -webkit-overflow-scrolling: touch !important;
-    overflow-y: auto !important;
+
+
+<!-- JC_V18_SIDEBAR_AND_GAMEOVER -->
+<style id="jc-v18-css">
+  body.jc-sidebar-lock { overflow: hidden !important; overscroll-behavior: none !important; }
+  #chess-sidebar-drawer.sidebar-drawer {
+    position: fixed !important; top: 0 !important; bottom: 0 !important; left: 0 !important;
+    height: auto !important; max-height: 100% !important; padding-bottom: 56px !important;
+    overflow-y: scroll !important; overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important; overscroll-behavior: contain !important;
     touch-action: pan-y !important;
   }
-  .sidebar-drawer * { touch-action: pan-y !important; }
+  #chess-sidebar-drawer.sidebar-drawer * { touch-action: pan-y !important; }
   .sidebar-backdrop { touch-action: none !important; }
 
   .jc-prof-presets {
@@ -8894,12 +9040,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   .jc-cc-circle-badge svg { width: 13px; height: 13px; display: block; }
   .jc-go-mpill-top { height: 24px !important; gap: 6px !important; }
 </style>
-<script id="jc-v17-js">
+<script id="jc-v18-js">
 (function () {
   function syncSidebarScrollLock() {
     var dr = document.getElementById("chess-sidebar-drawer");
     var isOpen = !!(dr && dr.classList.contains("open"));
-    document.documentElement.classList.toggle("jc-sidebar-lock", isOpen);
     if (document.body) document.body.classList.toggle("jc-sidebar-lock", isOpen);
   }
 
@@ -8927,11 +9072,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var k = (cur.classification && cur.classification.key) || "";
       if (k === "blunder") swing += 25;
       else if (k === "mistake" || k === "miss") swing += 12;
-      if (swing > bestSwing) {
-        bestSwing = swing;
-        bestRec = cur;
-        bestMoveNo = Math.ceil(i / 2);
-      }
+      if (swing > bestSwing) { bestSwing = swing; bestRec = cur; bestMoveNo = Math.ceil(i / 2); }
     }
     if (!bestRec || bestSwing < 10) return null;
     return {
@@ -8940,7 +9081,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     };
   }
 
-  function pickSmart3PillsV17(c) {
+  function pickSmart3PillsV18(c) {
     var p1 = (c.brilliant || 0) > 0
       ? { key: "brilliant", lbl: "Brilliant", col: "#1baca6", n: c.brilliant }
       : ((c.great || 0) > 0
@@ -8977,23 +9118,22 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (!isHuman) {
       var winName = (winner === "w") ? wName : (winner === "b" ? bName : "");
       var loseName = (winner === "w") ? bName : (winner === "b" ? wName : "");
-      if (winner === "draw") return "A well-contested " + totalMoves + "-move battle! Neither side cracked under pressure - inspect the sharpest moments in Game Review.";
+      if (winner === "draw") return "A well-contested " + totalMoves + "-move battle! Neither side cracked under pressure - tap Game Review to see the sharpest ideas.";
       if (totBril > 0) return "Fireworks on the board! " + winName + " unleashed a brilliant tactical strike and broke right through " + loseName + "'s defense.";
-      if (tp && (tp.key === "blunder" || tp.key === "mistake" || tp.key === "miss")) return "A tense battle until " + tp.moveStr + " opened the door - " + winName + " seized control of the attack and converted cleanly!";
-      if ((winner === "w" && wErr === 0) || (winner === "b" && bErr === 0)) return "Surgical, mistake-free chess from " + winName + "! Steadily squeezed " + loseName + " across " + totalMoves + " moves with relentless pressure.";
-      return "Sharp " + totalMoves + "-move clash! " + winName + " navigated the middlegame cleaner and turned the initiative into victory.";
+      if (tp && (tp.key === "blunder" || tp.key === "mistake" || tp.key === "miss")) return "A tense battle until " + tp.moveStr + " opened the door - " + winName + " seized the attack and converted cleanly!";
+      if ((winner === "w" && wErr === 0) || (winner === "b" && bErr === 0)) return "Surgical, mistake-free chess from " + winName + "! Steadily outplayed " + loseName + " across " + totalMoves + " moves.";
+      return "Sharp " + totalMoves + "-move clash! " + winName + " handled the middlegame cleaner and converted the initiative into checkmate.";
     }
-
     var myC = (pCol === "w") ? wC : bC;
-    if (winner === "draw") return tp ? ("A hard-fought draw! The biggest moment came around " + tp.moveStr + " - check Game Review to see where a win was hiding.") : "Solid, balanced fight from start to finish! Open Game Review to spot subtle chances.";
+    if (winner === "draw") return tp ? ("A hard-fought draw! The biggest swing came around " + tp.moveStr + " - check Game Review for hidden wins.") : "Solid, balanced fight from start to finish! Tap Game Review to inspect the key plans.";
     if (winner === pCol) {
-      if ((myC.brilliant || 0) > 0) return "What a masterpiece! You spotted a brilliant tactic and closed out the attack with total confidence.";
-      if ((myC.blunder || 0) === 0 && (myC.mistake || 0) === 0) return "Clean, composed chess! You kept the pressure on without a single major slip and converted smoothly.";
-      return tp ? ("Nice victory! You seized control around " + tp.moveStr + " and carried the attack home - review the key swings inside!") : "Well played! You found the active plan and converted your advantage cleanly.";
+      if ((myC.brilliant || 0) > 0) return "What a masterpiece! You spotted a brilliant tactic and closed out the attack with confidence.";
+      if ((myC.blunder || 0) === 0 && (myC.mistake || 0) === 0) return "Clean, composed chess! You kept the pressure on without a single major mistake and converted smoothly.";
+      return tp ? ("Nice victory! You took control around " + tp.moveStr + " and carried the attack home!") : "Well played! You found the active plan and turned your edge into a clean win.";
     }
     if ((myC.blunder || 0) > 0 && tp) return "You were fighting well until " + tp.moveStr + " shifted the momentum. Open Game Review to see the exact fix!";
     if ((myC.mistake || 0) > 0) return "Close battle! Just one or two tricky middlegame moments gave away the initiative - let's inspect them together.";
-    return "Tough opponent today - you held your own well, and the exact turning point is waiting inside Game Review!";
+    return "Tough opponent today - you played solidly, and the exact turning point is waiting inside Game Review!";
   }
 
   function renderPillSvg(p) {
@@ -9040,39 +9180,41 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
           book: winC.book || 0
         };
       }
-      var pills = pickSmart3PillsV17(countsObj);
+      var pills = pickSmart3PillsV18(countsObj);
       grid.innerHTML = renderPillSvg(pills[0]) + renderPillSvg(pills[1]) + renderPillSvg(pills[2]);
     }
   }
 
-  function bootV17() {
+  function bootV18() {
     var dr = document.getElementById("chess-sidebar-drawer");
-    if (dr && !dr.getAttribute("data-jc-v17-lock")) {
-      dr.setAttribute("data-jc-v17-lock", "1");
+    if (dr && !dr.getAttribute("data-jc-v18-scroll")) {
+      dr.setAttribute("data-jc-v18-scroll", "1");
+      dr.addEventListener("touchstart", function (e) { e.stopPropagation(); }, { passive: true });
+      dr.addEventListener("touchmove", function (e) { e.stopPropagation(); }, { passive: true });
       new MutationObserver(syncSidebarScrollLock).observe(dr, { attributes: true, attributeFilter: ["class"] });
     }
     var bd = document.getElementById("sidebar-backdrop");
-    if (bd && !bd.getAttribute("data-jc-v17-touch")) {
-      bd.setAttribute("data-jc-v17-touch", "1");
+    if (bd && !bd.getAttribute("data-jc-v18-touch")) {
+      bd.setAttribute("data-jc-v18-touch", "1");
       bd.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
     }
-    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV17Wrap) {
+    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV18Wrap) {
       var origFin = window.jcFinishGameOverOdometer;
       window.jcFinishGameOverOdometer = function (summary) {
         var r = origFin.apply(this, arguments);
         setTimeout(function () { patchGameOverAfterFinish(summary); }, 25);
         return r;
       };
-      window.jcFinishGameOverOdometer._jcV17Wrap = true;
+      window.jcFinishGameOverOdometer._jcV18Wrap = true;
     }
     setInterval(syncSidebarScrollLock, 400);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV17);
-  else bootV17();
-  window.addEventListener("load", bootV17);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV18);
+  else bootV18();
+  window.addEventListener("load", bootV18);
 })();
 </script>
-<!-- END_JC_V17_SCROLL_GRAPH_GAMEOVER_POLISH -->
+<!-- END_JC_V18_SIDEBAR_AND_GAMEOVER -->
 </body>
 </html>
