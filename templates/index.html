@@ -9827,13 +9827,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 50%;
     background: radial-gradient(circle at 32% 28%, #48fff6, #1baca6 62%, #0c6e6a);
     color: #fff; font-family: Arial, system-ui, sans-serif; font-weight: 900; letter-spacing: -0.5px;
-    border: 1.5px solid #fff; box-shadow: 0 0 18px #48fff6, 0 3px 10px rgba(0,0,0,.65);
+    border: none; box-shadow: 0 0 18px #48fff6, 0 3px 10px rgba(0,0,0,.65);
     animation: jcBrilBadge .55s cubic-bezier(.2,1.7,.35,1) both;
   }
-  .jc-bril-badge-pop::after {
-    content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid #48fff6;
-    animation: jcBrilHalo .8s ease-out .15s 2 both;
-  }
+  .jc-bril-badge-pop::after { display: none; }
   @keyframes jcBrilBadge {
     from { transform: translate(-50%,-50%) scale(0) rotate(-45deg); }
     to   { transform: translate(-50%,-50%) scale(1) rotate(0deg); }
@@ -9920,7 +9917,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         var r = window.gameHistory[i];
         if (r && ((r.evalDepth && r.evalDepth >= 6) || (r.bestMoveUci && r.bestMoveUci.length >= 4) || r.in_book)) analyzed++;
       }
-      var hasCpl = (Number(summary.white.avg_cpl || 0) > 0 || Number(summary.black.avg_cpl || 0) > 0);
+            var wAcc = Number(summary.white.accuracy || 0), bAcc = Number(summary.black.accuracy || 0);
+      var wCpl = Number(summary.white.acpl || summary.white.avg_cpl || 0), bCpl = Number(summary.black.acpl || summary.black.avg_cpl || 0);
+      if (total >= 6 && wAcc >= 99.9 && bAcc >= 99.9 && wCpl === 0 && bCpl === 0) return false;
+      var hasCpl = (wCpl > 0 || bCpl > 0);
       return (analyzed >= Math.max(2, Math.floor(total * 0.65))) && (hasCpl || analyzed >= 4);
     } catch (e) { return false; }
   }
@@ -10003,6 +10003,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var cache = readFullCache();
       var saved = cache[sig];
       if (!saved || !Array.isArray(saved.moves) || saved.moves.length !== window.gameHistory.length) return false;
+      if (saved.summary && saved.summary.white && saved.summary.black && saved.moves.length > 7 && Number(saved.summary.white.accuracy) >= 99.9 && Number(saved.summary.black.accuracy) >= 99.9 && Number(saved.summary.white.acpl || 0) === 0 && Number(saved.summary.black.acpl || 0) === 0) {
+        delete cache[sig]; writeFullCache(cache); return false;
+      }
 
       _v28RestoringNow = true;
       _v28HydratedSig = sig;
@@ -10054,13 +10057,19 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   function replacePhaseGradesInReport() {
     var km = document.getElementById("kundli-modal");
     if (!km) return;
-    var nodes = km.querySelectorAll("div, span, td, p");
+    var nodes = km.querySelectorAll("div, span, td, p, b, strong");
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (el.children.length > 0) continue;
       var t = (el.textContent || "").trim();
       if (/^W:\s*(A\+|A|B\+|B|C\+|C|D|--)\s*\|\s*B:\s*(A\+|A|B\+|B|C\+|C|D|--)$/.test(t)) {
         el.textContent = t.replace(/\b(A\+|B\+|C\+|A|B|C|D)\b/g, function (m) { return GRADE_WORDS[m] || m; });
+      } else if (/^(A\+|A|B\+|B|C\+|C|D)$/.test(t)) {
+        var parTxt = (el.parentNode && el.parentNode.textContent) || "";
+        var gpTxt = (el.parentNode && el.parentNode.parentNode && el.parentNode.parentNode.textContent) || "";
+        if (/Opening|Middlegame|Endgame|W:\s|B:\s/i.test(parTxt + " " + gpTxt)) {
+          el.textContent = GRADE_WORDS[t] || t;
+        }
       }
     }
   }
@@ -10268,9 +10277,42 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     return c;
   }
 
+  
+  function isAnyBlockingModalOpen() {
+    var ids = ["kundli-modal", "vault-modal", "setup-modal", "settings-modal", "gameover-modal", "puzzle-modal", "academy-modal"];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && el.offsetParent !== null) {
+        var cs = getComputedStyle(el);
+        if (cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity || "1") > 0.05) return true;
+      }
+    }
+    var mods = document.querySelectorAll(".modal, .modal-overlay");
+    for (var j = 0; j < mods.length; j++) {
+      var m = mods[j];
+      if (m.offsetParent !== null) {
+        var mcs = getComputedStyle(m);
+        if (mcs.display !== "none" && mcs.visibility !== "hidden" && parseFloat(mcs.opacity || "1") > 0.05) return true;
+      }
+    }
+    return false;
+  }
+
+  
+  function hideCellBadges(cell, hiddenList) {
+    if (!cell || !hiddenList) return;
+    var kids = cell.querySelectorAll("[class*='badge'], [class*='icon'], [class*='mark'], .move-badge, .classification-badge, .jc-move-badge");
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i].style.visibility !== "hidden") {
+        kids[i].style.visibility = "hidden";
+        hiddenList.push(kids[i]);
+      }
+    }
+  }
+
   function playBrilliancyCinematic() {
     try {
-      if (document.body.classList.contains("jc-explain-focus") || typeof gameHistory === "undefined" ||
+      if (isAnyBlockingModalOpen() || document.body.classList.contains("jc-explain-focus") || typeof gameHistory === "undefined" ||
           !Array.isArray(gameHistory) || typeof historyIndex !== "number") { stopBrilliancyCinematic(); return; }
       var rec = gameHistory[historyIndex], cls = rec && rec.classification;
       var steppedBack = historyIndex === lastBrilIdx - 1;
@@ -10313,8 +10355,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
       var b = bril = { board: board, stage: stage, hidden: [], raf: 0, origin: board.style.transformOrigin, audio: null, fading: false };
       var hide = function (p) { if (p && piece) { p.style.visibility = "hidden"; b.hidden.push(p); } };
-      b.rehide = function () { if (!b.fading) hide(findSquarePieceElement(findSquareCell(board, toSq))); };
-      hide(piece);
+      b.rehide = function () { if (!b.fading) { var tc = findSquareCell(board, toSq); hide(findSquarePieceElement(tc)); hideCellBadges(tc, b.hidden); } };
+      hide(piece); hideCellBadges(toCell, b.hidden);
       document.body.appendChild(stage);
 
       var CHARGE = 260, FLIGHT = 900, HIT = CHARGE + FLIGHT, TOTAL = HIT + 2200, FADE = 600;
@@ -10352,7 +10394,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         if (bril !== b) return;
         var t = Math.max(0, now - t0);
         if (t >= TOTAL || !board.isConnected || Math.abs(board.offsetWidth - W0) > 2 ||
-            document.body.classList.contains("jc-explain-focus")) { stopBrilliancyCinematic(t >= TOTAL); return; }
+            isAnyBlockingModalOpen() || document.body.classList.contains("jc-explain-focus")) { stopBrilliancyCinematic(t >= TOTAL); return; }
 
         board.style.scale = ""; board.style.translate = ""; board.style.transformOrigin = b.origin;
         var r0 = board.getBoundingClientRect();            // unpunched position: follows scroll and layout shifts
@@ -10645,6 +10687,18 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       window.runFullPgnStockfishScan._jcV28Unlock = true;
     }
 
+    
+    if (typeof window.drawAllEvalGraphs === "function" && !window.drawAllEvalGraphs._jcV30Dots) {
+      var origDrawAll = window.drawAllEvalGraphs;
+      window.drawAllEvalGraphs = function () {
+        var r = origDrawAll.apply(this, arguments);
+        try { drawLumichessGraphDots("kundli-eval-graph"); } catch (e) {}
+        setTimeout(function () { try { drawLumichessGraphDots("kundli-eval-graph"); } catch (e) {} }, 60);
+        return r;
+      };
+      window.drawAllEvalGraphs._jcV30Dots = true;
+    }
+
     if (typeof window.renderChessComGraphOnCanvas === "function" && !window.renderChessComGraphOnCanvas._jcV28Dots) {
       var origG = window.renderChessComGraphOnCanvas;
       window.renderChessComGraphOnCanvas = function (canvasId) {
@@ -10702,6 +10756,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     setInterval(function () {
       mountHeaderSyncButton();
       replacePhaseGradesInReport();
+      /* JC_V30_KEEP_DOTS_ALIVE */
+      var kmEl = document.getElementById('kundli-modal');
+      if (kmEl && kmEl.offsetParent !== null) { try { drawLumichessGraphDots('kundli-eval-graph'); } catch (e) {} }
       if (!window._jcScanInProgress && window.lastKundliSummary) {
         var sig = computeCurrentPgnSig("");
         if (sig && !readFullCache()[sig] && isRealSummary(window.lastKundliSummary)) {

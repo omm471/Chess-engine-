@@ -369,6 +369,18 @@ def _structure(board, after, mover):
     return notes
 
 
+def _weak(b, c):
+    """Central squares in c's own half that no pawn of c can ever guard again."""
+    squares = ((r if c else 7 - r) * 8 + f for r in (2, 3) for f in range(2, 6))
+    return [q for q in squares if b.piece_type_at(q) != chess.PAWN and not be.pawn_can_hit(b, q, c)]
+
+
+def _blocked(b, square, c):
+    pawns = list(b.pieces(chess.PAWN, c))
+    same = sum(be.shade(x) == be.shade(square) for x in pawns)
+    return same >= 4 and 2 * same > len(pawns)
+
+
 def why(board, move, fallback=True):
     """Reasons a move matters, most important first."""
     c, frm, to = board.turn, move.from_square, move.to_square
@@ -417,14 +429,14 @@ def why(board, move, fallback=True):
             out.append("Agli chaal mein %s ki dhamki hai, yaani checkmate." % mates[0])
     out += _structure(board, after, c)
     if piece == chess.PAWN and be.non_pawn_material(board) > 13:
-        had = en._weak(board, c)
-        holes = [q for q in en._weak(after, c) if q not in had]
+        had = _weak(board, c)
+        holes = [q for q in _weak(after, c) if q not in had]
         if holes:
             out.append("%s ab weak square ban gaya, %s ka koi pawn ise dobara guard nahi kar sakta." % (N(holes[0]), side(c)))
     if piece == chess.PAWN:
         for x in after.pieces(chess.BISHOP, c):
-            if abs((x & 7) - (to & 7)) <= 2 and en._blocked(after, x, c) and not en._blocked(board, x, c):
-                out.append("%s ka %s wala bishop apne hi pawns mein phans gaya." % (side(c), N(x)))
+            if abs((x & 7) - (to & 7)) <= 2 and _blocked(after, x, c) and not _blocked(board, x, c):
+                out.append("%s ke zyaadatar pawns ab %s wale bishop ke rang par hain, woh bishop dheela pad sakta hai." % (side(c), N(x)))
     if (piece == chess.PAWN and not victim and N(to) in be.pawn_structure(after, c)["passed"]
             and not any("queening" in x for x in out)):
         out.append("Passed pawn aage badha, ab queening se %d kadam." % (7 - be.rel(to, c)))
@@ -435,7 +447,7 @@ def why(board, move, fallback=True):
                 out.append("King %s wale passed pawn ke raaste mein aa gaya." % name)
         heavy = be.file_pressure(board, c)
         if heavy is not None and be.file_pressure(after, c) is None:
-            out.append("King %s-file se hat gaya, %s ki line se door." % (N(frm)[0], _wala(board, heavy, True)))
+            out.append("King %s-file se hat jaata hai, %s ki line se door." % (N(frm)[0], _wala(board, heavy, True)))
         elif not board.is_check() and be.non_pawn_material(board) <= 13 and be.center_distance(to) < be.center_distance(frm):
             out.append("King center ki taraf aa raha hai, endgame mein wahi uski jagah hai.")
     elif piece != chess.PAWN and not victim and board.is_attacked_by(not c, frm):
@@ -458,7 +470,7 @@ def why(board, move, fallback=True):
         out.append("Rook ne %s-file sambhal li." % N(to)[0])
     if piece == chess.ROOK and be.rel(to, c) == 6:
         out.append("Saatvi rank se rook side se pawns par hamla karta hai.")
-    if piece == chess.PAWN and (to & 7) in (0, 1, 6, 7) and ((board.king(c) & 7) in (0, 1, 6, 7)) and not be.king_safety(board, c)["luft"] and be.king_safety(after, c)["luft"]:
+    if piece == chess.PAWN and (board.king(c) & 7) not in (3, 4) and not be.king_safety(board, c)["luft"] and be.king_safety(after, c)["luft"]:
         out.append("King ko saans lene ki jagah (luft) mil gayi.")
     if piece == chess.PAWN and to in be.CORE:
         out.append("Center par pakad ban rahi hai.")
@@ -479,14 +491,18 @@ def why(board, move, fallback=True):
     return out
 
 
-def narrate(board, move, index, mine, address_mover):
-    san, c, i = board.san(move), side(board.turn), (index // 2) % 3
-    if address_mover and mine:
-        lead = ("Aapne %s chala.", "Yahan aapka move %s hai.", "Ab aap %s khelte ho.")[i] % san
-    elif address_mover:
-        lead = ("Saamne se jawab: %s.", "Ab saamne wala %s khelta hai.", "Unki taraf se %s aata hai.")[i] % san
+def narrate(board, move, index, mine, address_mover, suggested=False):
+    san, c = board.san(move), side(board.turn)
+    if index == 0 and not suggested:
+        lead = "Aapne %s chala." % san if address_mover else "%s ne %s chala." % (c, san)
+    elif index == 0:
+        lead = "Maan lo aap %s chalte." % san if address_mover else "Maan lo %s %s chalta." % (c, san)
+    elif not address_mover:
+        lead = ("Phir %s %s khel sakta hai.", "%s se %s aa sakta hai.")[index % 2] % (c, san)
+    elif mine:
+        lead = ("Phir aap %s khel sakte ho.", "Yahan aapka %s banta hai.")[(index // 2) % 2] % san
     else:
-        lead = ("%s ne %s chala.", "%s ka move: %s.", "Ab %s %s khelta hai.")[i] % (c, san)
+        lead = ("Saamne se %s aa sakta hai.", "Jawab mein %s aa sakta hai.")[(index // 2) % 2] % san
     return " ".join([lead] + why(board, move)[:3])
 
 
@@ -583,7 +599,7 @@ def context_notes(board, history, start_fen, win_before, bad, who):
 
 
 def option_bullets(board, alternatives, played):
-    """Up to three engine choices within 1.00 pawn of the best, each with its reason."""
+    """Up to three engine choices within 0.60 pawns of the best, each with its reason."""
     sign, scored = (1 if board.turn else -1), []
     for alt in list(alternatives or [])[:3]:
         line = [chess.Move.from_uci(u) for u in alt.get("pv", [])]
@@ -596,7 +612,7 @@ def option_bullets(board, alternatives, played):
         return "", []
     best, bullets = max(x[0] for x in scored), []
     for value, cp, mate, line in sorted(scored, key=lambda x: -x[0]):
-        if best - value > 100:
+        if best - value > 60:
             continue
         move, legal, b = line[0], [], board.copy(stack=False)
         for m in line[:4]:
@@ -604,9 +620,11 @@ def option_bullets(board, alternatives, played):
                 break
             legal.append(m)
             b.push(m)
+        score = ar.eval_text(sign * cp, sign * mate if mate else None)
+        if not mate and best > value:
+            score += ", best se %.2f peeche" % ((best - value) / 100.0)
         text = "%s%s [%s]: %s" % (board.san(move), " (yahi chala gaya)" if move == played else "",
-                                  ar.eval_text(sign * cp, sign * mate if mate else None),
-                                  " ".join(why(board, move)[:2]))
+                                  score, " ".join(why(board, move)[:2]))
         if len(legal) > 1:
             text += " Line: %s." % board.variation_san(legal)
         bullets.append(text)
@@ -664,18 +682,18 @@ def compose(plan, fen, alternatives=None, history=None, address_mover=True, star
         # SAN and square names keep their case; only pronouns are capitalised
         return text[:1].upper() + text[1:] if template.startswith(("{ne}", "{ko}", "{ki}")) else text
 
-    def walk(steps):
+    def walk(steps, suggested=False):
         now, out = board.copy(stack=False), []
         for i, step in enumerate(steps):
             move = chess.Move.from_uci(step["uci"])
-            out.append(dict(step, hinglish=narrate(now, move, i, now.turn == me, address_mover)))
+            out.append(dict(step, hinglish=narrate(now, move, i, now.turn == me, address_mover, suggested)))
             now.push(move)
         return out
 
     raw = plan["step_visuals"]
     played = walk(raw["played_steps"])
     same_line = [x["uci"] for x in raw["played_steps"]] == [x["uci"] for x in raw["best_steps"]]
-    best = [dict(x) for x in played] if same_line else walk(raw["best_steps"])
+    best = [dict(x) for x in played] if same_line else walk(raw["best_steps"], suggested=True)
     move = chess.Move.from_uci(played[0]["uci"])
     reply = chess.Move.from_uci(played[1]["uci"]) if len(played) > 1 else None
 
@@ -719,17 +737,19 @@ def compose(plan, fen, alternatives=None, history=None, address_mover=True, star
             if then.is_checkmate():
                 mine.append("Isse %s allow hota hai, jo checkmate hai." % s["reply_san"])
             elif after.is_capture(reply) and after.piece_type_at(reply.to_square):
-                back = any(m.to_square == reply.to_square for m in then.legal_moves)
-                mine.append("Isse %s allow hota hai, yaani %s par %s ka nuksaan%s." % (
-                    s["reply_san"], N(reply.to_square), _pn(after.piece_type_at(reply.to_square)),
-                    "" if back else ", aur recapture bhi nahi"))
+                if any(m.to_square == reply.to_square for m in then.legal_moves):
+                    mine.append("Isse %s allow hota hai, jo %s ko capture karta hai, bhale recapture mil jaaye."
+                                % (s["reply_san"], _wala(after, reply.to_square, True)))
+                else:
+                    mine.append("Isse %s allow hota hai, yaani %s par %s ka nuksaan, aur recapture bhi nahi."
+                                % (s["reply_san"], N(reply.to_square), _pn(after.piece_type_at(reply.to_square))))
             elif s["reply_attacks"]:
-                mine.append(("Isse %s allow hota hai, jo %s par " + ("ek saath " if len(s["reply_attacks"]) >= 2 else "") + "hamla karta hai.") % (
-                    s["reply_san"], " aur ".join(_wala(then, chess.SQUARE_NAMES.index(a["square"]), True)
-                                                 for a in s["reply_attacks"][:2])))
+                targets = [_wala(then, chess.SQUARE_NAMES.index(a["square"]), True) for a in s["reply_attacks"][:2]]
+                mine.append("Isse %s allow hota hai, jo %s par %s hamla karta hai." % (
+                    s["reply_san"], " aur ".join(targets), "ek saath" if len(targets) > 1 else "seedha"))
         heavy = be.file_pressure(after, me)
         if heavy is not None:
-            mine.append("%s king %s abhi bhi %s-file par hai, jahan %s ki line hai." % (
+            mine.append("%s ka king abhi bhi %s par hai, aur usi %s-file par %s ki line hai." % (
                 side(me), N(after.king(me)), N(after.king(me))[0], _wala(after, heavy, True)))
         if arch != "hanging_piece_blunder":
             mine += why(board, move, fallback=False)[:2]
@@ -872,6 +892,12 @@ def _self_test():
     check("Kb1 essay: g4 allows Rxc3, c-file named",
           "Rxc3 allow" in text(kb1) and "c-file" in text(kb1))
     other = compose(kplan, kfen, address_mover=False)
+    check("a suggested move is not narrated as played",
+          kb1["best_steps"][0]["hinglish"].startswith("Maan lo aap Kb1")
+          and kb1["played_steps"][0]["hinglish"].startswith("Aapne g4"))
+    check("single target is never 'ek saath'", not any(
+        "ek saath" in x and " aur " not in x and "Double" not in x and "nishane" not in x
+        for o in essays for x in en._strings(o) if "allow hota" in x))
     check("White/Black wording when not addressing the mover", other["sections"][0]["title"] == "White ka move: g4")
 
     def game(moves, played, pv, ref, **kw):
