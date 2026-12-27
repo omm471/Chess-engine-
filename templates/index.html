@@ -9980,7 +9980,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         window.__jcSaveCurrentVaultHighlights(window.currentActiveMatchDbId || "", pgnNow, summary, true);
       }
 
-      if (window.currentActiveMatchDbId && window.currentLoadedVaultResult &&
+      if (!window.__jcPgnWorkspaceActive && window.currentActiveMatchDbId && window.currentLoadedVaultResult &&
           String(window.currentLoadedVaultResult).toLowerCase().indexOf("progress") === -1 &&
           typeof window.saveCurrentMatchToVault === "function") {
         clearTimeout(window._jcV28AutoSyncTmr);
@@ -11272,16 +11272,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     text-transform: uppercase; margin: 0 0 5px 0;
   }
   .jc-pgn-opts-grid {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-bottom: 8px;
   }
+  .jc-pgn-opts-grid > div { min-width: 0; overflow: hidden; }
+  body.jc-v35-scroll-lock { overflow: hidden !important; overscroll-behavior: none !important; }
+  #jc-pgn-import-modal, #jc-cc-picker-modal { overscroll-behavior: contain; }
+  .jc-pgn-modal-card, .jc-cc-picker-card { overscroll-behavior: contain; touch-action: pan-y; }
   .jc-cc-sel-btn {
     width: 100%; background: #262420; color: #f2f0ea; border: 1px solid #47433c;
     border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 700;
     box-sizing: border-box; cursor: pointer;
-    display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; min-width: 0; max-width: 100%; overflow: hidden;
   }
   .jc-cc-sel-btn:active { border-color: #81b64c; background: #2d2b26; }
-  .jc-cc-sel-btn-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .jc-cc-sel-btn-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .jc-cc-sel-btn-car { color: #9c988f; font-size: 10px; flex-shrink: 0; }
 
   #jc-cc-picker-modal {
@@ -11627,7 +11631,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         strip = document.createElement("div");
         strip.id = "jc-pgn-tab-strip";
         strip.innerHTML =
-          '<span class="jc-pgn-tab-badge">&#128229; PGN Analyzer Workspace (Separate from Main Game)</span>' +
+          '<span class="jc-pgn-tab-badge">&#128229; PGN Analyzer</span>' +
           '<div class="jc-pgn-tab-acts">' +
             '<button type="button" class="jc-pgn-tab-btn" onclick="window.jcOpenPgnImportModal()">&#128221; New PGN</button>' +
             '<button type="button" class="jc-pgn-tab-btn primary" onclick="window.jcReturnToMainBoardGame()">&#8617; My Game</button>' +
@@ -11679,6 +11683,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     try {
       if (!summary || !summary.white || !summary.black) return;
       if (window._jcScanInProgress || _v34ScanAborted) return;
+      if (window.__jcPgnWorkspaceActive) return; /* Imported PGN: manual Sync only */
       if (!Array.isArray(window.gameHistory) || window.gameHistory.length < 3) return;
       var _totM = window.gameHistory.length - 1, _anM = 0;
       for (var _mi = 1; _mi < window.gameHistory.length; _mi++) {
@@ -11768,6 +11773,28 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   function installCoreGuards() {
     window._jcActiveScanXhrs = window._jcActiveScanXhrs || [];
     installBrilliancyAudioSync();
+
+    if (typeof window.saveCurrentMatchToVault === "function" && !window.saveCurrentMatchToVault._jcV35PgnGate) {
+      var origSaveVault = window.saveCurrentMatchToVault;
+      window.saveCurrentMatchToVault = function (resultTitle, onComplete) {
+        if (window.__jcPgnWorkspaceActive && !window.__jcExplicitManualSync) {
+          if (typeof onComplete === "function") onComplete(null);
+          return;
+        }
+        return origSaveVault.apply(this, arguments);
+      };
+      window.saveCurrentMatchToVault._jcV35PgnGate = true;
+    }
+    if (typeof window.manualSaveToVault === "function" && !window.manualSaveToVault._jcV35ManualFlag) {
+      var origManSave = window.manualSaveToVault;
+      window.manualSaveToVault = function () {
+        window.__jcExplicitManualSync = true;
+        try { return origManSave.apply(this, arguments); }
+        finally { setTimeout(function () { window.__jcExplicitManualSync = false; }, 500); }
+      };
+      window.manualSaveToVault._jcV35ManualFlag = true;
+    }
+
 
     if (window.jQuery && window.jQuery.ajaxPrefilter && !window._jcV33Prefilter) {
       window._jcV33Prefilter = true;
@@ -11886,12 +11913,12 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     refreshPgnButtonLabels();
     window.__jcForceCloseSidebarAndBackdrops();
     var m = document.getElementById("jc-pgn-import-modal");
-    if (m) { m.style.display = "flex"; m.classList.add("open"); }
+    if (m) { m.style.display = "flex"; m.classList.add("open"); if (document.body) document.body.classList.add("jc-v35-scroll-lock"); }
   };
 
   window.jcClosePgnImportModal = function () {
     var m = document.getElementById("jc-pgn-import-modal");
-    if (m) { m.classList.remove("open"); m.style.display = "none"; }
+    if (m) { m.classList.remove("open"); m.style.display = "none"; if (document.body) document.body.classList.remove("jc-v35-scroll-lock"); }
     window.__jcForceCloseSidebarAndBackdrops();
   };
 
