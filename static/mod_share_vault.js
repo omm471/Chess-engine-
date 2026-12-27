@@ -1,6 +1,6 @@
 // === JC_V22_VAULT_HIGHLIGHTS_AND_CLOCKS ===
 window.__jcReadVaultMeta = function() {
-    try { return JSON.parse(localStorage.getItem('jc_vault_meta_v1') || '{}') || {}; } catch (e) { return {}; }
+    try { return JSON.parse(localStorage.getItem('jc_vault_meta_v2') || '{}') || {}; } catch (e) { return {}; }
 };
 window.__jcWriteVaultMeta = function(map) {
     try {
@@ -8,12 +8,24 @@ window.__jcWriteVaultMeta = function(map) {
         if (keys.length > 120) {
             keys.slice(0, keys.length - 120).forEach(function(k) { delete map[k]; });
         }
-        localStorage.setItem('jc_vault_meta_v1', JSON.stringify(map));
+        localStorage.setItem('jc_vault_meta_v2', JSON.stringify(map));
     } catch (e) {}
 };
 window.__jcVaultPgnSig = function(pgn) {
-    var s = String(pgn || '').replace(/\[[^\]]*\]/g, '').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim();
-    return s.length > 8 ? ('pgn_' + s.slice(0, 90) + '_' + s.length) : '';
+    var s = String(pgn || '')
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\{[^}]*\}/g, ' ')
+        .replace(/\d+\.+/g, ' ')
+        .replace(/(1-0|0-1|1\/2-1\/2|\*)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (s.length < 4) return '';
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = (h * 16777619) >>> 0;
+    }
+    return 'pgn_' + s.length + '_' + h.toString(16);
 };
 window.__jcHasRealEngineAnalysis = function(summaryObj) {
     try {
@@ -21,22 +33,20 @@ window.__jcHasRealEngineAnalysis = function(summaryObj) {
             var analyzedCount = 0;
             for (var i = 1; i < gameHistory.length; i++) {
                 var r = gameHistory[i];
-                if (r && ((r.evalDepth && r.evalDepth >= 6) || (r.bestMoveUci && r.bestMoveUci.length >= 4))) {
-                    analyzedCount++;
-                }
+                if (r && ((r.evalDepth && r.evalDepth >= 6) || (r.bestMoveUci && r.bestMoveUci.length >= 4))) analyzedCount++;
             }
             if (analyzedCount >= Math.min(3, gameHistory.length - 1)) return true;
         }
         if (summaryObj && summaryObj.white && summaryObj.black) {
-            var wcpl = Number(summaryObj.white.avg_cpl || 0);
-            var bcpl = Number(summaryObj.black.avg_cpl || 0);
-            if (wcpl > 0 || bcpl > 0) return true;
+            if (Number(summaryObj.white.avg_cpl || 0) > 0 || Number(summaryObj.black.avg_cpl || 0) > 0) return true;
         }
     } catch (e) {}
     return false;
 };
 window.__jcSaveCurrentVaultHighlights = function(matchId, pgnStr, summaryObj, forceReal) {
     try {
+        var sig = window.__jcVaultPgnSig(pgnStr);
+        if (!sig) return;
         var isReal = Boolean(forceReal) || window.__jcHasRealEngineAnalysis(summaryObj);
         var map = window.__jcReadVaultMeta();
         var counts = { brilliant: 0, great: 0, blunder: 0 };
@@ -66,31 +76,13 @@ window.__jcSaveCurrentVaultHighlights = function(matchId, pgnStr, summaryObj, fo
                 clocks.push((r && typeof r.wTime === 'number' && typeof r.bTime === 'number') ? [r.wTime, r.bTime] : null);
             }
         }
-        var entry = {
-            counts: hasData ? counts : null,
-            verified: hasData,
-            clocks: clocks.some(Boolean) ? clocks : null,
+        var prev = map[sig] || {};
+        map[sig] = {
+            counts: hasData ? counts : (prev.verified ? prev.counts : null),
+            verified: Boolean(hasData || prev.verified),
+            clocks: clocks.some(Boolean) ? clocks : (prev.clocks || null),
             ts: Date.now()
         };
-        if (matchId) {
-            var prev = map['id_' + matchId] || {};
-            map['id_' + matchId] = {
-                counts: entry.counts || (prev.verified ? prev.counts : null),
-                verified: Boolean(entry.verified || prev.verified),
-                clocks: entry.clocks || prev.clocks || null,
-                ts: entry.ts
-            };
-        }
-        var sig = window.__jcVaultPgnSig(pgnStr);
-        if (sig) {
-            var prev2 = map[sig] || {};
-            map[sig] = {
-                counts: entry.counts || (prev2.verified ? prev2.counts : null),
-                verified: Boolean(entry.verified || prev2.verified),
-                clocks: entry.clocks || prev2.clocks || null,
-                ts: entry.ts
-            };
-        }
         window.__jcWriteVaultMeta(map);
     } catch (e) {}
 };
@@ -100,8 +92,9 @@ window.__jcRenderVaultBadgeStrip = function(m) {
         if (resL.indexOf('progress') !== -1) return '';
         if (String(m && m.w_acc) === '100%' && String(m && m.b_acc) === '100%') return '';
 
+        var sig = window.__jcVaultPgnSig(m && m.pgn);
         var map = window.__jcReadVaultMeta();
-        var meta = (m && m.id && map['id_' + m.id]) || (m && m.pgn && map[window.__jcVaultPgnSig(m.pgn)]) || null;
+        var meta = (sig && map[sig]) || null;
         var c = (meta && meta.verified && meta.counts) ? meta.counts : null;
         if (!c && m && m.analysis && m.analysis.summary) {
             var sw = (m.analysis.summary.white && m.analysis.summary.white.counts) || {};
@@ -145,7 +138,27 @@ window.__jcCleanVaultDisplayResult = function(m) {
     } catch (e) {}
     return 'Finished';
 };
+window.__jcDedupeVaultMatches = function(list) {
+    if (!Array.isArray(list)) return [];
+    var seenPgns = new Set();
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+        var x = list[i];
+        if (!x) continue;
+        var resL = String(x.result || '').toLowerCase();
+        if (resL === 'analyzed match' && String(x.w_acc) === '100%' && String(x.b_acc) === '100%') continue;
+        var sig = window.__jcVaultPgnSig(x.pgn);
+        if (sig) {
+            if (seenPgns.has(sig)) continue;
+            seenPgns.add(sig);
+        }
+        out.push(x);
+    }
+    return out;
+};
 // === END_JC_V22_VAULT_HIGHLIGHTS_AND_CLOCKS ===
+
+
 
 
 
@@ -749,7 +762,7 @@ function renderVaultCards(matches, container) {
         return !(res.includes("progress") && finishedSignatures.has(sig));
     });
 
-    var _jcV23DedupDone = true; var _realPgns = new Set(); cleanList.forEach(function(x){ if (String(x.result||'').toLowerCase() !== 'analyzed match' && x.pgn) _realPgns.add(window.__jcVaultPgnSig(x.pgn)); }); cleanList = cleanList.filter(function(x){ if (String(x.result||'').toLowerCase() === 'analyzed match') { if (String(x.w_acc)==='100%' && String(x.b_acc)==='100%') return false; if (x.pgn && _realPgns.has(window.__jcVaultPgnSig(x.pgn))) return false; } return true; });
+    cleanList = window.__jcDedupeVaultMatches(cleanList);
     cleanList.forEach(m => {
         let resultLower = (m.result || "").toString().toLowerCase();
         let isExplicitOver = resultLower.includes("checkmate") || resultLower.includes("resign") || resultLower.includes("time") || resultLower.includes("draw") || resultLower.includes("stalemate") || resultLower.includes("repetition") || resultLower.includes("1-0") || resultLower.includes("0-1") || resultLower.includes("1/2");
