@@ -2996,7 +2996,7 @@ def _query_chess_api_sf18(fen, board, req_depth=16):
     try:
         payload = json.dumps({
             "fen": fen,
-            "depth": max(14, min(18, int(req_depth))),
+            "depth": max(14, min(22, int(req_depth))),
             "maxThinkingTime": 100,
             "variants": 1
         }).encode("utf-8")
@@ -3208,7 +3208,7 @@ def deep_evaluate_position():
             smart_tier = comp.get("tier", "standard")
             smart_reason = comp.get("reason", "Balanced position")
             delta = int(comp.get("depth_delta", 0))
-            eff_depth = max(6, min(19, req_depth + delta))
+            eff_depth = max(6, min(22, req_depth + delta))
         except Exception:
             eff_depth = max(6, min(20, req_depth))
 
@@ -3253,7 +3253,7 @@ def deep_evaluate_position():
                         try:
                             _reset_analysis_strength(engine)
                             loc_quick = _run_single_pass_analysis(
-                                engine, board, chess.engine.Limit(time=0.55, depth=10),
+                                engine, board, _jc_strict_or_smart_limit(10, 0.55, {}),
                                 use_mpv=2, cancel_epoch=my_epoch
                             )
                             if loc_quick is not None and not loc_quick.get("aborted"):
@@ -3281,7 +3281,7 @@ def deep_evaluate_position():
                 try:
                     use_mpv = 2 if ("MultiPV" in d_eng.options and smart_tier != "forced") else 1
                     res = _run_single_pass_analysis(
-                        d_eng, board, chess.engine.Limit(time=eff_time, depth=eff_depth),
+                        d_eng, board, _jc_strict_or_smart_limit(eff_depth, eff_time, {}),
                         use_mpv=use_mpv, cancel_epoch=my_epoch
                     )
                     if res is not None:
@@ -3316,7 +3316,7 @@ def deep_evaluate_position():
                 _reset_analysis_strength(engine)
                 use_mpv = 2 if ("MultiPV" in engine.options and smart_tier != "forced") else 1
                 res = _run_single_pass_analysis(
-                    engine, board, chess.engine.Limit(time=eff_time, depth=eff_depth),
+                    engine, board, _jc_strict_or_smart_limit(eff_depth, eff_time, {}),
                     use_mpv=use_mpv, cancel_epoch=my_epoch
                 )
                 if res is not None:
@@ -5293,6 +5293,20 @@ def jc_coach_explain_why():
 
 
 
+
+
+# === JC_V33_DEPTH_TIME_HELPER ===
+def _jc_strict_or_smart_limit(depth_val, time_val, req_dict=None):
+    import chess.engine
+    d = max(6, min(22, int(depth_val or 14)))
+    t = float(time_val or 3.5)
+    rd = req_dict if isinstance(req_dict, dict) else {}
+    is_strict = bool(rd.get('strict_depth')) or (rd.get('smart') is False) or (rd.get('smart_analysis') is False)
+    if is_strict:
+        return chess.engine.Limit(depth=d, time=max(t, 45.0 if d >= 18 else (25.0 if d >= 16 else 14.0)))
+    min_t = 12.0 if d >= 19 else (8.0 if d >= 17 else (4.5 if d >= 15 else 2.5))
+    return chess.engine.Limit(depth=d, time=max(t, min_t))
+# === END_JC_V33_DEPTH_TIME_HELPER ===
 
 if __name__ == '__main__':
     run_johnny_chess()
