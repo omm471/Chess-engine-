@@ -2086,6 +2086,8 @@ def _brilliant_verdict(board_before, board_after, move, k):
     """
     if k["ply"] < 4 or move.promotion:
         return None
+    if (not k["exact"]) and (not k.get("has_best_uci")) and abs(k["cp_before_pov"] - k["cp_after_pov"]) <= 5 and abs(k["cp_after_pov"]) <= 35:
+        return None
     g = k["g"]
     drop = k["drop"]
     exact = k["exact"]
@@ -2416,6 +2418,7 @@ def classify_move_chesscom(
         "mat_ahead": mat_ahead, "obvious": obvious, "mover_white": mover_is_white,
         "shallow_cp": shallow_cp_white, "shallow_best": shallow_best_uci,
         "prev_mistake": bool(prev_move_was_mistake),
+        "has_best_uci": bool(best_move_uci and len(str(best_move_uci).strip()) >= 4),
     }
 
     # 4. BRILLIANT / GENIUS (!!)

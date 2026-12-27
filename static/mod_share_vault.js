@@ -1,3 +1,154 @@
+// === JC_V22_VAULT_HIGHLIGHTS_AND_CLOCKS ===
+window.__jcReadVaultMeta = function() {
+    try { return JSON.parse(localStorage.getItem('jc_vault_meta_v1') || '{}') || {}; } catch (e) { return {}; }
+};
+window.__jcWriteVaultMeta = function(map) {
+    try {
+        var keys = Object.keys(map || {});
+        if (keys.length > 120) {
+            keys.slice(0, keys.length - 120).forEach(function(k) { delete map[k]; });
+        }
+        localStorage.setItem('jc_vault_meta_v1', JSON.stringify(map));
+    } catch (e) {}
+};
+window.__jcVaultPgnSig = function(pgn) {
+    var s = String(pgn || '').replace(/\[[^\]]*\]/g, '').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim();
+    return s.length > 8 ? ('pgn_' + s.slice(0, 90) + '_' + s.length) : '';
+};
+window.__jcHasRealEngineAnalysis = function(summaryObj) {
+    try {
+        if (typeof gameHistory !== 'undefined' && Array.isArray(gameHistory) && gameHistory.length > 2) {
+            var analyzedCount = 0;
+            for (var i = 1; i < gameHistory.length; i++) {
+                var r = gameHistory[i];
+                if (r && ((r.evalDepth && r.evalDepth >= 6) || (r.bestMoveUci && r.bestMoveUci.length >= 4))) {
+                    analyzedCount++;
+                }
+            }
+            if (analyzedCount >= Math.min(3, gameHistory.length - 1)) return true;
+        }
+        if (summaryObj && summaryObj.white && summaryObj.black) {
+            var wcpl = Number(summaryObj.white.avg_cpl || 0);
+            var bcpl = Number(summaryObj.black.avg_cpl || 0);
+            if (wcpl > 0 || bcpl > 0) return true;
+        }
+    } catch (e) {}
+    return false;
+};
+window.__jcSaveCurrentVaultHighlights = function(matchId, pgnStr, summaryObj, forceReal) {
+    try {
+        var isReal = Boolean(forceReal) || window.__jcHasRealEngineAnalysis(summaryObj);
+        var map = window.__jcReadVaultMeta();
+        var counts = { brilliant: 0, great: 0, blunder: 0 };
+        var hasData = false;
+        if (isReal && summaryObj && (summaryObj.white || summaryObj.black)) {
+            var wc = (summaryObj.white && summaryObj.white.counts) || {};
+            var bc = (summaryObj.black && summaryObj.black.counts) || {};
+            var gm = (typeof gameMode !== 'undefined') ? String(gameMode) : 'pvb';
+            var isHuman = (gm === 'pvb' || gm === 'pvb_unrated');
+            var pCol = (typeof playerColor !== 'undefined' && playerColor) ? playerColor : 'w';
+            if (isHuman) {
+                var mc = (pCol === 'w') ? wc : bc;
+                counts.brilliant = mc.brilliant || 0;
+                counts.great = mc.great || 0;
+                counts.blunder = mc.blunder || 0;
+            } else {
+                counts.brilliant = (wc.brilliant || 0) + (bc.brilliant || 0);
+                counts.great = (wc.great || 0) + (bc.great || 0);
+                counts.blunder = (wc.blunder || 0) + (bc.blunder || 0);
+            }
+            hasData = true;
+        }
+        var clocks = [];
+        if (typeof gameHistory !== 'undefined' && Array.isArray(gameHistory)) {
+            for (var j = 0; j < gameHistory.length; j++) {
+                var r = gameHistory[j];
+                clocks.push((r && typeof r.wTime === 'number' && typeof r.bTime === 'number') ? [r.wTime, r.bTime] : null);
+            }
+        }
+        var entry = {
+            counts: hasData ? counts : null,
+            verified: hasData,
+            clocks: clocks.some(Boolean) ? clocks : null,
+            ts: Date.now()
+        };
+        if (matchId) {
+            var prev = map['id_' + matchId] || {};
+            map['id_' + matchId] = {
+                counts: entry.counts || (prev.verified ? prev.counts : null),
+                verified: Boolean(entry.verified || prev.verified),
+                clocks: entry.clocks || prev.clocks || null,
+                ts: entry.ts
+            };
+        }
+        var sig = window.__jcVaultPgnSig(pgnStr);
+        if (sig) {
+            var prev2 = map[sig] || {};
+            map[sig] = {
+                counts: entry.counts || (prev2.verified ? prev2.counts : null),
+                verified: Boolean(entry.verified || prev2.verified),
+                clocks: entry.clocks || prev2.clocks || null,
+                ts: entry.ts
+            };
+        }
+        window.__jcWriteVaultMeta(map);
+    } catch (e) {}
+};
+window.__jcRenderVaultBadgeStrip = function(m) {
+    try {
+        var resL = String((m && m.result) || '').toLowerCase();
+        if (resL.indexOf('progress') !== -1) return '';
+        if (String(m && m.w_acc) === '100%' && String(m && m.b_acc) === '100%') return '';
+
+        var map = window.__jcReadVaultMeta();
+        var meta = (m && m.id && map['id_' + m.id]) || (m && m.pgn && map[window.__jcVaultPgnSig(m.pgn)]) || null;
+        var c = (meta && meta.verified && meta.counts) ? meta.counts : null;
+        if (!c && m && m.analysis && m.analysis.summary) {
+            var sw = (m.analysis.summary.white && m.analysis.summary.white.counts) || {};
+            var sb = (m.analysis.summary.black && m.analysis.summary.black.counts) || {};
+            c = {
+                brilliant: (sw.brilliant || 0) + (sb.brilliant || 0),
+                great: (sw.great || 0) + (sb.great || 0),
+                blunder: (sw.blunder || 0) + (sb.blunder || 0)
+            };
+        }
+        if (!c) return '';
+
+        var pills = [];
+        if ((c.brilliant || 0) > 0) {
+            pills.push('<span style="display:inline-flex;align-items:center;gap:4px;background:#162827;border:1px solid #1baca6;color:#7ef2ec;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:800;"><span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#1baca6;color:#fff;font-size:9.5px;font-weight:900;">!!</span> ' + c.brilliant + ' Brilliant</span>');
+        }
+        if ((c.great || 0) > 0) {
+            pills.push('<span style="display:inline-flex;align-items:center;gap:4px;background:#192531;border:1px solid #5c8bb0;color:#9fd0fa;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:800;"><span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#5c8bb0;color:#fff;font-size:10px;font-weight:900;">!</span> ' + c.great + ' Great</span>');
+        }
+        if ((c.blunder || 0) > 0) {
+            pills.push('<span style="display:inline-flex;align-items:center;gap:4px;background:#2e1717;border:1px solid #ca3431;color:#ff9b99;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:800;"><span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#ca3431;color:#fff;font-size:9.5px;font-weight:900;">??</span> ' + c.blunder + ' Blunder</span>');
+        }
+        if (!pills.length) return '';
+        return '<div class="jc-vault-hi-strip" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0 8px 0;">' + pills.join('') + '</div>';
+    } catch (e) { return ''; }
+};
+window.__jcCleanVaultDisplayResult = function(m) {
+    var raw = String((m && m.result) || 'Saved Match').trim();
+    if (raw.toLowerCase() !== 'analyzed match') return raw;
+    try {
+        if (m && m.fen && typeof Chess === 'function') {
+            var g = new Chess(m.fen);
+            if (g.in_checkmate && g.in_checkmate()) return 'Checkmate!';
+            if (g.in_stalemate && g.in_stalemate()) return 'Stalemate';
+            if (g.in_draw && g.in_draw()) return 'Draw';
+        }
+        if (m && m.pgn) {
+            if (/#/.test(m.pgn)) return 'Checkmate!';
+            if (/1\/2-1\/2/.test(m.pgn)) return 'Draw';
+        }
+    } catch (e) {}
+    return 'Finished';
+};
+// === END_JC_V22_VAULT_HIGHLIGHTS_AND_CLOCKS ===
+
+
+
 /* ============================================================================
    static/mod_share_vault.js (v431 - 32-bit PC & Older Browser Safe Vault)
    - Fixed older 32-bit browser CSS compatibility (replaced inset:0 with top/right/bottom/left)
@@ -297,6 +448,8 @@ window.saveSingleMatchPGN = function() {
 
 window.saveVaultMatchPGN = function(id) {
     let match = (window.vaultMatchesById && window.vaultMatchesById[id]) ? window.vaultMatchesById[id] : null;
+    window.currentActiveMatchDbId = id || window.currentActiveMatchDbId;
+    window.currentLoadedVaultResult = (match && match.result && String(match.result).toLowerCase() !== 'analyzed match') ? match.result : '';
     let pgnText = (match && match.pgn) ? match.pgn : "";
     if (!pgnText) {
         window.saveSingleMatchPGN();
@@ -596,6 +749,7 @@ function renderVaultCards(matches, container) {
         return !(res.includes("progress") && finishedSignatures.has(sig));
     });
 
+    var _jcV23DedupDone = true; var _realPgns = new Set(); cleanList.forEach(function(x){ if (String(x.result||'').toLowerCase() !== 'analyzed match' && x.pgn) _realPgns.add(window.__jcVaultPgnSig(x.pgn)); }); cleanList = cleanList.filter(function(x){ if (String(x.result||'').toLowerCase() === 'analyzed match') { if (String(x.w_acc)==='100%' && String(x.b_acc)==='100%') return false; if (x.pgn && _realPgns.has(window.__jcVaultPgnSig(x.pgn))) return false; } return true; });
     cleanList.forEach(m => {
         let resultLower = (m.result || "").toString().toLowerCase();
         let isExplicitOver = resultLower.includes("checkmate") || resultLower.includes("resign") || resultLower.includes("time") || resultLower.includes("draw") || resultLower.includes("stalemate") || resultLower.includes("repetition") || resultLower.includes("1-0") || resultLower.includes("0-1") || resultLower.includes("1/2");
@@ -627,7 +781,7 @@ function renderVaultCards(matches, container) {
         <div class="vault-card" style="background:#1e1e1e;border:1px solid #333;border-radius:8px;padding:12px;margin-bottom:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
                 <div style="font-weight:bold;color:#eee;">♔ ${m.white} <span style="color:#777;font-size:12px;">vs</span> ♚ ${m.black}</div>
-                <span style="font-size:11px;background:#2a2b2e;padding:2px 8px;border-radius:4px;color:${isInProgress ? '#e3b341' : '#81b64c'};">${m.result}</span>
+                <span style="font-size:11px;background:#2a2b2e;padding:2px 8px;border-radius:4px;color:${isInProgress ? '#e3b341' : '#81b64c'};">${window.__jcCleanVaultDisplayResult(m)}</span>
             </div>
             <div style="font-size:11px;color:#888;margin:5px 0;">
                 <span style="color:#81b64c;">${m.opening || 'Standard'}</span> • ${moveCount} • ${m.date}
@@ -636,6 +790,7 @@ function renderVaultCards(matches, container) {
                 <span style="font-size:11px;background:#26272b;color:#ccc;padding:2px 6px;border-radius:4px;">White Acc: <b>${m.w_acc || '--%'}</b></span>
                 <span style="font-size:11px;background:#26272b;color:#ccc;padding:2px 6px;border-radius:4px;">Black Acc: <b>${m.b_acc || '--%'}</b></span>
             </div>
+            ${window.__jcRenderVaultBadgeStrip(m)}
             <div style="display:flex;gap:6px;">
                 <button onclick="window.loadVaultMatch('${m.id}', '${m.fen || ''}', ${isInProgress}, '${m.white || ''}', '${m.black || ''}')" style="flex:1.2;background:${actionBtnColor};color:#fff;border:none;padding:7px;border-radius:4px;font-weight:bold;cursor:pointer;">${actionBtnText}</button>
                 <button onclick="window.viewVaultMatchReport('${m.id}')" style="flex:1;background:#2b5278;color:#fff;border:none;padding:7px;border-radius:4px;font-weight:bold;cursor:pointer;">📊 Report</button>
@@ -981,6 +1136,7 @@ window.saveCurrentMatchToVault = function(resultTitle, onComplete) {
               (payload.pgn && m.pgn === payload.pgn))));
         if (data && data.id) {
             window.currentActiveMatchDbId = data.id;
+            if (window.__jcSaveCurrentVaultHighlights) window.__jcSaveCurrentVaultHighlights(data.id, payload.pgn, null);
             window.lastSavedVaultMatchId = data.id;
             localStorage.setItem('chess_current_db_id', data.id);
             localStorage.setItem('chess_current_db_device_id', devId);

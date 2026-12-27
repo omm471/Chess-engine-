@@ -1002,7 +1002,7 @@ function executeHumanMove(fromSq, toSq, promoPiece = null) {
 function makeAiMove() {
     if (isAnalysisBranchMode || isMatchOver()) return;
 
-    if (gameMode === 'pvb' && game.turn() === playerColor) {
+    if ((gameMode === 'pvb' || gameMode === 'pvb_unrated') && game.turn() === playerColor) {
         return;
     }
 
@@ -1091,8 +1091,8 @@ function makeAiMove() {
         },
         error: function() {
             activeAiXhr = null;
-            if (!isMatchOver() && !isAnalysisBranchMode && isAutoBotMode()) {
-                aiMoveTimerId = setTimeout(makeAiMove, 600);
+            if (!isMatchOver() && !isAnalysisBranchMode && (isAutoBotMode() || ((gameMode === 'pvb' || gameMode === 'pvb_unrated') && game.turn() !== playerColor))) {
+                aiMoveTimerId = setTimeout(makeAiMove, 900);
             }
         }
     });
@@ -1785,7 +1785,7 @@ function autoResumePreviousMatch() {
         if (!isMatchOver() && !isAnalysisBranchMode) {
             if (isAutoBotMode()) {
                 aiMoveTimerId = setTimeout(makeAiMove, 600);
-            } else if (gameMode === 'pvb' && game.turn() !== playerColor) {
+            } else if ((gameMode === 'pvb' || gameMode === 'pvb_unrated') && game.turn() !== playerColor) {
                 aiMoveTimerId = setTimeout(makeAiMove, 600);
             }
         }
@@ -1868,3 +1868,6 @@ window.__jcGetPanicDelay = function(baseMs) {
   } catch(e) {}
   return baseMs;
 };
+
+/* JC_V22_EXPOSE_AI_MOVE */
+try { if (typeof makeAiMove === 'function') window.makeAiMove = makeAiMove; } catch(e) {}

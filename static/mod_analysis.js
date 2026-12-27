@@ -1655,7 +1655,7 @@ window.runFullPgnStockfishScan = function(opts) {
         if (progFill) progFill.style.width = pct + '%';
         if (typeof window.jcUpdateGameOverScanProgress === 'function') window.jcUpdateGameOverScanProgress(pct, idx + 1, total);
 
-        var stepTime = (opts.autoSilent || activeMode === 'local_fast') ? 0.35 : 4.5;
+        var stepTime = opts.autoSilent ? 0.22 : ((activeMode === 'local_fast') ? 0.35 : 3.2);
         var prevCpParam = (idx > 0 && gameHistory[idx - 1] && gameHistory[idx - 1].cp !== undefined) ? gameHistory[idx - 1].cp : '';
 
         $.ajax({
@@ -1963,7 +1963,7 @@ window.addEventListener('load', function() {
                     window._jcGameOverAwaitScan = true;
                     setTimeout(function() {
                         if (!window._jcScanInProgress && window.gameMode !== 'archive' && typeof window.runFullPgnStockfishScan === 'function') {
-                            window.runFullPgnStockfishScan({ autoSilent: true, depth: 8, forceMode: 'local_fast' });
+                            window.runFullPgnStockfishScan({ autoSilent: true, depth: 10, forceMode: 'local_fast' });
                         }
                     }, 200);
                 }

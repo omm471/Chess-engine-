@@ -1337,12 +1337,12 @@
     <!-- SCRIPTS -->
     <script src="/static/js/jquery-3.5.1.min.js"></script>
     <script src="/static/js/chess.min.js"></script>
-    <script src="/static/mod_core.js?v=pc32r12"></script>
+    <script src="/static/mod_core.js?v=v22r2"></script>
     <script src="/static/mod_openings.js?v=pc32r5"></script>
-    <script src="/static/mod_analysis.js?v=pc32r20"></script>
+    <script src="/static/mod_analysis.js?v=v23r2"></script>
     <script src="/static/mod_drawing.js?v=pc32r5"></script>
     <script src="/static/mod_extras.js?v=pc32r15"></script>
-    <script src="/static/mod_share_vault.js?v=pc32r16"></script>
+    <script src="/static/mod_share_vault.js?v=v23r2"></script>
 
     <!-- MASTER CONTROLLER SCRIPT -->
     <script>
@@ -4978,7 +4978,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
 
   function triggerStockfishMoveNow() {
-    /* 1. Try detected bot/AI move functions from mod_core.js */
+    /* 1. Try detected bot/AI move functions from mod_core.js?v=v22r2 */
     for (var i = 0; i < AI_FN_NAMES.length; i++) {
       if (callIfFn(AI_FN_NAMES[i])) return true;
     }
@@ -5410,7 +5410,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
   /* =====================================================================
      B. NON-BLOCKING PROMOTION MODAL FIX (REPARENT ABOVE OVERLAY + RED X)
-     Lets mod_core.js native showPromotionModal -> executeHumanMove run!
+     Lets mod_core.js?v=v22r2 native showPromotionModal -> executeHumanMove run!
      ===================================================================== */
   var _lastPromoSq = null;
 
@@ -8284,8 +8284,16 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       }
       if (Array.isArray(s.threat_arrows)) {
         s.threat_arrows.forEach(function (ar) {
-          if (ar && ar.from && ar.to) appendSleekArrowToSvg(svg, ar.from, ar.to, ar.color || "rgba(230, 57, 70, 0.72)");
+          if (ar && ar.from && ar.to) {
+            appendSleekArrowToSvg(svg, ar.from, ar.to, ar.color || "rgba(230, 57, 70, 0.72)");
+            if (typeof window.jcHighlightKeySquare === "function") window.jcHighlightKeySquare(ar.to, "rgba(230, 57, 70, 0.28)");
+          }
         });
+      }
+      if (stepIdx + 2 < stepsList.length && stepsList[stepIdx + 2] && stepsList[stepIdx + 2].from === s.to) {
+        var r2 = stepsList[stepIdx + 2];
+        appendSleekArrowToSvg(svg, r2.from, r2.to, "rgba(255, 170, 0, 0.65)");
+        if (typeof window.jcHighlightKeySquare === "function") window.jcHighlightKeySquare(r2.to, "rgba(255, 170, 0, 0.25)");
       }
     }
     try {
@@ -9161,7 +9169,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (!gm || gm.style.display === "none") return;
       if (!window._jcScanInProgress && window.gameMode !== "archive" && Array.isArray(window.gameHistory) && window.gameHistory.length > 2) {
         if (typeof window.runFullPgnStockfishScan === "function") {
-          window.runFullPgnStockfishScan({ autoSilent: true, depth: 8, forceMode: "local_fast" });
+          window.runFullPgnStockfishScan({ autoSilent: true, depth: 10, forceMode: "local_fast" });
           return;
         }
       }
@@ -9537,7 +9545,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       window.jQuery.ajaxPrefilter(function (options, origOpts, jqXHR) {
         var u = String(options.url || "");
         if (/\/eval(\?|$)/.test(u) && !/deep_eval/.test(u)) {
-          if (window._jcScanInProgress) return;
+          if (window._jcScanInProgress || window._jcHintInFlight) return;
           if (isCurrentMoveLockedFromOverwrite()) jqXHR.abort();
         }
       });
@@ -9567,7 +9575,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
           if (!window._jcScanInProgress && summary && typeof window.saveCurrentMatchToVault === "function") {
             clearTimeout(window._jcV20SaveTmr);
             window._jcV20SaveTmr = setTimeout(function () {
-              try { window.saveCurrentMatchToVault("Analyzed Match"); } catch (e) {}
+              try { /* V23: manual Sync button used */ } catch (e) {}
             }, 600);
           }
         } catch (e) {}
@@ -9594,14 +9602,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 </script>
 <!-- END_JC_V20_FOCUS_LOCK_BADGE_SYNC -->
 
-<!-- JC_V21_MASTER_GLITCH_FIXES -->
-<style id="jc-v21-css">
-  .vault-card [data-stat-key]:not([data-stat-key="brilliant"]):not([data-stat-key="great"]):not([data-stat-key="blunder"]),
-  .vault-item [data-stat-key]:not([data-stat-key="brilliant"]):not([data-stat-key="great"]):not([data-stat-key="blunder"]) {
-    display: none !important;
-  }
-</style>
-<script id="jc-v21-js">
+
+
+<!-- JC_V22_MASTER_FIX_VAULT_HINT_RESUME_SAGAR_ARROWS -->
+<script id="jc-v22-js">
 (function () {
   function stampClockOnLatestMove() {
     try {
@@ -9616,26 +9620,25 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     } catch (e) {}
   }
 
-  function fmtClockSec(sec) {
+  function fmtSec(sec) {
     if (typeof sec !== "number" || isNaN(sec)) return null;
     var s = Math.max(0, Math.floor(sec));
     var m = Math.floor(s / 60), r = s % 60;
     return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
   }
 
-  function syncSavedClockAtHistoryIndex() {
+  function syncSavedClockAtIndex() {
     try {
       if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || typeof historyIndex !== "number") return;
       var rec = gameHistory[historyIndex];
       if (!rec || typeof rec.wTime !== "number" || typeof rec.bTime !== "number") return;
-      var isReviewOrArchive = (window.gameMode === "archive") ||
-                              (typeof window.isMatchOver === "function" && window.isMatchOver()) ||
-                              (historyIndex < gameHistory.length - 1);
-      if (!isReviewOrArchive) return;
-      var wStr = fmtClockSec(rec.wTime), bStr = fmtClockSec(rec.bTime);
+      var inReview = (window.gameMode === "archive") ||
+                     (typeof window.isMatchOver === "function" && window.isMatchOver()) ||
+                     (historyIndex < gameHistory.length - 1);
+      if (!inReview) return;
+      var wStr = fmtSec(rec.wTime), bStr = fmtSec(rec.bTime);
       var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation === "b") ? "b" : "w";
-      var topT = document.getElementById("top-timer");
-      var botT = document.getElementById("bottom-timer");
+      var topT = document.getElementById("top-timer"), botT = document.getElementById("bottom-timer");
       if (topT && botT && wStr && bStr) {
         if (orient === "w") { botT.textContent = wStr; topT.textContent = bStr; }
         else { topT.textContent = wStr; botT.textContent = bStr; }
@@ -9643,8 +9646,58 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     } catch (e) {}
   }
 
-  var lastBotKickKey = "";
-  function checkAndKickStalledBotTurn() {
+  function wrapVaultHooks() {
+    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV22Meta) {
+      var origApp = window.applyKundliClassifierSummary;
+      window.applyKundliClassifierSummary = function (summary) {
+        var r = origApp.apply(this, arguments);
+        try {
+          if (summary && typeof window.__jcSaveCurrentVaultHighlights === "function") {
+            var pgnNow = (typeof window.buildBrandedPGN === "function") ? window.buildBrandedPGN() : (typeof game !== "undefined" && game.pgn ? game.pgn() : "");
+            window.__jcSaveCurrentVaultHighlights(window.currentActiveMatchDbId || window.lastSavedVaultMatchId || "", pgnNow, summary);
+          }
+        } catch (e) {}
+        return r;
+      };
+      window.applyKundliClassifierSummary._jcV22Meta = true;
+    }
+
+    if (typeof window.loadVaultMatch === "function" && !window.loadVaultMatch._jcV22Wrap) {
+      var origLoad = window.loadVaultMatch;
+      window.loadVaultMatch = function (id, fen, isResume, whiteName, blackName) {
+        var res = origLoad.apply(this, arguments);
+        setTimeout(function () {
+          try {
+            if (typeof window.__jcReadVaultMeta === "function" && Array.isArray(window.gameHistory)) {
+              var map = window.__jcReadVaultMeta();
+              var mObj = (window.vaultMatchesById && window.vaultMatchesById[id]) || null;
+              var meta = (id && map["id_" + id]) || (mObj && mObj.pgn && map[window.__jcVaultPgnSig(mObj.pgn)]) || null;
+              if (meta && Array.isArray(meta.clocks)) {
+                for (var i = 0; i < window.gameHistory.length && i < meta.clocks.length; i++) {
+                  if (meta.clocks[i] && meta.clocks[i].length === 2) {
+                    window.gameHistory[i].wTime = meta.clocks[i][0];
+                    window.gameHistory[i].bTime = meta.clocks[i][1];
+                  }
+                }
+                syncSavedClockAtIndex();
+              }
+            }
+            if (isResume && typeof game !== "undefined" && game && !game.game_over()) {
+              var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
+              if ((gameMode === "pvb" || gameMode === "pvb_unrated") && game.turn() !== pCol && typeof window.makeAiMove === "function") {
+                setTimeout(window.makeAiMove, 350);
+              }
+            }
+          } catch (e) {}
+        }, 250);
+        return res;
+      };
+      window.loadVaultMatch._jcV22Wrap = true;
+    }
+  }
+
+  var lastKickSig = "";
+  function kickStalledBotIfNeeded() {
     try {
       if (typeof game === "undefined" || !game || typeof gameMode === "undefined") return;
       if (gameMode !== "pvb" && gameMode !== "pvb_unrated") return;
@@ -9652,90 +9705,417 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (typeof isAnalysisBranchMode !== "undefined" && isAnalysisBranchMode) return;
       if (game.game_over && game.game_over()) return;
       var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
-      if (game.turn() === pCol) { lastBotKickKey = ""; return; }
-      if (window._jcBotThinking || window.isAIThinking || window._jcScanInProgress) return;
-      var statusEl = document.getElementById("status");
-      var stTxt = (statusEl && statusEl.textContent || "").toLowerCase();
+      if (game.turn() === pCol) { lastKickSig = ""; return; }
+      if (window._jcScanInProgress) return;
+      var stEl = document.getElementById("status");
+      var stTxt = (stEl && stEl.textContent || "").toLowerCase();
       if (stTxt.indexOf("thinking") !== -1) return;
 
-      var key = game.fen() + "|" + (typeof historyIndex === "number" ? historyIndex : 0);
-      if (key === lastBotKickKey) return;
-      lastBotKickKey = key;
+      var sig = game.fen() + "|" + (typeof historyIndex === "number" ? historyIndex : 0);
+      if (sig === lastKickSig) return;
+      lastKickSig = sig;
 
       setTimeout(function () {
         try {
           if (typeof matchEnded !== "undefined" && matchEnded) return;
-          if (game.turn() === pCol || window._jcBotThinking || window.isAIThinking) return;
-          if (typeof window.makeBotMove === "function") window.makeBotMove();
-          else if (typeof window.makeAIMove === "function") window.makeAIMove();
-          else if (typeof window.requestAIMove === "function") window.requestAIMove();
-          else if (typeof window.triggerBotMove === "function") window.triggerBotMove();
+          if (game.turn() === pCol) return;
+          var sNow = (document.getElementById("status") && document.getElementById("status").textContent || "").toLowerCase();
+          if (sNow.indexOf("thinking") !== -1) return;
+          if (typeof window.makeAiMove === "function") window.makeAiMove();
         } catch (e) {}
-      }, 900);
+      }, 850);
     } catch (e) {}
   }
 
-  function installHintWatchdog() {
-    var btn = document.getElementById("btn-hint");
-    if (!btn || btn.getAttribute("data-jc-v21-hint")) return;
-    btn.setAttribute("data-jc-v21-hint", "1");
-    btn.addEventListener("click", function () {
-      var startFen = (typeof game !== "undefined" && game && game.fen) ? game.fen() : "";
-      setTimeout(function () {
-        var st = document.getElementById("status");
-        var txt = (st && st.textContent || "").toLowerCase();
-        if (txt.indexOf("calculating") === -1) return;
-        if (!startFen) return;
-        fetch("/eval", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fen: startFen, depth: 12 })
-        }).then(function (r) { return r.json(); }).then(function (d) {
-          var bm = d && (d.best_move || d.bestMove || (d.pv && d.pv[0]));
-          if (bm && bm.length >= 4) {
-            if (typeof window.drawArrow === "function") window.drawArrow(bm.slice(0, 2), bm.slice(2, 4), "rgba(129, 182, 76, 0.94)");
-            if (st) st.textContent = "Hint: " + bm.slice(0, 2) + " \u2192 " + bm.slice(2, 4);
-          } else if (st && st.textContent.toLowerCase().indexOf("calculating") !== -1) {
-            st.textContent = "Hint ready - try again if engine was busy.";
-          }
-        }).catch(function () {
-          if (st && st.textContent.toLowerCase().indexOf("calculating") !== -1) {
-            st.textContent = "Engine busy - tap Hint once more.";
-          }
-        });
-      }, 4200);
-    });
-  }
-
-  function trimArchiveCardBadges() {
-    var lists = document.querySelectorAll("#vault-games-list, #saved-games-list, .vault-list");
-    for (var i = 0; i < lists.length; i++) {
-      var spans = lists[i].querySelectorAll("span");
-      for (var j = 0; j < spans.length; j++) {
-        var t = (spans[j].textContent || "").trim();
-        if (/^(Best|Good|Excellent|Inaccuracy|Mistake|Miss|Book)\s*[:0-9]/i.test(t) || /^(\u2605|\u2713|\?!|\?|\ud83d\udcd6)\s*\d+$/.test(t)) {
-          spans[j].style.display = "none";
-        }
-      }
+  function installRealHintFix() {
+    if (typeof window.requestHint === "function" && !window.requestHint._jcV22Wrap) {
+      var origReq = window.requestHint;
+      window.requestHint = function () {
+        window._jcHintInFlight = true;
+        var curFen = (typeof game !== "undefined" && game && game.fen) ? game.fen() : "";
+        var ret = origReq.apply(this, arguments);
+        setTimeout(function () { window._jcHintInFlight = false; }, 3500);
+        setTimeout(function () {
+          var st = document.getElementById("status");
+          var txt = (st && st.textContent || "").toLowerCase();
+          if (txt.indexOf("calculating") === -1) return;
+          if (!curFen) return;
+          fetch("/eval", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fen: curFen, depth: 12 })
+          }).then(function (r) { return r.json(); }).then(function (d) {
+            var bm = d && (d.best_move || d.bestMove || (d.pv && d.pv[0]));
+            if (bm && bm.length >= 4) {
+              if (typeof window.drawArrow === "function") window.drawArrow(bm.slice(0, 2), bm.slice(2, 4), "rgba(129, 182, 76, 0.95)");
+              if (st) st.textContent = "Hint: " + bm.slice(0, 2).toUpperCase() + " \u2192 " + bm.slice(2, 4).toUpperCase();
+            } else if (st && st.textContent.toLowerCase().indexOf("calculating") !== -1) {
+              st.textContent = "Hint ready - tap again if engine was busy.";
+            }
+          }).catch(function () {
+            if (st && st.textContent.toLowerCase().indexOf("calculating") !== -1) {
+              st.textContent = "Engine busy - tap Hint once more.";
+            }
+          });
+        }, 3000);
+        return ret;
+      };
+      window.requestHint._jcV22Wrap = true;
     }
   }
 
-  function bootV21() {
-    installHintWatchdog();
+  function drawSquareHighlight(sqName, rgba) {
+    var svg = document.getElementById("arrow-overlay");
+    if (!svg || !sqName || sqName.length < 2) return;
+    var f = sqName.charCodeAt(0) - 97, r = parseInt(sqName[1], 10) - 1;
+    if (f < 0 || f > 7 || r < 0 || r > 7) return;
+    var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation === "b") ? "b" : "w";
+    var col = (orient === "w") ? f : (7 - f);
+    var row = (orient === "w") ? (7 - r) : r;
+    var rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("x", String(col * 40));
+    rect.setAttribute("y", String(row * 40));
+    rect.setAttribute("width", "40");
+    rect.setAttribute("height", "40");
+    rect.setAttribute("fill", rgba || "rgba(230, 57, 70, 0.28)");
+    rect.setAttribute("stroke", rgba ? rgba.replace(/0\.\d+\)/, "0.75)") : "rgba(230, 57, 70, 0.75)");
+    rect.setAttribute("stroke-width", "1.6");
+    svg.insertBefore(rect, svg.firstChild);
+  }
+  window.jcHighlightKeySquare = drawSquareHighlight;
+
+  function bootV22() {
+    wrapVaultHooks();
+    installRealHintFix();
     setInterval(function () {
       stampClockOnLatestMove();
-      syncSavedClockAtHistoryIndex();
-      checkAndKickStalledBotTurn();
-      trimArchiveCardBadges();
-      installHintWatchdog();
+      syncSavedClockAtIndex();
+      kickStalledBotIfNeeded();
+      wrapVaultHooks();
+      installRealHintFix();
     }, 550);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV21);
-  else bootV21();
-  window.addEventListener("load", bootV21);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV22);
+  else bootV22();
+  window.addEventListener("load", bootV22);
 })();
 </script>
-<!-- END_JC_V21_MASTER_GLITCH_FIXES -->
+<!-- END_JC_V22_MASTER_FIX_VAULT_HINT_RESUME_SAGAR_ARROWS -->
+
+<!-- JC_V23_FINAL_MASTER_POLISH -->
+<style id="jc-v23-css">
+  #jc-report-sync-btn {
+    background: #2c4a20; color: #c8f79b; border: 1px solid #81b64c;
+    border-radius: 7px; padding: 6px 10px; font-size: 11.5px; font-weight: 800;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+  }
+  #jc-report-sync-btn.synced { background: #1d3517; color: #81b64c; }
+  #jc-report-smart-pill {
+    background: #252320; color: #ddd; border: 1px solid #4a4740;
+    border-radius: 7px; padding: 6px 9px; font-size: 11px; font-weight: 800;
+    cursor: pointer; margin-left: 6px;
+  }
+  #jc-report-smart-pill.on { background: #1c312f; border-color: #1baca6; color: #7ef2ec; }
+</style>
+<script id="jc-v23-js">
+(function () {
+  var BADGE_SVG = {
+    brilliant:  { bg: "#1baca6", col: "#1baca6", lbl: "Brilliant",  svg: '<svg viewBox="0 0 24 24"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">!!</text></svg>' },
+    great:      { bg: "#5c8bb0", col: "#5c8bb0", lbl: "Great",      svg: '<svg viewBox="0 0 24 24"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="17">!</text></svg>' },
+    best:       { bg: "#96bc4b", col: "#96bc4b", lbl: "Best",       svg: '<svg viewBox="0 0 24 24" fill="#fff"><polygon points="12,2.5 14.9,8.7 21.7,9.5 16.6,14.2 18,20.9 12,17.5 6,20.9 7.4,14.2 2.3,9.5 9.1,8.7"/></svg>' },
+    excellent:  { bg: "#81b64c", col: "#81b64c", lbl: "Excellent",  svg: '<svg viewBox="0 0 24 24" fill="#fff"><path d="M2 20h4V10H2v10zm20-9c0-1.1-.9-2-2-2h-6.3l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.17 2 7.59 7.59C7.22 7.95 7 8.45 7 9v9c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l2.02-4.72c.09-.23.14-.47.14-.73v-2.33z"/></svg>' },
+    good:       { bg: "#7fa650", col: "#9bc46a", lbl: "Good",       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 13 10 18 19 7"/></svg>' },
+    book:       { bg: "#a88865", col: "#a88865", lbl: "Book",       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v16H4.5A2.5 2.5 0 0 0 2 21V5.5z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v16h7.5A2.5 2.5 0 0 1 22 21V5.5z"/></svg>' },
+    inaccuracy: { bg: "#f0c15c", col: "#f0c15c", lbl: "Inaccuracy", svg: '<svg viewBox="0 0 24 24"><text x="12" y="17.5" text-anchor="middle" fill="#161512" font-family="Arial,sans-serif" font-weight="900" font-size="14">?!</text></svg>' },
+    mistake:    { bg: "#e6912c", col: "#e6912c", lbl: "Mistake",    svg: '<svg viewBox="0 0 24 24"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="17">?</text></svg>' },
+    miss:       { bg: "#ee6b5b", col: "#ee6b5b", lbl: "Miss",       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>' },
+    blunder:    { bg: "#ca3431", col: "#ca3431", lbl: "Blunder",    svg: '<svg viewBox="0 0 24 24"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">??</text></svg>' }
+  };
+
+  function pickNonZeroPills(c) {
+    var out = [];
+    var s1 = ["brilliant", "great", "excellent", "good"].find(function (k) { return (c[k] || 0) > 0; });
+    if (s1) out.push({ key: s1, n: c[s1] });
+    if ((c.best || 0) > 0) out.push({ key: "best", n: c.best });
+    var s3 = ["blunder", "miss", "mistake", "inaccuracy", "book"].find(function (k) { return (c[k] || 0) > 0; });
+    if (s3) out.push({ key: s3, n: c[s3] });
+    return out;
+  }
+
+  function applyNonZeroGameOverPills(summary) {
+    var box = document.getElementById("jc-go-coach-box");
+    if (!box || !summary) return;
+    var grid = box.querySelector(".jc-go-move-grid3");
+    if (!grid) return;
+
+    var gm = (typeof gameMode !== "undefined") ? String(gameMode) : "pvb";
+    var isHuman = (gm === "pvb" || gm === "pvb_unrated");
+    var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
+    var wC = (summary.white && summary.white.counts) || {};
+    var bC = (summary.black && summary.black.counts) || {};
+    var winner = (typeof gameEndEffect !== "undefined" && gameEndEffect) ? gameEndEffect.winner : null;
+    var srcC;
+    if (isHuman) {
+      srcC = (pCol === "w") ? wC : bC;
+    } else {
+      var winC = (winner === "b") ? bC : wC;
+      srcC = {
+        brilliant: (wC.brilliant || 0) + (bC.brilliant || 0),
+        great: (wC.great || 0) + (bC.great || 0),
+        excellent: (wC.excellent || 0) + (bC.excellent || 0),
+        good: (wC.good || 0) + (bC.good || 0),
+        best: winC.best || 0,
+        blunder: (wC.blunder || 0) + (bC.blunder || 0),
+        miss: (wC.miss || 0) + (bC.miss || 0),
+        mistake: (wC.mistake || 0) + (bC.mistake || 0),
+        inaccuracy: (wC.inaccuracy || 0) + (bC.inaccuracy || 0),
+        book: (wC.book || 0) + (bC.book || 0)
+      };
+    }
+    var pills = pickNonZeroPills(srcC);
+    if (!pills.length) { grid.style.display = "none"; return; }
+    grid.style.display = "grid";
+    grid.style.gridTemplateColumns = "repeat(" + pills.length + ", minmax(0, 1fr))";
+    grid.innerHTML = pills.map(function (p) {
+      var info = BADGE_SVG[p.key] || BADGE_SVG.best;
+      return (
+        '<div class="jc-go-mpill has-hits">' +
+          '<div class="jc-go-mpill-top" style="color:' + info.col + ';">' +
+            '<span class="jc-cc-circle-badge" style="background:' + info.bg + ';">' + info.svg + '</span>' +
+            '<span>' + p.n + '</span>' +
+          '</div>' +
+          '<div class="jc-go-mpill-lbl">' + info.lbl + '</div>' +
+        '</div>'
+      );
+    }).join("");
+  }
+
+  var GRAPH_ICONS = {
+    brilliant: { bg: "#1baca6", txt: "!!", fg: "#fff", pri: 10 },
+    great:     { bg: "#5c8bb0", txt: "!",  fg: "#fff", pri: 8 },
+    blunder:   { bg: "#ca3431", txt: "??", fg: "#fff", pri: 9 },
+    miss:      { bg: "#ee6b5b", txt: "\u00d7", fg: "#fff", pri: 7 },
+    mistake:   { bg: "#e6912c", txt: "?",  fg: "#fff", pri: 6 },
+    book:      { bg: "#a88865", txt: "B",  fg: "#fff", pri: 5 }
+  };
+
+  function drawSmoothChessComGraph(canvasId) {
+    if (canvasId !== "kundli-eval-graph") return;
+    var cv = document.getElementById(canvasId);
+    if (!cv || !cv.getContext || typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || gameHistory.length < 2) return;
+    var ctx = cv.getContext("2d");
+    var w = cv.width, h = cv.height;
+    var n = gameHistory.length;
+    var padX = 8, padY = 6;
+    var pts = [];
+    for (var i = 0; i < n; i++) {
+      var sc = (gameHistory[i] && typeof gameHistory[i].evalScore === "number") ? gameHistory[i].evalScore : 50;
+      sc = Math.max(2, Math.min(98, sc));
+      var x = padX + (i / Math.max(1, n - 1)) * (w - padX * 2);
+      var y = h - padY - (sc / 100.0) * (h - padY * 2);
+      pts.push({ x: x, y: y, idx: i });
+    }
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#2b2926";
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, h);
+    ctx.lineTo(pts[0].x, pts[0].y);
+    for (var j = 1; j < pts.length - 1; j++) {
+      var xc = (pts[j].x + pts[j + 1].x) / 2;
+      var yc = (pts[j].y + pts[j + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[j].x, pts[j].y, xc, yc);
+    }
+    var lastP = pts[pts.length - 1];
+    ctx.lineTo(lastP.x, lastP.y);
+    ctx.lineTo(lastP.x, h);
+    ctx.closePath();
+    ctx.fillStyle = "#e8e6e0";
+    ctx.fill();
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(130, 128, 122, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (var k = 1; k < pts.length - 1; k++) {
+      var xc2 = (pts[k].x + pts[k + 1].x) / 2;
+      var yc2 = (pts[k].y + pts[k + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[k].x, pts[k].y, xc2, yc2);
+    }
+    ctx.lineTo(lastP.x, lastP.y);
+    ctx.strokeStyle = "#81b64c";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    if (typeof historyIndex === "number" && historyIndex >= 0 && historyIndex < pts.length) {
+      var cp = pts[historyIndex];
+      ctx.save();
+      ctx.strokeStyle = "rgba(240, 193, 92, 0.85)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cp.x, 0);
+      ctx.lineTo(cp.x, h);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    var cands = [];
+    var lastBookIdx = -1;
+    for (var m = 1; m < n; m++) {
+      var cls = gameHistory[m] && gameHistory[m].classification;
+      if (!cls || !cls.key) continue;
+      if (cls.key === "book") { lastBookIdx = m; continue; }
+      if (GRAPH_ICONS[cls.key]) {
+        cands.push({ idx: m, key: cls.key, pri: GRAPH_ICONS[cls.key].pri, x: pts[m].x, y: pts[m].y });
+      }
+    }
+    if (lastBookIdx > 0) {
+      cands.push({ idx: lastBookIdx, key: "book", pri: GRAPH_ICONS.book.pri, x: pts[lastBookIdx].x, y: pts[lastBookIdx].y });
+    }
+    cands.sort(function (a, b) { return b.pri - a.pri; });
+    var placed = [];
+    for (var c = 0; c < cands.length && placed.length < 10; c++) {
+      var item = cands[c];
+      if (!placed.some(function (p) { return Math.abs(p.x - item.x) < 18; })) placed.push(item);
+    }
+
+    for (var d = 0; d < placed.length; d++) {
+      var it = placed[d];
+      var st = GRAPH_ICONS[it.key];
+      var cy = Math.max(10, Math.min(h - 10, it.y));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(it.x, cy, 7.2, 0, Math.PI * 2);
+      ctx.fillStyle = st.bg;
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = "#181714";
+      ctx.stroke();
+      ctx.fillStyle = st.fg;
+      ctx.font = "900 8.5px Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(st.txt, it.x, cy + 0.5);
+      ctx.restore();
+    }
+  }
+
+  function injectReportSyncControls() {
+    var km = document.getElementById("kundli-modal");
+    if (!km) return;
+    var analyzeBtn = km.querySelector("button[onclick*='runFullPgnStockfishScan'], button[onclick*='runDeepKundliScan']");
+    if (!analyzeBtn || !analyzeBtn.parentNode) return;
+    if (document.getElementById("jc-report-sync-btn")) return;
+
+    var syncBtn = document.createElement("button");
+    syncBtn.id = "jc-report-sync-btn";
+    syncBtn.type = "button";
+    syncBtn.innerHTML = "&#128190; Sync";
+    syncBtn.title = "Save this analysis to Saved Games History";
+    syncBtn.onclick = function () {
+      try {
+        var realRes = window.currentLoadedVaultResult || "";
+        if (!realRes && typeof game !== "undefined" && game) {
+          if (game.in_checkmate && game.in_checkmate()) realRes = "Checkmate!";
+          else if (game.in_stalemate && game.in_stalemate()) realRes = "Stalemate";
+          else if (game.in_draw && game.in_draw()) realRes = "Draw";
+          else realRes = "Saved Match";
+        }
+        if (typeof window.__jcSaveCurrentVaultHighlights === "function") {
+          var pgnNow = (typeof window.buildBrandedPGN === "function") ? window.buildBrandedPGN() : (typeof game !== "undefined" && game.pgn ? game.pgn() : "");
+          window.__jcSaveCurrentVaultHighlights(window.currentActiveMatchDbId || "", pgnNow, window.lastKundliSummary || null, true);
+        }
+        if (typeof window.saveCurrentMatchToVault === "function") {
+          window.saveCurrentMatchToVault(realRes || "Checkmate!", function () {
+            if (typeof window.refreshMatchVaultList === "function") window.refreshMatchVaultList();
+          });
+        }
+        syncBtn.classList.add("synced");
+        syncBtn.innerHTML = "&#10003; Synced";
+        if (typeof showAndroidToast === "function") showAndroidToast("Analysis synced to Saved Games History!");
+        setTimeout(function () {
+          syncBtn.classList.remove("synced");
+          syncBtn.innerHTML = "&#128190; Sync";
+        }, 2500);
+      } catch (e) {}
+    };
+    analyzeBtn.parentNode.appendChild(syncBtn);
+
+    if (!document.getElementById("jc-report-smart-pill")) {
+      var smBtn = document.createElement("button");
+      smBtn.id = "jc-report-smart-pill";
+      smBtn.type = "button";
+      function refreshSm() {
+        var isOn = true;
+        try { isOn = localStorage.getItem("jc_smart_analysis") !== "0"; } catch (e) {}
+        smBtn.classList.toggle("on", isOn);
+        smBtn.textContent = isOn ? "\u26a1 Smart: ON" : "\u26a1 Smart: OFF";
+      }
+      smBtn.onclick = function () {
+        var cur = true;
+        try { cur = localStorage.getItem("jc_smart_analysis") !== "0"; } catch (e) {}
+        try { localStorage.setItem("jc_smart_analysis", cur ? "0" : "1"); } catch (e) {}
+        var chk = document.getElementById("smart-analysis-toggle");
+        if (chk) { chk.checked = !cur; chk.dispatchEvent(new Event("change")); }
+        refreshSm();
+      };
+      refreshSm();
+      analyzeBtn.parentNode.appendChild(smBtn);
+    }
+  }
+
+  function bootV23() {
+    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV23Wrap) {
+      var origFin = window.jcFinishGameOverOdometer;
+      window.jcFinishGameOverOdometer = function (summary) {
+        window.lastKundliSummary = summary;
+        var r = origFin.apply(this, arguments);
+        setTimeout(function () { applyNonZeroGameOverPills(summary); }, 60);
+        return r;
+      };
+      window.jcFinishGameOverOdometer._jcV23Wrap = true;
+    }
+
+    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV23Track) {
+      var origApply = window.applyKundliClassifierSummary;
+      window.applyKundliClassifierSummary = function (summary) {
+        window.lastKundliSummary = summary;
+        var r = origApply.apply(this, arguments);
+        try { drawSmoothChessComGraph("kundli-eval-graph"); } catch (e) {}
+        return r;
+      };
+      window.applyKundliClassifierSummary._jcV23Track = true;
+    }
+
+    if (typeof window.renderChessComGraphOnCanvas === "function" && !window.renderChessComGraphOnCanvas._jcV23Smooth) {
+      var origG = window.renderChessComGraphOnCanvas;
+      window.renderChessComGraphOnCanvas = function (canvasId) {
+        var r = origG.apply(this, arguments);
+        try { drawSmoothChessComGraph(canvasId); } catch (e) {}
+        return r;
+      };
+      window.renderChessComGraphOnCanvas._jcV23Smooth = true;
+    }
+
+    setInterval(injectReportSyncControls, 700);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV23);
+  else bootV23();
+  window.addEventListener("load", bootV23);
+})();
+</script>
+<!-- END_JC_V23_FINAL_MASTER_POLISH -->
 </body>
 </html>
