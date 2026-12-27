@@ -9468,5 +9468,123 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V18_SIDEBAR_AND_GAMEOVER -->
+
+<!-- JC_V20_FOCUS_LOCK_BADGE_SYNC -->
+<style id="jc-v20-css">
+  /* 1. Hard-Lock Viewport during Explain Why Focus Mode (Board locked at top, ONLY #jcx scrolls!) */
+  @media (max-width: 779px) {
+    html.jc-explain-focus,
+    body.jc-explain-focus {
+      position: fixed !important;
+      top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+      width: 100% !important; height: 100% !important;
+      overflow: hidden !important; overscroll-behavior: none !important;
+      padding-bottom: 0 !important;
+    }
+    body.jc-explain-focus .main-wrapper { overflow: hidden !important; }
+    body.jc-explain-focus .timer-bar.bottom-player-bar,
+    body.jc-explain-focus #eval-wrapper { display: none !important; }
+  }
+
+  /* 2. Hide board classification badges during Explain Why preview so fake !! / ?! NEVER appear on preview squares */
+  body.jc-explain-focus #board .move-badge,
+  body.jc-explain-focus #board .jc-move-badge,
+  body.jc-explain-focus #board .move-class-badge,
+  body.jc-explain-focus #board .chessis-move-badge,
+  body.jc-explain-focus #board .jc-k-icon,
+  body.jc-explain-focus #board [class*="badge"],
+  body.jc-explain-focus #board [data-badge] {
+    display: none !important; visibility: hidden !important; opacity: 0 !important;
+  }
+
+  /* 3. Instant crisp chip switching inside #jcx (zero ghost double-highlighted chips) */
+  #jcx [data-jcx-chip], #jcx button { transition: none !important; }
+</style>
+<script id="jc-v20-js">
+(function () {
+  function syncFocusHtmlClass() {
+    var on = !!(document.body && document.body.classList.contains("jc-explain-focus"));
+    document.documentElement.classList.toggle("jc-explain-focus", on);
+  }
+
+  function isCurrentMoveLockedFromOverwrite() {
+    try {
+      if (document.body && document.body.classList.contains("jc-explain-focus")) return true;
+      if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || typeof historyIndex !== "number") return false;
+      var rec = gameHistory[historyIndex];
+      if (!rec || !rec.classification || !rec.classification.key) return false;
+      var isFinishedOrArchive = (window.gameMode === "archive") ||
+                                (typeof window.isMatchOver === "function" && window.isMatchOver());
+      var inBranch = (typeof window.isAnalysisBranchMode !== "undefined" && !!window.isAnalysisBranchMode);
+      if (isFinishedOrArchive && !inBranch) return true;
+      if (rec.classification.reason && rec.classification.move_acc !== undefined && rec.evalDepth && rec.evalDepth >= 8) {
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function installClassificationSyncLock() {
+    if (window.jQuery && window.jQuery.ajaxPrefilter && !window._jcV20AjaxGuard) {
+      window._jcV20AjaxGuard = true;
+      window.jQuery.ajaxPrefilter(function (options, origOpts, jqXHR) {
+        var u = String(options.url || "");
+        if (/\/eval(\?|$)/.test(u) && !/deep_eval/.test(u)) {
+          if (window._jcScanInProgress) return;
+          if (isCurrentMoveLockedFromOverwrite()) jqXHR.abort();
+        }
+      });
+    }
+
+    if (typeof window.classifyMoveByEval === "function" && !window.classifyMoveByEval._jcV20Locked) {
+      var origCls = window.classifyMoveByEval;
+      window.classifyMoveByEval = function (idx) {
+        try {
+          if (typeof gameHistory !== "undefined" && Array.isArray(gameHistory) && gameHistory[idx]) {
+            var existing = gameHistory[idx].classification;
+            if (existing && existing.key && existing.move_acc !== undefined && !window._jcScanInProgress) {
+              return existing;
+            }
+          }
+        } catch (e) {}
+        return origCls.apply(this, arguments);
+      };
+      window.classifyMoveByEval._jcV20Locked = true;
+    }
+
+    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV20AutoSave) {
+      var origApply = window.applyKundliClassifierSummary;
+      window.applyKundliClassifierSummary = function (summary) {
+        var r = origApply.apply(this, arguments);
+        try {
+          if (!window._jcScanInProgress && summary && typeof window.saveCurrentMatchToVault === "function") {
+            clearTimeout(window._jcV20SaveTmr);
+            window._jcV20SaveTmr = setTimeout(function () {
+              try { window.saveCurrentMatchToVault("Analyzed Match"); } catch (e) {}
+            }, 600);
+          }
+        } catch (e) {}
+        return r;
+      };
+      window.applyKundliClassifierSummary._jcV20AutoSave = true;
+    }
+  }
+
+  function bootV20() {
+    syncFocusHtmlClass();
+    installClassificationSyncLock();
+    if (document.body && !document.body.getAttribute("data-jc-v20-obs")) {
+      document.body.setAttribute("data-jc-v20-obs", "1");
+      new MutationObserver(syncFocusHtmlClass).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    }
+    setInterval(syncFocusHtmlClass, 300);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV20);
+  else bootV20();
+  window.addEventListener("load", bootV20);
+})();
+</script>
+<!-- END_JC_V20_FOCUS_LOCK_BADGE_SYNC -->
 </body>
 </html>
