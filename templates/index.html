@@ -9811,32 +9811,33 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
 
 
-<!-- JC_V27_AUTO_PERSIST_LUMICHESS_DOTS_CINEMATIC_BRILLIANCY -->
-<style id="jc-v27-css">
-  /* 1. Cinematic Edit-Style Brilliancy Overlay (Dark Spotlight + 3D Flying Piece + Shockwave Canvas) */
+
+
+<!-- JC_V28_SYNC_RESTORE_NO_RING_READABLE_PHASES_3D_FLY -->
+<style id="jc-v28-css">
   #jc-bril-stage {
     position: absolute; inset: 0; pointer-events: none; z-index: 55;
-    overflow: visible; perspective: 650px;
+    overflow: visible; perspective: 720px;
   }
   #jc-bril-dim {
     position: absolute; inset: 0; pointer-events: none; border-radius: 4px;
-    opacity: 0; transition: opacity 0.16s ease-out;
+    opacity: 0; transition: opacity 0.18s ease-out;
   }
   #jc-bril-dim.show { opacity: 1; }
   #jc-bril-canvas {
     position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
   }
   .jc-bril-flyer {
-    position: absolute; pointer-events: none; z-index: 60;
+    position: absolute; pointer-events: none; z-index: 62;
     transform-origin: center center; will-change: transform, left, top, filter;
     display: flex; align-items: center; justify-content: center;
   }
   .jc-bril-flyer > * {
-    width: 100% !important; height: 100% !important; object-fit: contain !important;
-    display: block !important;
+    width: 96% !important; height: 96% !important; object-fit: contain !important;
+    display: block !important; pointer-events: none !important;
   }
   .jc-bril-badge-pop {
-    position: absolute; z-index: 65; pointer-events: none;
+    position: absolute; z-index: 68; pointer-events: none;
     width: 26px; height: 26px; border-radius: 50%;
     background: radial-gradient(circle at 30% 30%, #48fff6, #1baca6 65%, #0c6e6a);
     color: #fff; font-family: Arial, system-ui, sans-serif;
@@ -9845,27 +9846,23 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     box-shadow: 0 0 18px rgba(56, 246, 238, 0.95), 0 3px 10px rgba(0, 0, 0, 0.65);
     border: 1.8px solid rgba(255, 255, 255, 0.92);
     transform: translate(-50%, -50%) scale(0);
-    animation: jcV27BadgePop 1.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: jcV28BadgePop 1.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
-  @keyframes jcV27BadgePop {
+  @keyframes jcV28BadgePop {
     0%   { transform: translate(-50%, -50%) scale(0) rotate(-18deg); opacity: 0; }
-    16%  { transform: translate(-50%, -50%) scale(1.26) rotate(4deg); opacity: 1; }
-    30%  { transform: translate(-50%, -50%) scale(1.0) rotate(0deg); opacity: 1; }
+    15%  { transform: translate(-50%, -50%) scale(1.25) rotate(4deg); opacity: 1; }
+    28%  { transform: translate(-50%, -50%) scale(1.0) rotate(0deg); opacity: 1; }
     82%  { transform: translate(-50%, -50%) scale(1.02) rotate(0deg); opacity: 1; }
     100% { transform: translate(-50%, -50%) scale(0.85) rotate(0deg); opacity: 0; }
   }
-  @keyframes jcV27BoardImpact {
+  @keyframes jcV28BoardImpact {
     0%   { transform: translate(0, 0) scale(1); }
-    20%  { transform: translate(-2.5px, 2px) scale(1.008); }
-    45%  { transform: translate(2.5px, -1.8px) scale(1.005); }
-    72%  { transform: translate(-1.2px, 1px) scale(1.002); }
+    22%  { transform: translate(-2.5px, 2px) scale(1.008); }
+    48%  { transform: translate(2.4px, -1.8px) scale(1.005); }
+    74%  { transform: translate(-1px, 1px) scale(1.002); }
     100% { transform: translate(0, 0) scale(1); }
   }
-  #board.jc-v27-shake {
-    animation: jcV27BoardImpact 0.24s ease-out;
-  }
-
-  /* 2. Small unobtrusive Sync button in Game Report header */
+  #board.jc-v28-shake { animation: jcV28BoardImpact 0.25s ease-out; }
   #jc-v26-sync-btn {
     background: #2f2818; color: #ffe39e; border: 1px solid #d4a64a;
     border-radius: 6px; padding: 4px 9px; font-size: 11px; font-weight: 800;
@@ -9873,13 +9870,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
   #jc-v26-sync-btn.synced { background: #1d3818; border-color: #81b64c; color: #b2f282; }
 </style>
-<script id="jc-v27-js">
+<script id="jc-v28-js">
 (function () {
-  /* =====================================================================
-     1. FULL ANALYSIS AUTO-SAVE & INSTANT AUTO-RESTORE (BY EXACT PGN HASH)
-     ===================================================================== */
   var FULL_CACHE_KEY = "jc_full_analysis_v1";
-
   var BADGE_LOOKUP = {
     book:       { key: "book",       label: "Book",       symbol: "\ud83d\udcd6", color: "#a88865", text: "#ffffff", svg: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v16H4.5A2.5 2.5 0 0 0 2 21V5.5z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v16h7.5A2.5 2.5 0 0 1 22 21V5.5z"/></svg>' },
     brilliant:  { key: "brilliant",  label: "Brilliant",  symbol: "!!", color: "#1baca6", text: "#ffffff", svg: '<svg viewBox="0 0 24 24" width="14" height="14"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="16">!!</text></svg>' },
@@ -9895,10 +9888,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     blunder:    { key: "blunder",    label: "Blunder",    symbol: "??", color: "#ca3431", text: "#ffffff", svg: '<svg viewBox="0 0 24 24" width="14" height="14"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">??</text></svg>' }
   };
 
-  function readFullAnalysisCache() {
+  function readFullCache() {
     try { return JSON.parse(localStorage.getItem(FULL_CACHE_KEY) || "{}") || {}; } catch (e) { return {}; }
   }
-  function writeFullAnalysisCache(map) {
+  function writeFullCache(map) {
     try {
       var ks = Object.keys(map || {});
       if (ks.length > 35) {
@@ -9909,18 +9902,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     } catch (e) {}
   }
 
-  function getCurrentGamePgnSig() {
+  function computeCurrentPgnSig(pgnHint) {
     try {
       if (typeof window.__jcVaultPgnSig !== "function") return "";
-      var pgn = (typeof window.buildBrandedPGN === "function") ? window.buildBrandedPGN() : (typeof game !== "undefined" && game && game.pgn ? game.pgn() : "");
-      if ((!pgn || pgn.length < 8) && Array.isArray(window.gameHistory) && window.gameHistory.length > 1) {
+      var pgn = pgnHint || "";
+      if (!pgn && Array.isArray(window.gameHistory) && window.gameHistory.length > 1) {
         pgn = window.gameHistory.slice(1).map(function (r) { return (r && r.moveObj && r.moveObj.san) || ""; }).join(" ");
       }
+      if (!pgn && typeof window.buildBrandedPGN === "function") pgn = window.buildBrandedPGN();
+      if (!pgn && typeof game !== "undefined" && game && game.pgn) pgn = game.pgn();
       return window.__jcVaultPgnSig(pgn);
     } catch (e) { return ""; }
   }
 
-  function isRealCompletedAnalysis(summary) {
+  function isRealSummary(summary) {
     try {
       if (!summary || !summary.white || !summary.black) return false;
       if (!Array.isArray(window.gameHistory) || window.gameHistory.length < 3) return false;
@@ -9936,13 +9931,30 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     } catch (e) { return false; }
   }
 
-  var _v27RestoringNow = false;
+  var _v28RestoringNow = false;
+  var _v28HydratedSig = "";
+
+  function setSavedStatusBanner(txt) {
+    var km = document.getElementById("kundli-modal");
+    if (!km) return;
+    var all = km.querySelectorAll("div, span, p");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.children.length > 0) continue;
+      var t = (el.textContent || "").trim();
+      if (/^Ready to analyze/i.test(t)) {
+        el.textContent = txt;
+        el.style.color = "#81b64c";
+        break;
+      }
+    }
+  }
 
   function autoPersistFullAnalysis(summary, forceSave) {
-    if (_v27RestoringNow) return;
+    if (_v28RestoringNow) return;
     try {
-      if (!forceSave && !isRealCompletedAnalysis(summary)) return;
-      var sig = getCurrentGamePgnSig();
+      if (!forceSave && !isRealSummary(summary)) return;
+      var sig = computeCurrentPgnSig("");
       if (!sig || !Array.isArray(window.gameHistory) || window.gameHistory.length < 2) return;
 
       var packedMoves = [];
@@ -9964,9 +9976,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         ]);
       }
 
-      var cache = readFullAnalysisCache();
+      var cache = readFullCache();
       cache[sig] = { ts: Date.now(), summary: summary, moves: packedMoves };
-      writeFullAnalysisCache(cache);
+      writeFullCache(cache);
+      _v28HydratedSig = sig;
 
       var pgnNow = (typeof window.buildBrandedPGN === "function") ? window.buildBrandedPGN() : (typeof game !== "undefined" && game && game.pgn ? game.pgn() : "");
       if (typeof window.__jcSaveCurrentVaultHighlights === "function") {
@@ -9976,28 +9989,29 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (window.currentActiveMatchDbId && window.currentLoadedVaultResult &&
           String(window.currentLoadedVaultResult).toLowerCase().indexOf("progress") === -1 &&
           typeof window.saveCurrentMatchToVault === "function") {
-        clearTimeout(window._jcV27AutoSyncTmr);
-        window._jcV27AutoSyncTmr = setTimeout(function () {
+        clearTimeout(window._jcV28AutoSyncTmr);
+        window._jcV28AutoSyncTmr = setTimeout(function () {
           try {
             window.saveCurrentMatchToVault(window.currentLoadedVaultResult, function () {
               if (typeof window.refreshMatchVaultList === "function") window.refreshMatchVaultList();
             });
           } catch (e) {}
-        }, 500);
+        }, 450);
       }
     } catch (e) {}
   }
 
-  function hydrateAnalysisFromCacheIfAvailable(pgnHint) {
+  function hydrateSyncNow(pgnHint) {
     try {
       if (!Array.isArray(window.gameHistory) || window.gameHistory.length < 2) return false;
-      var sig = (pgnHint && typeof window.__jcVaultPgnSig === "function") ? window.__jcVaultPgnSig(pgnHint) : getCurrentGamePgnSig();
+      var sig = computeCurrentPgnSig(pgnHint);
       if (!sig) return false;
-      var cache = readFullAnalysisCache();
+      var cache = readFullCache();
       var saved = cache[sig];
       if (!saved || !Array.isArray(saved.moves) || saved.moves.length !== window.gameHistory.length) return false;
 
-      _v27RestoringNow = true;
+      _v28RestoringNow = true;
+      _v28HydratedSig = sig;
       for (var i = 0; i < window.gameHistory.length; i++) {
         var row = saved.moves[i];
         var rec = window.gameHistory[i];
@@ -10005,7 +10019,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         rec.cp = row[0];
         rec.evalScore = row[1];
         rec.evalText = row[2];
-        rec.evalDepth = row[3] || 12;
+        rec.evalDepth = row[3] || 14;
         rec.bestMoveUci = row[4] || "";
         rec.nextBestUci = row[5] || "";
         rec.nextSecondCp = row[6];
@@ -10031,21 +10045,35 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (typeof window.drawAllEvalGraphs === "function") window.drawAllEvalGraphs();
       else if (typeof window.renderChessComGraphOnCanvas === "function") window.renderChessComGraphOnCanvas("kundli-eval-graph");
       if (typeof window.renderBoard === "function") window.renderBoard();
-      setTimeout(function () { _v27RestoringNow = false; }, 120);
+      setSavedStatusBanner("\u2713 Saved Analysis Loaded (Synced)");
+      replacePhaseGradesInReport();
+      setTimeout(function () { _v28RestoringNow = false; }, 180);
       return true;
     } catch (e) {
-      _v27RestoringNow = false;
+      _v28RestoringNow = false;
       return false;
     }
   }
 
-  /* =====================================================================
-     2. LUMICHESS-STYLE EVAL GRAPH DOTS (NO BLACK RING, ALL BOOK MOVES,
-        SELECTED DOT ENLARGES, ZERO PHANTOM DOTS AHEAD OF LIVE SCAN!)
-     ===================================================================== */
+  var GRADE_WORDS = { "A+": "Perfect", "A": "Strong", "B+": "Solid", "B": "Solid", "C+": "Shaky", "C": "Shaky", "D": "Weak" };
+
+  function replacePhaseGradesInReport() {
+    var km = document.getElementById("kundli-modal");
+    if (!km) return;
+    var nodes = km.querySelectorAll("div, span, td, p");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.children.length > 0) continue;
+      var t = (el.textContent || "").trim();
+      if (/^W:\s*(A\+|A|B\+|B|C\+|C|D|--)\s*\|\s*B:\s*(A\+|A|B\+|B|C\+|C|D|--)$/.test(t)) {
+        el.textContent = t.replace(/\b(A\+|B\+|C\+|A|B|C|D)\b/g, function (m) { return GRADE_WORDS[m] || m; });
+      }
+    }
+  }
+
   var LUMI_DOTS = {
-    brilliant:  { fill: "#1baca6", r: 4.2, pri: 10 },
-    genius:     { fill: "#00c2d1", r: 4.2, pri: 10 },
+    brilliant:  { fill: "#1baca6", r: 4.3, pri: 10 },
+    genius:     { fill: "#00c2d1", r: 4.3, pri: 10 },
     great:      { fill: "#5c8bb0", r: 3.8, pri: 8 },
     blunder:    { fill: "#ca3431", r: 4.0, pri: 9 },
     miss:       { fill: "#ee6b5b", r: 3.7, pri: 7 },
@@ -10061,8 +10089,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
       if (el.children.length > 0) continue;
-      var t = (el.textContent || "").trim();
-      var m = t.match(/Live Analysis\s+(\d+)\s*\/\s*(\d+)/i);
+      var m = (el.textContent || "").trim().match(/Live Analysis\s+(\d+)\s*\/\s*(\d+)/i);
       if (m) return parseInt(m[1], 10);
     }
     return -1;
@@ -10113,7 +10140,6 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
     inacCands.sort(function (a, b) { return b.drop - a.drop; });
     for (var u = 0; u < Math.min(2, inacCands.length); u++) pts.push(inacCands[u]);
-
     if (!pts.length) return;
     pts.sort(function (a, b) { return a.spec.pri - b.spec.pri; });
 
@@ -10122,7 +10148,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     for (var j = 0; j < pts.length; j++) {
       var p = pts[j];
       var isSelected = (typeof historyIndex === "number" && historyIndex === p.idx);
-      var r = isSelected ? (p.spec.r + 1.9) : p.spec.r;
+      var r = isSelected ? (p.spec.r + 2.1) : p.spec.r;
       var cx = Math.max(r + 1, Math.min(cssW - r - 1, p.x));
       var cy = Math.max(r + 1, Math.min(cssH - r - 1, p.y));
 
@@ -10130,21 +10156,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = p.spec.fill;
       ctx.fill();
-
-      if (isSelected) {
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
-        ctx.stroke();
-      }
     }
     ctx.restore();
   }
 
-  /* =====================================================================
-     3. CINEMATIC VIDEO-EDIT BRILLIANCY ANIMATION (60 FPS OFFLINE CANVAS)
-     ===================================================================== */
   var brilRafId = 0;
-  var brilEndTimer = 0;
   var brilHiddenPiece = null;
   var lastBrilKey = "";
 
@@ -10159,31 +10175,30 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var bass = ctx.createOscillator();
       var bGain = ctx.createGain();
       bass.type = "sine";
-      bass.frequency.setValueAtTime(140, now);
-      bass.frequency.exponentialRampToValueAtTime(48, now + 0.24);
-      bGain.gain.setValueAtTime(0.16, now);
-      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      bass.frequency.setValueAtTime(135, now);
+      bass.frequency.exponentialRampToValueAtTime(44, now + 0.28);
+      bGain.gain.setValueAtTime(0.18, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
       bass.connect(bGain); bGain.connect(ctx.destination);
-      bass.start(now); bass.stop(now + 0.29);
+      bass.start(now); bass.stop(now + 0.33);
 
       [659.25, 987.77, 1318.5].forEach(function (freq, idx) {
         var osc = ctx.createOscillator();
         var g = ctx.createGain();
         osc.type = "triangle";
-        osc.frequency.setValueAtTime(freq, now + idx * 0.045);
-        g.gain.setValueAtTime(0.001, now + idx * 0.045);
-        g.gain.linearRampToValueAtTime(0.075, now + idx * 0.045 + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.55);
+        osc.frequency.setValueAtTime(freq, now + idx * 0.05);
+        g.gain.setValueAtTime(0.001, now + idx * 0.05);
+        g.gain.linearRampToValueAtTime(0.075, now + idx * 0.05 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.05 + 0.62);
         osc.connect(g); g.connect(ctx.destination);
-        osc.start(now + idx * 0.045);
-        osc.stop(now + idx * 0.045 + 0.58);
+        osc.start(now + idx * 0.05);
+        osc.stop(now + idx * 0.05 + 0.65);
       });
     } catch (e) {}
   }
 
   function stopBrilliancyCinematic() {
     if (brilRafId) { cancelAnimationFrame(brilRafId); brilRafId = 0; }
-    if (brilEndTimer) { clearTimeout(brilEndTimer); brilEndTimer = 0; }
     if (brilHiddenPiece) {
       try { brilHiddenPiece.style.visibility = ""; } catch (e) {}
       brilHiddenPiece = null;
@@ -10191,7 +10206,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var st = document.getElementById("jc-bril-stage");
     if (st && st.parentNode) st.parentNode.removeChild(st);
     var bEl = document.getElementById("board");
-    if (bEl) bEl.classList.remove("jc-v27-shake");
+    if (bEl) bEl.classList.remove("jc-v28-shake");
   }
 
   function sqToGridPos(sqName) {
@@ -10200,6 +10215,17 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (f < 0 || f > 7 || r < 0 || r > 7) return null;
     var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation === "b") ? "b" : "w";
     return { col: (orient === "w") ? f : (7 - f), row: (orient === "w") ? (7 - r) : r };
+  }
+
+  function findSquarePieceElement(boardEl, sqName, gridPos) {
+    var sqEl = boardEl.querySelector('[data-square="' + sqName + '"], [data-sq="' + sqName + '"], .square-' + sqName + ', #sq-' + sqName);
+    if (!sqEl && gridPos) {
+      var allSqs = boardEl.querySelectorAll(".square");
+      var idx = gridPos.row * 8 + gridPos.col;
+      if (allSqs && allSqs.length >= 64 && allSqs[idx]) sqEl = allSqs[idx];
+    }
+    if (!sqEl) return null;
+    return sqEl.querySelector("img, svg.piece, .piece");
   }
 
   function playBrilliancyCinematic() {
@@ -10247,7 +10273,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var pctY = ((pTo.row + 0.5) * 12.5).toFixed(1) + "%";
       dim.style.background =
         "radial-gradient(circle at " + pctX + " " + pctY + ", " +
-        "rgba(27, 172, 166, 0.24) 0%, rgba(16, 48, 52, 0.45) 14%, rgba(6, 8, 12, 0.78) 38%, rgba(4, 5, 8, 0.86) 100%)";
+        "rgba(27, 172, 166, 0.25) 0%, rgba(16, 48, 52, 0.45) 14%, rgba(6, 8, 12, 0.80) 38%, rgba(4, 5, 8, 0.88) 100%)";
       stage.appendChild(dim);
 
       var dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -10258,8 +10284,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       stage.appendChild(cv);
       var ctx = cv.getContext("2d");
 
-      var destSqEl = boardEl.querySelector('[data-square="' + toSq + '"], .square-' + toSq);
-      var origPiece = destSqEl ? destSqEl.querySelector(".piece, img") : null;
+      var origPiece = findSquarePieceElement(boardEl, toSq, pTo);
       var flyer = null;
       if (origPiece) {
         flyer = document.createElement("div");
@@ -10279,23 +10304,23 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       requestAnimationFrame(function () { dim.classList.add("show"); });
 
       var particles = [];
-      for (var k = 0; k < 34; k++) {
-        var ang = (Math.PI * 2 * k / 34) + (Math.random() - 0.5) * 0.35;
+      for (var k = 0; k < 36; k++) {
+        var ang = (Math.PI * 2 * k / 36) + (Math.random() - 0.5) * 0.32;
         var spd = (0.7 + Math.random() * 2.5) * (sqW / 32);
         particles.push({
-          x: tx + (Math.random() - 0.5) * sqW * 0.3,
-          y: ty + (Math.random() - 0.5) * sqH * 0.3,
+          x: tx + (Math.random() - 0.5) * sqW * 0.28,
+          y: ty + (Math.random() - 0.5) * sqH * 0.28,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd - 0.25,
           r: 1.5 + Math.random() * 3.0,
           col: (k % 3 === 0) ? "#ffffff" : ((k % 3 === 1) ? "#48fff6" : "#1baca6"),
-          life: 0.7 + Math.random() * 0.75
+          life: 0.72 + Math.random() * 0.75
         });
       }
 
       var t0 = performance.now();
-      var FLIGHT_MS = 380;
-      var TOTAL_MS = 1950;
+      var FLIGHT_MS = 620;
+      var TOTAL_MS = 2250;
       var impactFired = false;
       var badgeAdded = false;
 
@@ -10310,26 +10335,27 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
         if (elapsed < FLIGHT_MS) {
           var p = elapsed / FLIGHT_MS;
-          var ease = 1 - Math.pow(1 - p, 3);
+          var ease = p < 0.5 ? (4 * p * p * p) : (1 - Math.pow(-2 * p + 2, 3) / 2);
           var cx = fx + (tx - fx) * ease;
-          var cy = fy + (ty - fy) * ease - Math.sin(p * Math.PI) * sqH * 0.42;
-          var liftScale = 1.0 + Math.sin(p * Math.PI) * 0.52;
-          var tilt = Math.sin(p * Math.PI) * ((tx >= fx) ? -18 : 18);
+          var cy = fy + (ty - fy) * ease - Math.sin(p * Math.PI) * sqH * 0.58;
+          var liftScale = 1.0 + Math.sin(p * Math.PI) * 0.68;
+          var rotZ = Math.sin(p * Math.PI) * ((tx >= fx) ? -22 : 22);
+          var rotY = Math.sin(p * Math.PI) * 28;
 
           if (flyer) {
             flyer.style.left = (cx - sqW / 2) + "px";
             flyer.style.top = (cy - sqH / 2) + "px";
-            flyer.style.transform = "scale(" + liftScale.toFixed(3) + ") rotate(" + tilt.toFixed(1) + "deg)";
-            flyer.style.filter = "drop-shadow(0 0 14px rgba(56, 246, 238, 0.95)) drop-shadow(0 12px 16px rgba(0, 0, 0, 0.75))";
+            flyer.style.transform = "scale(" + liftScale.toFixed(3) + ") rotateY(" + rotY.toFixed(1) + "deg) rotateZ(" + rotZ.toFixed(1) + "deg)";
+            flyer.style.filter = "drop-shadow(0 0 18px rgba(72, 255, 246, 0.98)) drop-shadow(0 16px 20px rgba(0, 0, 0, 0.85))";
           }
 
           var grad = ctx.createLinearGradient(fx, fy, cx, cy);
           grad.addColorStop(0, "rgba(27, 172, 166, 0.0)");
-          grad.addColorStop(0.55, "rgba(56, 246, 238, 0.35)");
-          grad.addColorStop(1, "rgba(180, 255, 252, 0.85)");
+          grad.addColorStop(0.5, "rgba(56, 246, 238, 0.42)");
+          grad.addColorStop(1, "rgba(210, 255, 254, 0.90)");
           ctx.save();
           ctx.strokeStyle = grad;
-          ctx.lineWidth = sqW * 0.32 * (1 - p * 0.35);
+          ctx.lineWidth = sqW * 0.34 * (1 - p * 0.25);
           ctx.lineCap = "round";
           ctx.beginPath();
           ctx.moveTo(fx, fy);
@@ -10339,20 +10365,20 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         } else {
           if (!impactFired) {
             impactFired = true;
-            boardEl.classList.add("jc-v27-shake");
+            boardEl.classList.add("jc-v28-shake");
             playBrilliancyImpactChime();
-            setTimeout(function () { boardEl.classList.remove("jc-v27-shake"); }, 260);
+            setTimeout(function () { boardEl.classList.remove("jc-v28-shake"); }, 260);
           }
 
           var tImp = (elapsed - FLIGHT_MS) / (TOTAL_MS - FLIGHT_MS);
           var fade = tImp > 0.72 ? Math.max(0, 1 - (tImp - 0.72) / 0.28) : 1;
 
           if (flyer) {
-            var bounce = tImp < 0.14 ? (1.16 - (tImp / 0.14) * 0.16) : 1.0;
+            var bounce = tImp < 0.14 ? (1.18 - (tImp / 0.14) * 0.18) : 1.0;
             flyer.style.left = (tx - sqW / 2) + "px";
             flyer.style.top = (ty - sqH / 2) + "px";
             flyer.style.transform = "scale(" + bounce.toFixed(3) + ") rotate(0deg)";
-            flyer.style.filter = "drop-shadow(0 0 " + Math.round(16 * fade) + "px rgba(72, 255, 246, 0.95))";
+            flyer.style.filter = "drop-shadow(0 0 " + Math.round(18 * fade) + "px rgba(72, 255, 246, 0.98))";
           }
 
           if (!badgeAdded) {
@@ -10368,7 +10394,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
           if (tImp > 0.72) dim.style.opacity = String(fade);
 
           ctx.save();
-          var flashA = Math.max(0, 0.55 * (1 - tImp * 1.15));
+          var flashA = Math.max(0, 0.58 * (1 - tImp * 1.15));
           ctx.fillStyle = "rgba(56, 246, 238, " + flashA.toFixed(3) + ")";
           ctx.shadowColor = "#38f6ee";
           ctx.shadowBlur = 22;
@@ -10377,9 +10403,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
           ctx.save();
           ctx.translate(tx, ty);
-          ctx.rotate(Math.PI / 4 + tImp * 0.55);
+          ctx.rotate(Math.PI / 4 + tImp * 0.65);
           var diaSz = sqW * (0.85 + Math.min(0.45, tImp * 0.75));
-          ctx.strokeStyle = "rgba(90, 255, 248, " + (0.88 * fade).toFixed(3) + ")";
+          ctx.strokeStyle = "rgba(90, 255, 248, " + (0.90 * fade).toFixed(3) + ")";
           ctx.lineWidth = 2.6;
           ctx.shadowColor = "#1baca6";
           ctx.shadowBlur = 14;
@@ -10418,17 +10444,12 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
             ctx.restore();
           }
         }
-
         brilRafId = requestAnimationFrame(tick);
       }
-
       brilRafId = requestAnimationFrame(tick);
     } catch (e) {}
   }
 
-  /* =====================================================================
-     4. ZERO-FREE GAME OVER PILLS + HEADER SYNC BUTTON + HOOKS
-     ===================================================================== */
   var BADGE_SVG = {
     brilliant:  { bg: "#1baca6", col: "#1baca6", lbl: "Brilliant",  svg: '<svg viewBox="0 0 24 24"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">!!</text></svg>' },
     great:      { bg: "#5c8bb0", col: "#5c8bb0", lbl: "Great",      svg: '<svg viewBox="0 0 24 24"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="17">!</text></svg>' },
@@ -10523,57 +10544,102 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     closeBtn.parentNode.insertBefore(btn, closeBtn);
   }
 
-  function bootV27() {
+  function bootV28() {
     mountHeaderSyncButton();
+    replacePhaseGradesInReport();
 
-    if (typeof window.loadAndAnalyzePastedPGN === "function" && !window.loadAndAnalyzePastedPGN._jcV27Iso) {
+    if (typeof window.loadAndAnalyzePastedPGN === "function" && !window.loadAndAnalyzePastedPGN._jcV28Iso) {
       var origPgn = window.loadAndAnalyzePastedPGN;
       window.loadAndAnalyzePastedPGN = function () {
         window.currentActiveMatchDbId = null;
         window.currentLoadedVaultResult = "";
+        _v28HydratedSig = "";
         return origPgn.apply(this, arguments);
       };
-      window.loadAndAnalyzePastedPGN._jcV27Iso = true;
+      window.loadAndAnalyzePastedPGN._jcV28Iso = true;
     }
 
-    if (typeof window.loadVaultMatch === "function" && !window.loadVaultMatch._jcV27Hydrate) {
+    if (typeof window.loadVaultMatch === "function" && !window.loadVaultMatch._jcV28Hydrate) {
       var origLV = window.loadVaultMatch;
       window.loadVaultMatch = function (id, fen, isResume, whiteName, blackName) {
+        _v28HydratedSig = "";
         var r = origLV.apply(this, arguments);
-        setTimeout(function () {
-          var mObj = (window.vaultMatchesById && window.vaultMatchesById[id]) || null;
-          hydrateAnalysisFromCacheIfAvailable(mObj && mObj.pgn);
-        }, 160);
+        var mObj = (window.vaultMatchesById && window.vaultMatchesById[id]) || null;
+        hydrateSyncNow(mObj && mObj.pgn);
         return r;
       };
-      window.loadVaultMatch._jcV27Hydrate = true;
+      window.loadVaultMatch._jcV28Hydrate = true;
     }
 
-    if (typeof window.renderChessComGraphOnCanvas === "function" && !window.renderChessComGraphOnCanvas._jcV27Dots) {
+    if (typeof window.openDeepReport === "function" && !window.openDeepReport._jcV28Hydrate) {
+      var origODR = window.openDeepReport;
+      window.openDeepReport = function () {
+        var didHydrate = hydrateSyncNow("");
+        var r = origODR.apply(this, arguments);
+        if (didHydrate) {
+          setTimeout(function () { hydrateSyncNow(""); }, 60);
+          setTimeout(function () { hydrateSyncNow(""); }, 350);
+        }
+        setTimeout(replacePhaseGradesInReport, 80);
+        return r;
+      };
+      window.openDeepReport._jcV28Hydrate = true;
+    }
+
+    if (typeof window.runFullGameClassifierSync === "function" && !window.runFullGameClassifierSync._jcV28Guard) {
+      var origClsSync = window.runFullGameClassifierSync;
+      window.runFullGameClassifierSync = function (cb) {
+        if (!window._jcScanInProgress) {
+          var sig = computeCurrentPgnSig("");
+          if (sig && sig === _v28HydratedSig) {
+            var saved = readFullCache()[sig];
+            if (saved && saved.summary) {
+              hydrateSyncNow("");
+              if (typeof cb === "function") cb({ summary: saved.summary });
+              return;
+            }
+          }
+        }
+        return origClsSync.apply(this, arguments);
+      };
+      window.runFullGameClassifierSync._jcV28Guard = true;
+    }
+
+    if (typeof window.runFullPgnStockfishScan === "function" && !window.runFullPgnStockfishScan._jcV28Unlock) {
+      var origScan = window.runFullPgnStockfishScan;
+      window.runFullPgnStockfishScan = function () {
+        _v28HydratedSig = "";
+        return origScan.apply(this, arguments);
+      };
+      window.runFullPgnStockfishScan._jcV28Unlock = true;
+    }
+
+    if (typeof window.renderChessComGraphOnCanvas === "function" && !window.renderChessComGraphOnCanvas._jcV28Dots) {
       var origG = window.renderChessComGraphOnCanvas;
       window.renderChessComGraphOnCanvas = function (canvasId) {
         var r = origG.apply(this, arguments);
         try { drawLumichessGraphDots(canvasId); } catch (e) {}
         return r;
       };
-      window.renderChessComGraphOnCanvas._jcV27Dots = true;
+      window.renderChessComGraphOnCanvas._jcV28Dots = true;
     }
 
-    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV27AutoSave) {
+    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV28AutoSave) {
       var origA = window.applyKundliClassifierSummary;
       window.applyKundliClassifierSummary = function (summary) {
         window.lastKundliSummary = summary;
         var r = origA.apply(this, arguments);
         try {
+          replacePhaseGradesInReport();
           drawLumichessGraphDots("kundli-eval-graph");
           autoPersistFullAnalysis(summary, false);
         } catch (e) {}
         return r;
       };
-      window.applyKundliClassifierSummary._jcV27AutoSave = true;
+      window.applyKundliClassifierSummary._jcV28AutoSave = true;
     }
 
-    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV27Pills) {
+    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV28Pills) {
       var origFin = window.jcFinishGameOverOdometer;
       window.jcFinishGameOverOdometer = function (summary) {
         window.lastKundliSummary = summary;
@@ -10584,17 +10650,17 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         }, 60);
         return r;
       };
-      window.jcFinishGameOverOdometer._jcV27Pills = true;
+      window.jcFinishGameOverOdometer._jcV28Pills = true;
     }
 
-    if (typeof window.renderBoard === "function" && !window.renderBoard._jcV27Bril) {
+    if (typeof window.renderBoard === "function" && !window.renderBoard._jcV28Bril) {
       var origRB = window.renderBoard;
       window.renderBoard = function () {
         var r = origRB.apply(this, arguments);
         playBrilliancyCinematic();
         return r;
       };
-      window.renderBoard._jcV27Bril = true;
+      window.renderBoard._jcV28Bril = true;
     }
 
     document.addEventListener("click", function (ev) {
@@ -10604,20 +10670,21 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
     setInterval(function () {
       mountHeaderSyncButton();
+      replacePhaseGradesInReport();
       if (!window._jcScanInProgress && window.lastKundliSummary) {
-        var sig = getCurrentGamePgnSig();
-        if (sig && !readFullAnalysisCache()[sig] && isRealCompletedAnalysis(window.lastKundliSummary)) {
+        var sig = computeCurrentPgnSig("");
+        if (sig && !readFullCache()[sig] && isRealSummary(window.lastKundliSummary)) {
           autoPersistFullAnalysis(window.lastKundliSummary, false);
         }
       }
-    }, 900);
+    }, 850);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV27);
-  else bootV27();
-  window.addEventListener("load", bootV27);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV28);
+  else bootV28();
+  window.addEventListener("load", bootV28);
 })();
 </script>
-<!-- END_JC_V27_AUTO_PERSIST_LUMICHESS_DOTS_CINEMATIC_BRILLIANCY -->
+<!-- END_JC_V28_SYNC_RESTORE_NO_RING_READABLE_PHASES_3D_FLY -->
 </body>
 </html>

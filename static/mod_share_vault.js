@@ -765,7 +765,7 @@ function renderVaultCards(matches, container) {
     cleanList = window.__jcDedupeVaultMatches(cleanList);
     cleanList.forEach(m => {
         let resultLower = (m.result || "").toString().toLowerCase();
-        let isExplicitOver = resultLower.includes("checkmate") || resultLower.includes("resign") || resultLower.includes("time") || resultLower.includes("draw") || resultLower.includes("stalemate") || resultLower.includes("repetition") || resultLower.includes("1-0") || resultLower.includes("0-1") || resultLower.includes("1/2");
+        let isExplicitOver = resultLower.includes("checkmate") || resultLower.includes("resign") || resultLower.includes("time") || resultLower.includes("draw") || resultLower.includes("stalemate") || resultLower.includes("repetition") || resultLower.includes("1-0") || resultLower.includes("0-1") || resultLower.includes("1/2") || resultLower.includes("finished") || resultLower.includes("saved") || resultLower.includes("analyzed");
         let isFenGameOver = false;
         try {
             if (m.fen && typeof Chess === 'function') {
