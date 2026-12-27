@@ -5013,7 +5013,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
             });
             window.historyIndex = window.gameHistory.length - 1;
           }
-          if (typeof window.renderBoard === "function") window.renderBoard();
+          try { if (typeof board !== "undefined" && board && typeof board.position === "function" && typeof game !== "undefined" && game && game.fen) board.position(game.fen(), false); } catch (e) {}
+      if (typeof window.renderBoard === "function") window.renderBoard();
           if (typeof window.updateStatus === "function") window.updateStatus();
           syncCapturedPiecesDisplay();
           if (typeof window.playSoundForMove === "function") window.playSoundForMove(mv);
@@ -5096,7 +5097,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       }
     }
 
-    if (typeof window.renderBoard === "function") window.renderBoard();
+    try { if (typeof board !== "undefined" && board && typeof board.position === "function" && typeof game !== "undefined" && game && game.fen) board.position(game.fen(), false); } catch (e) {}
+      if (typeof window.renderBoard === "function") window.renderBoard();
     if (typeof window.updateStatus === "function") window.updateStatus();
     syncCapturedPiecesDisplay();
     if (typeof window.playJohnnyCue === "function") window.playJohnnyCue("start");
@@ -5145,7 +5147,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         var st = (hRec && hRec.evalText) ? hRec.evalText : "0.0";
         resetEvalBarDisplay(sc, st);
 
-        if (typeof window.renderBoard === "function") window.renderBoard();
+        try { if (typeof board !== "undefined" && board && typeof board.position === "function" && typeof game !== "undefined" && game && game.fen) board.position(game.fen(), false); } catch (e) {}
+      if (typeof window.renderBoard === "function") window.renderBoard();
         if (typeof window.updateStatus === "function") window.updateStatus();
         syncCapturedPiecesDisplay();
       } catch (e) {}
@@ -8242,6 +8245,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       gameHistory[previewBackup.idx].move = previewBackup.move;
       try { if (typeof game !== "undefined" && game && game.load) game.load(previewBackup.boardFen); } catch (e) {}
       previewBackup = null;
+      try { if (typeof board !== "undefined" && board && typeof board.position === "function" && typeof game !== "undefined" && game && game.fen) board.position(game.fen(), false); } catch (e) {}
       if (typeof window.renderBoard === "function") window.renderBoard();
     }
     if (typeof window.clearArrows === "function") window.clearArrows();
@@ -8264,7 +8268,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     gameHistory[previewBackup.idx].fen = s.fen_after;
     gameHistory[previewBackup.idx].move = { from: s.from, to: s.to };
     try { if (typeof game !== "undefined" && game && game.load) game.load(s.fen_after); } catch (e) {}
-    if (typeof window.renderBoard === "function") window.renderBoard();
+    try { if (typeof board !== "undefined" && board && typeof board.position === "function" && typeof game !== "undefined" && game && game.fen) board.position(game.fen(), false); } catch (e) {}
+      if (typeof window.renderBoard === "function") window.renderBoard();
 
     var svg = document.getElementById("arrow-overlay");
     if (svg) {
@@ -8512,7 +8517,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       }
     };
     x.onerror = function () { if (id === req && open) render("Server is not reachable. Restart app.py."); };
-    x.send(JSON.stringify({ fen: fen, uci: m.from + m.to + (m.promotion || "") }));
+    var hUcis = []; try { for (var hi = 1; hi < historyIndex; hi++) { var hm = gameHistory[hi] && gameHistory[hi].moveObj; if (hm && hm.from && hm.to) hUcis.push(hm.from + hm.to + (hm.promotion || "")); } } catch (e) {}
+    var repCls = (rec && rec.classification && rec.classification.key) ? String(rec.classification.key) : "";
+    x.send(JSON.stringify({ fen: fen, uci: m.from + m.to + (m.promotion || ""), history_ucis: hUcis, report_class: repCls }));
   }
 
   document.addEventListener("click", function (ev) {
@@ -9586,5 +9593,149 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V20_FOCUS_LOCK_BADGE_SYNC -->
+
+<!-- JC_V21_MASTER_GLITCH_FIXES -->
+<style id="jc-v21-css">
+  .vault-card [data-stat-key]:not([data-stat-key="brilliant"]):not([data-stat-key="great"]):not([data-stat-key="blunder"]),
+  .vault-item [data-stat-key]:not([data-stat-key="brilliant"]):not([data-stat-key="great"]):not([data-stat-key="blunder"]) {
+    display: none !important;
+  }
+</style>
+<script id="jc-v21-js">
+(function () {
+  function stampClockOnLatestMove() {
+    try {
+      if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || !gameHistory.length) return;
+      if (typeof whiteTime !== "number" || typeof blackTime !== "number") return;
+      if (window.gameMode === "archive") return;
+      var last = gameHistory[gameHistory.length - 1];
+      if (last && typeof last.wTime !== "number") {
+        last.wTime = Math.max(0, Math.round(whiteTime));
+        last.bTime = Math.max(0, Math.round(blackTime));
+      }
+    } catch (e) {}
+  }
+
+  function fmtClockSec(sec) {
+    if (typeof sec !== "number" || isNaN(sec)) return null;
+    var s = Math.max(0, Math.floor(sec));
+    var m = Math.floor(s / 60), r = s % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
+  }
+
+  function syncSavedClockAtHistoryIndex() {
+    try {
+      if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || typeof historyIndex !== "number") return;
+      var rec = gameHistory[historyIndex];
+      if (!rec || typeof rec.wTime !== "number" || typeof rec.bTime !== "number") return;
+      var isReviewOrArchive = (window.gameMode === "archive") ||
+                              (typeof window.isMatchOver === "function" && window.isMatchOver()) ||
+                              (historyIndex < gameHistory.length - 1);
+      if (!isReviewOrArchive) return;
+      var wStr = fmtClockSec(rec.wTime), bStr = fmtClockSec(rec.bTime);
+      var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation === "b") ? "b" : "w";
+      var topT = document.getElementById("top-timer");
+      var botT = document.getElementById("bottom-timer");
+      if (topT && botT && wStr && bStr) {
+        if (orient === "w") { botT.textContent = wStr; topT.textContent = bStr; }
+        else { topT.textContent = wStr; botT.textContent = bStr; }
+      }
+    } catch (e) {}
+  }
+
+  var lastBotKickKey = "";
+  function checkAndKickStalledBotTurn() {
+    try {
+      if (typeof game === "undefined" || !game || typeof gameMode === "undefined") return;
+      if (gameMode !== "pvb" && gameMode !== "pvb_unrated") return;
+      if (typeof matchEnded !== "undefined" && matchEnded) return;
+      if (typeof isAnalysisBranchMode !== "undefined" && isAnalysisBranchMode) return;
+      if (game.game_over && game.game_over()) return;
+      var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
+      if (game.turn() === pCol) { lastBotKickKey = ""; return; }
+      if (window._jcBotThinking || window.isAIThinking || window._jcScanInProgress) return;
+      var statusEl = document.getElementById("status");
+      var stTxt = (statusEl && statusEl.textContent || "").toLowerCase();
+      if (stTxt.indexOf("thinking") !== -1) return;
+
+      var key = game.fen() + "|" + (typeof historyIndex === "number" ? historyIndex : 0);
+      if (key === lastBotKickKey) return;
+      lastBotKickKey = key;
+
+      setTimeout(function () {
+        try {
+          if (typeof matchEnded !== "undefined" && matchEnded) return;
+          if (game.turn() === pCol || window._jcBotThinking || window.isAIThinking) return;
+          if (typeof window.makeBotMove === "function") window.makeBotMove();
+          else if (typeof window.makeAIMove === "function") window.makeAIMove();
+          else if (typeof window.requestAIMove === "function") window.requestAIMove();
+          else if (typeof window.triggerBotMove === "function") window.triggerBotMove();
+        } catch (e) {}
+      }, 900);
+    } catch (e) {}
+  }
+
+  function installHintWatchdog() {
+    var btn = document.getElementById("btn-hint");
+    if (!btn || btn.getAttribute("data-jc-v21-hint")) return;
+    btn.setAttribute("data-jc-v21-hint", "1");
+    btn.addEventListener("click", function () {
+      var startFen = (typeof game !== "undefined" && game && game.fen) ? game.fen() : "";
+      setTimeout(function () {
+        var st = document.getElementById("status");
+        var txt = (st && st.textContent || "").toLowerCase();
+        if (txt.indexOf("calculating") === -1) return;
+        if (!startFen) return;
+        fetch("/eval", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fen: startFen, depth: 12 })
+        }).then(function (r) { return r.json(); }).then(function (d) {
+          var bm = d && (d.best_move || d.bestMove || (d.pv && d.pv[0]));
+          if (bm && bm.length >= 4) {
+            if (typeof window.drawArrow === "function") window.drawArrow(bm.slice(0, 2), bm.slice(2, 4), "rgba(129, 182, 76, 0.94)");
+            if (st) st.textContent = "Hint: " + bm.slice(0, 2) + " \u2192 " + bm.slice(2, 4);
+          } else if (st && st.textContent.toLowerCase().indexOf("calculating") !== -1) {
+            st.textContent = "Hint ready - try again if engine was busy.";
+          }
+        }).catch(function () {
+          if (st && st.textContent.toLowerCase().indexOf("calculating") !== -1) {
+            st.textContent = "Engine busy - tap Hint once more.";
+          }
+        });
+      }, 4200);
+    });
+  }
+
+  function trimArchiveCardBadges() {
+    var lists = document.querySelectorAll("#vault-games-list, #saved-games-list, .vault-list");
+    for (var i = 0; i < lists.length; i++) {
+      var spans = lists[i].querySelectorAll("span");
+      for (var j = 0; j < spans.length; j++) {
+        var t = (spans[j].textContent || "").trim();
+        if (/^(Best|Good|Excellent|Inaccuracy|Mistake|Miss|Book)\s*[:0-9]/i.test(t) || /^(\u2605|\u2713|\?!|\?|\ud83d\udcd6)\s*\d+$/.test(t)) {
+          spans[j].style.display = "none";
+        }
+      }
+    }
+  }
+
+  function bootV21() {
+    installHintWatchdog();
+    setInterval(function () {
+      stampClockOnLatestMove();
+      syncSavedClockAtHistoryIndex();
+      checkAndKickStalledBotTurn();
+      trimArchiveCardBadges();
+      installHintWatchdog();
+    }, 550);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV21);
+  else bootV21();
+  window.addEventListener("load", bootV21);
+})();
+</script>
+<!-- END_JC_V21_MASTER_GLITCH_FIXES -->
 </body>
 </html>

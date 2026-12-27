@@ -5210,89 +5210,85 @@ def jc_backup_auto_save():
 
 # === JC_PV_COACH_EXPLAIN_WHY_V1 ===
 @app.route("/api/coach/explain_why", methods=["POST"])
-def api_coach_explain_why():
+def jc_coach_explain_why():
+    import chess, chess.engine
+    import chess_classifier, chess_coach_nlg
+    d = request.get_json(silent=True) or request.form or {}
+    fen_in = str(d.get("fen") or d.get("fen_before") or "").strip()
+    uci_in = str(d.get("uci") or d.get("played_uci") or "").strip()
+    hist_ucis = d.get("history_ucis") or []
+    report_class = str(d.get("report_class") or "").strip()
     try:
-        import pv_coach_explainer
-    except Exception as exc:
-        return jsonify({"ok": False, "error": "pv_coach_explainer missing: " + str(exc)}), 500
-
-    payload = request.get_json(silent=True) or request.form or {}
-    fen_before = str(payload.get("fen_before") or "").strip()
-    played_uci = str(payload.get("played_uci") or "").strip()
-    best_uci = str(payload.get("best_uci") or "").strip()
-    try:
-        req_depth = max(8, min(16, int(payload.get("depth", 12) or 12)))
+        board = chess.Board(fen_in)
+        move = chess.Move.from_uci(uci_in)
+        if move not in board.legal_moves:
+            raise ValueError("illegal move")
     except Exception:
-        req_depth = 12
+        return jsonify({"ok": False, "error": "Position or move is invalid."}), 400
 
-    if not fen_before:
-        return jsonify({"ok": False, "error": "Missing fen_before"}), 400
     try:
-        board = chess.Board(fen_before)
-    except Exception as exc:
-        return jsonify({"ok": False, "error": "Invalid FEN: " + str(exc)}), 400
-
-    pv_best = []
-    pv_played = []
-    cp_before = None
-    cp_after_best = None
-    cp_after_played = None
-
-    with engine_lock:
-        try:
+        with engine_lock:
             if engine is None:
-                ensure_Engine_Loaded(DEFAULT_ENGINE_PATH, engine_state.get("preset", "sf19"))
-            if engine is not None:
+                ensure_Engine_Loaded(d.get("engine_path") or DEFAULT_ENGINE_PATH, d.get("preset") or engine_state.get("preset", "sf19"))
+            if engine is None:
+                return jsonify({"ok": False, "error": "Stockfish is not loaded."}), 503
+            try:
                 _reset_analysis_strength(engine)
                 _jc_reassert_user_hw()
+                has_mpv = hasattr(engine, "options") and ("MultiPV" in engine.options)
+                if has_mpv:
+                    infos = engine.analyse(board, chess.engine.Limit(time=0.52), multipv=3)
+                else:
+                    one = engine.analyse(board, chess.engine.Limit(time=0.52))
+                    infos = one if isinstance(one, list) else [one]
 
-                lim_b = chess.engine.Limit(time=0.45, depth=req_depth)
-                info_b = engine.analyse(board, lim_b)
-                if isinstance(info_b, list):
-                    info_b = info_b[0]
-                if "score" in info_b:
-                    cp_before, _, _ = score_to_cp_and_winpct(info_b["score"].white())
-                    cp_after_best = cp_before
-                if "pv" in info_b and info_b["pv"]:
-                    pv_best = [m.uci() for m in info_b["pv"][:5]]
-                    if not best_uci:
-                        best_uci = pv_best[0]
+                top_score = infos[0]["score"].pov(board.turn)
+                best_pv = infos[0].get("pv", [])[:6]
+                alt_pvs = []
+                for inf in infos[:3]:
+                    sc_p = inf["score"].pov(board.turn)
+                    alt_pvs.append({
+                        "pv": [m.uci() for m in inf.get("pv", [])[:5]],
+                        "cp": sc_p.score(mate_score=10000),
+                        "mate": sc_p.mate(),
+                    })
+                gap = 0
+                if len(infos) > 1:
+                    gap = top_score.score(mate_score=10000) - infos[1]["score"].pov(board.turn).score(mate_score=10000)
 
-                if played_uci and len(played_uci) >= 4 and played_uci != best_uci:
-                    try:
-                        pmv = chess.Move.from_uci(played_uci)
-                        if pmv in board.legal_moves:
-                            b_after = board.copy(stack=False)
-                            b_after.push(pmv)
-                            if b_after.is_checkmate():
-                                cp_after_played = 10000 if board.turn == chess.WHITE else -10000
-                            elif not b_after.is_game_over():
-                                lim_p = chess.engine.Limit(time=0.40, depth=max(8, req_depth - 1))
-                                info_p = engine.analyse(b_after, lim_p)
-                                if isinstance(info_p, list):
-                                    info_p = info_p[0]
-                                if "score" in info_p:
-                                    cp_after_played, _, _ = score_to_cp_and_winpct(info_p["score"].white())
-                                if "pv" in info_p and info_p["pv"]:
-                                    pv_played = [m.uci() for m in info_p["pv"][:4]]
-                            else:
-                                cp_after_played = 0
-                    except Exception:
-                        pass
+                mine_score, ref_pv = top_score, []
+                after = board.copy(stack=False)
+                after.push(move)
+                if best_pv and move != best_pv[0]:
+                    if after.is_game_over():
+                        mine_score = chess.engine.Mate(1) if after.is_checkmate() else chess.engine.Cp(0)
+                    else:
+                        info_r = engine.analyse(after, chess.engine.Limit(time=0.42))
+                        if isinstance(info_r, list):
+                            info_r = info_r[0]
+                        mine_score = info_r["score"].pov(board.turn)
+                        ref_pv = info_r.get("pv", [])[:5]
+                white_top_score = infos[0]["score"].white()
+            finally:
+                _jc_reassert_user_hw()
+
+        key = chess_classifier._board_fen_key(after)
+        out = chess_coach_nlg.analyze(
+            board.fen(), move.uci(),
+            [m.uci() for m in best_pv], [m.uci() for m in ref_pv],
+            top_score.score(mate_score=10000), mine_score.score(mate_score=10000),
+            top_score.mate(), mine_score.mate(), gap, key in OPENING_FEN_INDEX,
+            history_ucis=hist_ucis, alt_pvs=alt_pvs, report_class=report_class
+        )
+        out["ok"] = True
+        try:
+            out["eval_best"] = score_to_cp_and_winpct(white_top_score)
         except Exception:
             pass
-
-    res = pv_coach_explainer.build_coach_explanation(
-        fen_before=fen_before,
-        played_uci=played_uci,
-        best_uci=best_uci,
-        pv_best_uci=pv_best,
-        pv_played_uci=pv_played,
-        cp_before_white=cp_before,
-        cp_after_best_white=cp_after_best,
-        cp_after_played_white=cp_after_played,
-    )
-    return jsonify(res)
+        return jsonify(out)
+    except Exception as e:
+        app.logger.exception("coach explain failed")
+        return jsonify({"ok": False, "error": "Coach could not analyse: %s" % e}), 500
 # === END_JC_PV_COACH_EXPLAIN_WHY_V1 ===
 
 
