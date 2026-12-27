@@ -8040,6 +8040,70 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   .jcx-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
   .jcx-chip-active { background: #81b64c !important; color: #111 !important; border-color: #a6e36b !important; }
   .jcx-chip-active-bad { background: #d9534f !important; color: #fff !important; border-color: #ff8e8e !important; }
+
+  /* JC_PASS6_RICH_CSS */
+  .jcx-sec.tone-warning { border-left: 3.5px solid #e6912c; }
+  .jcx-sec.tone-warning .jcx-sec-title { color: #ffbe73; }
+  .jcx-sec.tone-neutral { border-left: 3.5px solid #7a766e; }
+  .jcx-sec.tone-neutral .jcx-sec-title { color: #e2dfd8; }
+
+  .jcx-sec-hdr { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; }
+  .jcx-sec-hdr .jcx-sec-title { margin-bottom: 0; }
+  .jcx-concept-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+  .jcx-cchip {
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase;
+    padding: 2px 6px; border-radius: 99px; border: 1px solid #48453e; background: #262420; color: #d6d3cb;
+  }
+  .jcx-cchip.danger { background: rgba(224, 82, 82, 0.18); border-color: rgba(224, 82, 82, 0.55); color: #ffa6a6; }
+  .jcx-cchip.good { background: rgba(129, 182, 76, 0.18); border-color: rgba(129, 182, 76, 0.55); color: #c8f596; }
+  .jcx-cchip.concept { background: rgba(27, 172, 166, 0.18); border-color: rgba(27, 172, 166, 0.55); color: #84f5ef; }
+
+  #jcx mark.jc-hl {
+    padding: 0.5px 4.5px; border-radius: 4px; font-weight: 700; background: rgba(27, 172, 166, 0.22); color: #8ff7f1;
+  }
+  #jcx mark.jc-hl-danger {
+    background: rgba(224, 82, 82, 0.23); color: #ffb3b3; border-bottom: 1.5px solid rgba(224, 82, 82, 0.70);
+  }
+  #jcx mark.jc-hl-good {
+    background: rgba(129, 182, 76, 0.23); color: #cdf79c; border-bottom: 1.5px solid rgba(129, 182, 76, 0.75);
+  }
+  #jcx mark.jc-hl-concept {
+    background: rgba(27, 172, 166, 0.22); color: #8ff7f1; border-bottom: 1.5px solid rgba(27, 172, 166, 0.72);
+  }
+
+  #jcx span.jc-ul {
+    text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; font-weight: 700;
+  }
+  #jcx span.jc-ul-warn { text-decoration-color: #f09048; color: #ffe3c2; }
+  #jcx span.jc-ul-tip { text-decoration-color: #81b64c; color: #e8fad4; }
+
+  #jcx a.jc-link {
+    cursor: pointer; text-decoration: none; display: inline-block; line-height: 1.25;
+    transition: background 0.14s ease, transform 0.12s ease;
+  }
+  #jcx a.jc-move-link {
+    background: rgba(92, 157, 237, 0.17); color: #96cbff;
+    border: 1px solid rgba(92, 157, 237, 0.42); border-radius: 5px;
+    padding: 0 5px; margin: 0 1px; font-weight: 800; font-size: 11.8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  #jcx a.jc-move-link[data-branch="played"] {
+    background: rgba(230, 145, 44, 0.18); color: #ffc880; border-color: rgba(230, 145, 44, 0.45);
+  }
+  #jcx a.jc-move-link[data-branch="best"] {
+    background: rgba(129, 182, 76, 0.19); color: #c7f794; border-color: rgba(129, 182, 76, 0.48);
+  }
+  #jcx a.jc-move-link:active, #jcx a.jc-move-link.jc-link-hit { transform: scale(0.95); filter: brightness(1.25); }
+  #jcx a.jc-sq-link, #jcx a.jc-file-link {
+    color: #f6d57c; border-bottom: 1.5px dashed rgba(240, 193, 92, 0.72);
+    padding: 0 2px; font-weight: 800; font-size: 11.8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  #jcx a.jc-sq-link:active, #jcx a.jc-file-link:active { background: rgba(240, 193, 92, 0.24); border-radius: 3px; }
+  .jcx-play-route { background: #173433 !important; border-color: #1baca6 !important; color: #8af7f1 !important; }
+  .jcx-hint-note { font-size: 10.5px; color: #9c9890; margin: 0 0 7px 2px; }
+  @keyframes jcSvgFlash { 0% { opacity: 0.96; } 50% { opacity: 0.32; } 100% { opacity: 0.92; } }
+  .jc-svg-flash { animation: jcSvgFlash 0.48s ease-in-out 3; }
 </style>
 <div id="jcx" role="dialog" aria-label="Coach Book Explanation"></div>
 <script id="jc-v19-arrows-and-coach-js">
@@ -8295,6 +8359,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         appendSleekArrowToSvg(svg, r2.from, r2.to, "rgba(255, 170, 0, 0.65)");
         if (typeof window.jcHighlightKeySquare === "function") window.jcHighlightKeySquare(r2.to, "rgba(255, 170, 0, 0.25)");
       }
+      if (!isBad && stepIdx === 0 && data && data.route_visuals && ((data.route_visuals.route_arrows && data.route_visuals.route_arrows.length) || (data.route_visuals.highlight_squares && data.route_visuals.highlight_squares.length))) { drawRouteVisualsOnBoard(data.route_visuals, false); }
     }
     try {
       if (typeof window.playSnd === "function") {
@@ -8380,6 +8445,157 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     });
   }
 
+
+  /* JC_PASS6_RICH_HELPERS */
+  var flashClearTimer = null;
+
+  function flashSquareOrFileOnBoard(sqName, fileChar) {
+    var svg = document.getElementById("arrow-overlay");
+    if (!svg) return;
+    svg.querySelectorAll(".jc-temp-flash").forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    if (flashClearTimer) { clearTimeout(flashClearTimer); flashClearTimer = null; }
+    var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation === "b") ? "b" : "w";
+
+    if (fileChar && /^[a-h]$/i.test(fileChar)) {
+      var fi = fileChar.toLowerCase().charCodeAt(0) - 97;
+      var fCol = (orient === "w") ? fi : (7 - fi);
+      var fRect = document.createElementNS(SVG_NS, "rect");
+      fRect.setAttribute("class", "jc-temp-flash jc-svg-flash");
+      fRect.setAttribute("x", String(fCol * 40 + 1));
+      fRect.setAttribute("y", "1");
+      fRect.setAttribute("width", "38");
+      fRect.setAttribute("height", "318");
+      fRect.setAttribute("rx", "4");
+      fRect.setAttribute("fill", "rgba(240, 193, 92, 0.24)");
+      fRect.setAttribute("stroke", "rgba(240, 193, 92, 0.92)");
+      fRect.setAttribute("stroke-width", "2.4");
+      svg.appendChild(fRect);
+    } else if (sqName && /^[a-h][1-8]$/i.test(sqName)) {
+      var c = squareCenter320(sqName.toLowerCase());
+      if (!c) return;
+      var sRect = document.createElementNS(SVG_NS, "rect");
+      sRect.setAttribute("class", "jc-temp-flash jc-svg-flash");
+      sRect.setAttribute("x", String(c.col * 40 + 1.5));
+      sRect.setAttribute("y", String(c.row * 40 + 1.5));
+      sRect.setAttribute("width", "37");
+      sRect.setAttribute("height", "37");
+      sRect.setAttribute("rx", "4");
+      sRect.setAttribute("fill", "rgba(240, 193, 92, 0.34)");
+      sRect.setAttribute("stroke", "rgba(255, 224, 130, 0.98)");
+      sRect.setAttribute("stroke-width", "2.8");
+      svg.appendChild(sRect);
+
+      var sCir = document.createElementNS(SVG_NS, "circle");
+      sCir.setAttribute("class", "jc-temp-flash jc-svg-flash");
+      sCir.setAttribute("cx", String(c.x));
+      sCir.setAttribute("cy", String(c.y));
+      sCir.setAttribute("r", "15");
+      sCir.setAttribute("fill", "none");
+      sCir.setAttribute("stroke", "rgba(255, 255, 255, 0.90)");
+      sCir.setAttribute("stroke-width", "2");
+      svg.appendChild(sCir);
+    }
+    flashClearTimer = setTimeout(function () {
+      var sv = document.getElementById("arrow-overlay");
+      if (sv) sv.querySelectorAll(".jc-temp-flash").forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    }, 1800);
+  }
+
+  function drawRouteVisualsOnBoard(rv, clearFirst) {
+    var svg = document.getElementById("arrow-overlay");
+    if (!svg || !rv) return;
+    if (clearFirst) svg.innerHTML = "";
+
+    if (Array.isArray(rv.highlight_squares)) {
+      rv.highlight_squares.forEach(function (hs) {
+        if (!hs || !hs.sq) return;
+        var c = squareCenter320(String(hs.sq).toLowerCase());
+        if (!c) return;
+        var fill = hs.kind === "outpost" ? "rgba(27, 172, 166, 0.34)"
+                 : (hs.kind === "target" ? "rgba(230, 57, 70, 0.32)" : "rgba(255, 170, 0, 0.28)");
+        var stroke = hs.kind === "outpost" ? "rgba(72, 255, 246, 0.92)"
+                   : (hs.kind === "target" ? "rgba(255, 110, 110, 0.92)" : "rgba(255, 200, 70, 0.92)");
+        var r = document.createElementNS(SVG_NS, "rect");
+        r.setAttribute("x", String(c.col * 40 + 1.5));
+        r.setAttribute("y", String(c.row * 40 + 1.5));
+        r.setAttribute("width", "37");
+        r.setAttribute("height", "37");
+        r.setAttribute("rx", "4");
+        r.setAttribute("fill", fill);
+        r.setAttribute("stroke", stroke);
+        r.setAttribute("stroke-width", "2.2");
+        svg.insertBefore(r, svg.firstChild);
+      });
+    }
+    if (Array.isArray(rv.route_arrows)) {
+      rv.route_arrows.forEach(function (ar, idx) {
+        if (!ar || !ar.from || !ar.to) return;
+        appendSleekArrowToSvg(svg, ar.from, ar.to, idx === 0 ? "rgba(27, 172, 166, 0.92)" : "rgba(255, 170, 0, 0.85)");
+      });
+    }
+  }
+
+  function showStrategicRouteOnBoard() {
+    if (!data || !data.route_visuals) return;
+    restoreRealBoard();
+    drawRouteVisualsOnBoard(data.route_visuals, true);
+    var banner = document.getElementById("jcx-live-banner");
+    if (banner) {
+      var rts = (data.route_visuals.route_arrows || []).map(function (a) { return a.from + "\u2192" + a.to; }).join("  ");
+      banner.style.display = "block";
+      banner.textContent = "Coach Plan Route: " + (rts || "Key squares highlighted on board.");
+    }
+  }
+
+  function jumpToMoveLink(linkEl) {
+    if (!data || !linkEl) return;
+    var branch = linkEl.getAttribute("data-branch") || "";
+    var idxAttr = linkEl.getAttribute("data-step-idx");
+    var san = (linkEl.getAttribute("data-san") || linkEl.textContent || "").trim();
+    var cleanSan = san.replace(/[+#!?]+$/g, "");
+
+    var targetList = null, targetIdx = -1, targetBad = false, targetKind = "";
+    if (branch === "played" && Array.isArray(data.played_steps)) {
+      targetList = data.played_steps; targetBad = true; targetKind = "played";
+    } else if (branch === "best" && Array.isArray(data.best_steps)) {
+      targetList = data.best_steps; targetBad = false; targetKind = "best";
+    }
+    if (targetList && idxAttr !== null && idxAttr !== "") {
+      var parsed = parseInt(idxAttr, 10);
+      if (!isNaN(parsed) && parsed >= 0 && parsed < targetList.length) targetIdx = parsed;
+    }
+
+    if (targetIdx < 0) {
+      var pools = [
+        { list: data.best_steps, bad: false, kind: "best" },
+        { list: data.played_steps, bad: true, kind: "played" }
+      ];
+      for (var p = 0; p < pools.length && targetIdx < 0; p++) {
+        var lst = pools[p].list;
+        if (!Array.isArray(lst)) continue;
+        for (var i = 0; i < lst.length; i++) {
+          var sSan = String((lst[i] && lst[i].san) || "").trim();
+          if (sSan === san || sSan.replace(/[+#!?]+$/g, "") === cleanSan) {
+            targetList = lst; targetIdx = i; targetBad = pools[p].bad; targetKind = pools[p].kind;
+            break;
+          }
+        }
+      }
+    }
+
+    linkEl.classList.add("jc-link-hit");
+    setTimeout(function () { linkEl.classList.remove("jc-link-hit"); }, 220);
+
+    if (targetList && targetIdx >= 0) {
+      stopAutoPlay();
+      showStepOnRealBoard(targetList, targetIdx, targetBad, targetKind);
+      return;
+    }
+    var mSq = cleanSan.match(/([a-h][1-8])$/);
+    if (mSq) flashSquareOrFileOnBoard(mSq[1], null);
+  }
+  /* END_JC_PASS6_RICH_HELPERS */
+
   function setFocusMode(on) {
     if (document.body) document.body.classList.toggle("jc-explain-focus", !!on);
     if (on) { try { window.scrollTo(0, 0); } catch (e) {} }
@@ -8432,6 +8648,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (data.best_steps && data.best_steps.length) {
       mkBtn("\u25b6 Best: " + data.best_san, function () { startVisualAutoPlay(data.best_steps, false, "best", 0); }, demoBar, "jcx-play-btn jcx-play-good");
     }
+    if (data.route_visuals && ((data.route_visuals.route_arrows && data.route_visuals.route_arrows.length) || (data.route_visuals.highlight_squares && data.route_visuals.highlight_squares.length))) {
+      mkBtn("\ud83d\uddfa Plan Route", showStrategicRouteOnBoard, demoBar, "jcx-play-btn jcx-play-route");
+    }
 
     var stepBar = el("div", "", box, "jcx-step-bar");
     mkBtn("\u25c0 Prev", function () { stepManual(-1); }, stepBar);
@@ -8452,41 +8671,71 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       buildLineChips("Best Line (" + data.best_san + "):", data.best_steps, false, "best", chipsBox);
     }
 
+    var es = data.eval_summary || {};
+    var evBest = data.eval_best_str || es.before || "";
+    var evPlayed = data.eval_played_str || es.after || "";
+    var ptsLost = (typeof data.points_lost === "number") ? data.points_lost : ((typeof es.loss_pawns === "number") ? Math.round(es.loss_pawns * 10) / 10 : 0);
+
     var pills = el("div", "", box, "jcx-meta-bar");
-    el("span", t.badge_tag, pills, "jcx-pill");
-    if (data.eval_best_str) {
-      var evLbl = (!data.is_best && data.eval_played_str && data.eval_played_str !== data.eval_best_str)
-        ? ("Eval: " + data.eval_best_str + " \u2192 " + data.eval_played_str)
-        : ("Eval: " + data.eval_best_str);
+    if (t.badge_tag) el("span", t.badge_tag, pills, "jcx-pill");
+    if (evBest) {
+      var evLbl = (!data.is_best && evPlayed && evPlayed !== evBest)
+        ? ("Eval: " + evBest + " \u2192 " + evPlayed)
+        : ("Eval: " + evBest);
       el("span", evLbl, pills, "jcx-pill eval-pill");
     }
-    if (!data.is_best && data.points_lost >= 0.5) {
-      el("span", "-" + data.points_lost + " pts Drop", pills, "jcx-pill loss-pill");
+    if (!data.is_best && ptsLost >= 0.5) {
+      el("span", "-" + ptsLost + " pts Drop", pills, "jcx-pill loss-pill");
     } else if (data.is_best) {
       el("span", "Best Engine Move", pills, "jcx-pill gain-pill");
     }
 
     el("div", t.headline, box, "jcx-head");
+    el("div", curL === "hinglish" ? "\ud83d\udc46 Kisi bhi move ya square link par tap karo \u2014 board par turant dikhega" : "\ud83d\udc46 Tap any move or square link below to see it live on the board", box, "jcx-hint-note");
 
     var secs = Array.isArray(t.sections) ? t.sections : [];
     if (secs.length) {
       secs.forEach(function (sc) {
         var card = el("div", "", box, "jcx-sec tone-" + (sc.tone || "info"));
-        el("div", sc.title, card, "jcx-sec-title");
-        if (sc.intro) el("p", sc.intro, card, "jcx-sec-intro");
-        if (sc.bullets && sc.bullets.length) {
-          var ul = el("ul", "", card, "jcx-bullets");
-          sc.bullets.forEach(function (bt) { el("li", bt, ul); });
+        var hdr = el("div", "", card, "jcx-sec-hdr");
+        el("div", sc.title, hdr, "jcx-sec-title");
+        if (Array.isArray(sc.badge_chips) && sc.badge_chips.length) {
+          var chWrap = el("div", "", hdr, "jcx-concept-chips");
+          sc.badge_chips.forEach(function (ch) {
+            var cLbl = (typeof ch === "string") ? ch : (ch && (ch.tag || ch.label) || "");
+            var cCls = (ch && ch["class"]) ? (" " + ch["class"]) : "";
+            if (cLbl) el("span", cLbl, chWrap, "jcx-cchip" + cCls);
+          });
+        }
+        if (sc.intro_html) {
+          var pEl = el("p", "", card, "jcx-sec-intro");
+          pEl.innerHTML = sc.intro_html;
+        } else if (sc.intro) {
+          el("p", sc.intro, card, "jcx-sec-intro");
+        }
+        var bHtml = Array.isArray(sc.bullets_html) && sc.bullets_html.length ? sc.bullets_html : null;
+        var bPlain = Array.isArray(sc.bullets) && sc.bullets.length ? sc.bullets : null;
+        if (bHtml) {
+          var ulH = el("ul", "", card, "jcx-bullets");
+          bHtml.forEach(function (bh) {
+            var li = el("li", "", ulH);
+            li.innerHTML = bh;
+          });
+        } else if (bPlain) {
+          var ulP = el("ul", "", card, "jcx-bullets");
+          bPlain.forEach(function (bt) { el("li", bt, ulP); });
         }
       });
     } else {
       el("p", t.coach_summary, box, "jcx-sec-intro");
     }
 
-    if (t.key_takeaway) {
+    if (t.key_takeaway_html || t.key_takeaway) {
       var rBox = el("div", "", box, "jcx-rule");
       el("div", t.tip_title || "Coach Tip", rBox, "jcx-rule-lbl");
-      el("div", t.key_takeaway, rBox, "jcx-rule-txt");
+      var rt = el("div", "", rBox, "jcx-rule-txt");
+      if (t.key_takeaway_html) rt.innerHTML = t.key_takeaway_html;
+      else rt.textContent = t.key_takeaway;
     }
   }
 
@@ -8551,6 +8800,19 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   }
   if (box) {
     box.addEventListener("touchmove", function (e) { e.stopPropagation(); }, { passive: true });
+    box.addEventListener("click", function (ev) {
+      var lk = ev.target && ev.target.closest ? ev.target.closest("a.jc-link") : null;
+      if (!lk) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (lk.classList.contains("jc-move-link")) {
+        jumpToMoveLink(lk);
+      } else {
+        var sq = lk.getAttribute("data-sq");
+        var fl = lk.getAttribute("data-file");
+        if (sq || fl) flashSquareOrFileOnBoard(sq, fl);
+      }
+    });
   }
 })();
 </script>
