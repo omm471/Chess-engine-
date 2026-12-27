@@ -9805,29 +9805,45 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
 
 
-<!-- JC_V24_CHESSIS_SPEED_AND_ORIGINAL_GRAPH -->
-<style id="jc-v24-css">
-  #jc-chessis-report-bar {
-    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-    margin: 6px 0 8px 0; padding: 7px 8px;
-    background: #1b1a17; border: 1px solid #35332e; border-radius: 10px;
+
+
+<!-- JC_V25_CLEAN_REPORT_PROGRESS_AND_GRAPH_MARKERS -->
+<style id="jc-v25-css">
+  #jc-v25-report-tools {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    margin: 4px 0 6px 0;
   }
-  #jc-chessis-report-bar button {
-    border-radius: 7px; padding: 6px 9px; font-size: 11.5px; font-weight: 800;
-    cursor: pointer; border: 1px solid #48453e; background: #2c2a26; color: #eee;
+  #jc-v25-report-tools .jc-v25-btns {
+    display: flex; gap: 6px; align-items: center; margin-left: auto;
+  }
+  #jc-v25-report-tools button {
+    border-radius: 7px; padding: 5px 10px; font-size: 11px; font-weight: 800;
+    cursor: pointer; border: 1px solid #48453e; background: #292723; color: #e8e6e0;
     display: inline-flex; align-items: center; gap: 4px;
   }
-  #jc-btn-quick-rep { background: #29451d !important; border-color: #81b64c !important; color: #d3f7ad !important; flex: 1; justify-content: center; }
-  #jc-btn-deep-rep  { background: #1e334a !important; border-color: #5c9ded !important; color: #bddbff !important; flex: 1; justify-content: center; }
-  #jc-btn-smart-rep.on { background: #173432 !important; border-color: #1baca6 !important; color: #7ef2ec !important; }
-  #jc-btn-sync-rep  { background: #3b3019 !important; border-color: #f0c15c !important; color: #ffe39e !important; }
-  #jc-btn-sync-rep.synced { background: #1d3818 !important; border-color: #81b64c !important; color: #a8f078 !important; }
+  #jc-btn-smart-rep.on { background: #163331 !important; border-color: #1baca6 !important; color: #7ef2ec !important; }
+  #jc-btn-sync-rep { background: #3a2f18 !important; border-color: #f0c15c !important; color: #ffe4a1 !important; }
+  #jc-btn-sync-rep.synced { background: #1d3818 !important; border-color: #81b64c !important; color: #b2f282 !important; }
+
+  #jc-v25-progress-box {
+    display: none; margin: 2px 0 7px 0;
+    background: #1a1916; border: 1px solid #35332d; border-radius: 8px; padding: 6px 9px;
+  }
+  #jc-v25-progress-box.active { display: block; }
+  #jc-v25-progress-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    font-size: 11px; font-weight: 800; color: #b9e88c; margin-bottom: 5px;
+  }
+  #jc-v25-progress-track {
+    width: 100%; height: 6px; background: #2c2a26; border-radius: 99px; overflow: hidden;
+  }
+  #jc-v25-progress-fill {
+    height: 100%; width: 0%; background: linear-gradient(90deg, #81b64c, #b4f078);
+    border-radius: 99px; transition: width 0.18s ease;
+  }
 </style>
-<script id="jc-v24-js">
+<script id="jc-v25-js">
 (function () {
-  /* -----------------------------------------------------------------------
-     1. GAME OVER POPUP: ZERO-FREE SMART PILLS (1, 2, or 3 non-zero pills ONLY!)
-     ----------------------------------------------------------------------- */
   var BADGE_SVG = {
     brilliant:  { bg: "#1baca6", col: "#1baca6", lbl: "Brilliant",  svg: '<svg viewBox="0 0 24 24"><text x="12" y="17.5" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="15">!!</text></svg>' },
     great:      { bg: "#5c8bb0", col: "#5c8bb0", lbl: "Great",      svg: '<svg viewBox="0 0 24 24"><text x="12" y="18" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="900" font-size="17">!</text></svg>' },
@@ -9893,37 +9909,141 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     }).join("");
   }
 
-  /* -----------------------------------------------------------------------
-     2. BLAZING-FAST CHESSIS-STYLE BATCHED LOCAL STOCKFISH ANALYSIS RUNNER
-     ----------------------------------------------------------------------- */
+  var TICK_COLORS = {
+    book:       "#a88865",
+    brilliant:  "#1baca6",
+    great:      "#5c8bb0",
+    inaccuracy: "#f0c15c",
+    mistake:    "#e6912c",
+    miss:       "#ee6b5b",
+    blunder:    "#ca3431"
+  };
+
+  function overlayGraphColorTicks(canvasId) {
+    if (canvasId !== "kundli-eval-graph") return;
+    var cv = document.getElementById(canvasId);
+    if (!cv || !cv.getContext || typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || gameHistory.length < 2) return;
+    var ctx = cv.getContext("2d");
+    var w = cv.width, h = cv.height;
+    var lastIdx = Math.max(1, gameHistory.length - 1);
+
+    for (var i = 1; i < gameHistory.length; i++) {
+      var rec = gameHistory[i];
+      var cls = rec && rec.classification;
+      var k = cls && cls.key;
+      var col = k && TICK_COLORS[k];
+      if (!col) continue;
+
+      var x = (i / lastIdx) * w;
+      var sc = (typeof rec.evalScore === "number") ? Math.max(2, Math.min(98, rec.evalScore)) : 50;
+      var y = h - (sc / 100.0) * h;
+
+      var tickW = Math.max(3, Math.min(6, (w / gameHistory.length) * 0.72));
+      ctx.save();
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.max(0, Math.min(w - tickW, x - tickW / 2)), h - 5, tickW, 5);
+
+      if (k === "blunder" || k === "brilliant" || k === "great" || k === "mistake" || k === "miss" || k === "book") {
+        var r = (k === "blunder" || k === "brilliant") ? 3.4 : 2.6;
+        var cy = Math.max(r + 1, Math.min(h - 7, y));
+        ctx.beginPath();
+        ctx.arc(Math.max(r + 1, Math.min(w - r - 1, x)), cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#161512";
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   var scanRunId = 0;
 
   function isSmartEnabled() {
     try { return localStorage.getItem("jc_smart_analysis") !== "0"; } catch (e) { return true; }
   }
 
-  function updateReportStatusText(txt, pct) {
-    var st = document.getElementById("kundli-scan-status") || document.getElementById("jc-scan-status");
-    if (st) st.textContent = txt;
-    var pf = document.getElementById("kundli-progress-fill") || document.getElementById("jc-scan-progress-fill");
-    if (pf && typeof pct === "number") pf.style.width = Math.max(4, Math.min(100, pct)) + "%";
+  function findOriginalReadyStatusEl() {
+    var km = document.getElementById("kundli-modal");
+    if (!km) return null;
+    var cached = km.querySelector("[data-jc-orig-ready='1']");
+    if (cached) return cached;
+    var all = km.querySelectorAll("div, span, p");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.children.length > 0) continue;
+      var t = (el.textContent || "").trim();
+      if (/^Ready to analyze/i.test(t) || /^Analyzing|^Scanning|^Live\s|^Deep\s|^Quick\s|Complete/i.test(t)) {
+        if (el.id !== "jc-v25-progress-txt" && el.id !== "jc-v25-progress-pct") {
+          el.setAttribute("data-jc-orig-ready", "1");
+          return el;
+        }
+      }
+    }
+    return null;
+  }
+
+  function getSelectedReportDepth() {
+    var km = document.getElementById("kundli-modal");
+    if (!km) return 14;
+    var sels = km.querySelectorAll("select");
+    for (var i = 0; i < sels.length; i++) {
+      var v = parseInt(sels[i].value, 10);
+      if (!isNaN(v) && v >= 6 && v <= 22) return v;
+    }
+    return 14;
+  }
+
+  function setLiveScanUI(msg, pct, isRunning) {
+    var orig = findOriginalReadyStatusEl();
+    if (orig) {
+      orig.textContent = msg;
+      orig.style.color = isRunning ? "#b9e88c" : "#81b64c";
+    }
+    var box = document.getElementById("jc-v25-progress-box");
+    var txt = document.getElementById("jc-v25-progress-txt");
+    var pEl = document.getElementById("jc-v25-progress-pct");
+    var fill = document.getElementById("jc-v25-progress-fill");
+    if (box) box.classList.toggle("active", Boolean(isRunning || pct > 0));
+    if (txt) txt.textContent = msg;
+    if (pEl) pEl.textContent = (typeof pct === "number" ? Math.round(pct) + "%" : "");
+    if (fill && typeof pct === "number") fill.style.width = Math.max(2, Math.min(100, pct)) + "%";
+
+    var km = document.getElementById("kundli-modal");
+    if (km) {
+      var btns = km.querySelectorAll("button");
+      for (var i = 0; i < btns.length; i++) {
+        var b = btns[i];
+        var bt = (b.textContent || "").trim();
+        if (bt === "Analyze" || b.getAttribute("data-jc-main-analyze") === "1") {
+          b.setAttribute("data-jc-main-analyze", "1");
+          b.textContent = isRunning ? ("Scanning " + Math.round(pct || 0) + "%") : "Analyze";
+          b.style.opacity = isRunning ? "0.82" : "1";
+        }
+      }
+    }
   }
 
   window.jcRunFastBatchedAnalysis = function (opts) {
     opts = opts || {};
     if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || gameHistory.length < 2) return;
+    mountCleanReportTools();
     var myRun = ++scanRunId;
-    var mode = (opts.mode === "deep") ? "deep" : "quick";
-    var depth = opts.depth || (mode === "quick" ? 14 : 16);
+    var depth = opts.depth || getSelectedReportDepth() || 14;
+    var mode = opts.mode || (opts.autoSilent ? "balanced" : (depth <= 10 ? "quick" : "deep"));
     var smart = (opts.smart !== undefined) ? !!opts.smart : isSmartEnabled();
     var total = gameHistory.length;
-    var chunkSz = (mode === "quick") ? 8 : 6;
+    var chunkSz = (mode === "quick") ? 6 : 5;
+    var tStart = Date.now();
 
     window._jcScanInProgress = true;
-    var modeLabel = (mode === "quick") ? ("Quick D" + depth) : ("Deep D" + depth);
-    updateReportStatusText("Starting " + modeLabel + " (" + (smart ? "Smart ON" : "Fixed") + ")...", 5);
+    var mpvTxt = (mode === "quick" && depth <= 10) ? "1-Line" : "2-Line";
+    var modeLabel = "Depth " + depth + " (" + mpvTxt + (smart ? " \u2022 Smart" : "") + ")";
+
+    setLiveScanUI("Analyzing " + modeLabel + ": 0/" + total + " moves...", 4, true);
     if (typeof window.jcUpdateGameOverScanProgress === "function") {
-      window.jcUpdateGameOverScanProgress(6, 1, total);
+      window.jcUpdateGameOverScanProgress(5, 1, total);
     }
 
     var cursor = 0;
@@ -9931,7 +10051,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     function nextBatch() {
       if (myRun !== scanRunId) return;
       if (cursor >= total) {
-        updateReportStatusText("Finalizing classifications...", 96);
+        setLiveScanUI("Classifying moves (" + modeLabel + ")...", 96, true);
         if (typeof window.jcUpdateGameOverScanProgress === "function") {
           window.jcUpdateGameOverScanProgress(96, total, total);
         }
@@ -9941,7 +10061,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
             window._jcGameOverAwaitScan = false;
             var sum = clsResp && clsResp.summary;
             window.lastKundliSummary = sum || window.lastKundliSummary;
-            updateReportStatusText(modeLabel + " Complete (Local Stockfish 19 \u2022 " + (smart ? "Smart ON" : "Fixed") + ")", 100);
+            var secs = ((Date.now() - tStart) / 1000).toFixed(1);
+            setLiveScanUI("\u2713 " + modeLabel + " Complete (" + total + " plies in " + secs + "s)", 100, false);
             if (typeof window.drawAllEvalGraphs === "function") window.drawAllEvalGraphs();
             else if (typeof window.renderChessComGraphOnCanvas === "function") window.renderChessComGraphOnCanvas("kundli-eval-graph");
             if (typeof window.jcFinishGameOverOdometer === "function" && sum) {
@@ -9952,6 +10073,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         } else {
           window._jcScanInProgress = false;
           window._jcGameOverAwaitScan = false;
+          setLiveScanUI("\u2713 " + modeLabel + " Complete", 100, false);
         }
         return;
       }
@@ -9988,8 +10110,8 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
           }
         }
         cursor = endIdx;
-        var pct = Math.round((cursor / Math.max(1, total)) * 92);
-        updateReportStatusText("Live " + modeLabel + " " + cursor + "/" + total + " (" + pct + "%) \u2022 Local Stockfish 19", pct);
+        var pct = Math.round((cursor / Math.max(1, total)) * 93);
+        setLiveScanUI("Scanning " + modeLabel + ": " + cursor + "/" + total + " moves", pct, true);
         if (typeof window.jcUpdateGameOverScanProgress === "function") {
           window.jcUpdateGameOverScanProgress(pct, cursor, total);
         }
@@ -10001,106 +10123,138 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       .catch(function () {
         window._jcScanInProgress = false;
         window._jcGameOverAwaitScan = false;
-        updateReportStatusText("Analysis paused - tap Quick or Deep to retry.", 0);
+        setLiveScanUI("Scan interrupted - tap Analyze to retry.", 0, false);
       });
     }
 
     nextBatch();
   };
 
-  /* -----------------------------------------------------------------------
-     3. MOUNT VISIBLE CHESSIS-STYLE CONTROL BAR RIGHT ABOVE #kundli-eval-graph
-     ----------------------------------------------------------------------- */
-  function mountChessisReportBar() {
-    if (document.getElementById("jc-chessis-report-bar")) return;
+  function mountCleanReportTools() {
     var graphCv = document.getElementById("kundli-eval-graph");
     if (!graphCv || !graphCv.parentNode) return;
 
-    var bar = document.createElement("div");
-    bar.id = "jc-chessis-report-bar";
+    if (!document.getElementById("jc-v25-report-tools")) {
+      var bar = document.createElement("div");
+      bar.id = "jc-v25-report-tools";
 
-    var bQuick = document.createElement("button");
-    bQuick.id = "jc-btn-quick-rep";
-    bQuick.type = "button";
-    bQuick.textContent = "\u26a1 Quick (D14)";
-    bQuick.title = "Fast 1-line analysis like Chessis Quick Report (~4-6s)";
-    bQuick.onclick = function () { window.jcRunFastBatchedAnalysis({ mode: "quick", depth: 14 }); };
+      var lbl = document.createElement("span");
+      lbl.style.cssText = "font-size:11px;font-weight:700;color:#9d9a92;";
+      lbl.textContent = "Eval Graph & Controls";
 
-    var bDeep = document.createElement("button");
-    bDeep.id = "jc-btn-deep-rep";
-    bDeep.type = "button";
-    bDeep.textContent = "\ud83d\udd0d Deep (D16)";
-    bDeep.title = "2-line Deep Report for Brilliants & Great moves (~10-14s)";
-    bDeep.onclick = function () { window.jcRunFastBatchedAnalysis({ mode: "deep", depth: 16 }); };
+      var wrap = document.createElement("div");
+      wrap.className = "jc-v25-btns";
 
-    var bSmart = document.createElement("button");
-    bSmart.id = "jc-btn-smart-rep";
-    bSmart.type = "button";
-    function paintSmart() {
-      var on = isSmartEnabled();
-      bSmart.classList.toggle("on", on);
-      bSmart.textContent = on ? "Smart: ON" : "Smart: OFF";
-    }
-    bSmart.onclick = function () {
-      try { localStorage.setItem("jc_smart_analysis", isSmartEnabled() ? "0" : "1"); } catch (e) {}
+      var bSmart = document.createElement("button");
+      bSmart.id = "jc-btn-smart-rep";
+      bSmart.type = "button";
+      function paintSmart() {
+        var on = isSmartEnabled();
+        bSmart.classList.toggle("on", on);
+        bSmart.textContent = on ? "\u26a1 Smart: ON" : "\u26a1 Smart: OFF";
+      }
+      bSmart.onclick = function () {
+        try { localStorage.setItem("jc_smart_analysis", isSmartEnabled() ? "0" : "1"); } catch (e) {}
+        paintSmart();
+      };
       paintSmart();
-    };
-    paintSmart();
 
-    var bSync = document.createElement("button");
-    bSync.id = "jc-btn-sync-rep";
-    bSync.type = "button";
-    bSync.innerHTML = "&#128190; Sync";
-    bSync.title = "Save this Report to Saved Games History";
-    bSync.onclick = function () {
-      try {
-        var realRes = window.currentLoadedVaultResult || "";
-        if (!realRes && typeof game !== "undefined" && game) {
-          if (game.in_checkmate && game.in_checkmate()) realRes = "Checkmate!";
-          else if (game.in_stalemate && game.in_stalemate()) realRes = "Stalemate";
-          else if (game.in_draw && game.in_draw()) realRes = "Draw";
-          else realRes = "Saved Match";
-        }
-        var pgnNow = (typeof window.buildBrandedPGN === "function") ? window.buildBrandedPGN() : (typeof game !== "undefined" && game.pgn ? game.pgn() : "");
-        if (typeof window.__jcSaveCurrentVaultHighlights === "function") {
-          window.__jcSaveCurrentVaultHighlights(window.currentActiveMatchDbId || "", pgnNow, window.lastKundliSummary || null, true);
-        }
-        if (typeof window.saveCurrentMatchToVault === "function") {
-          window.saveCurrentMatchToVault(realRes || "Checkmate!", function () {
-            if (typeof window.refreshMatchVaultList === "function") window.refreshMatchVaultList();
-          });
-        }
-        bSync.classList.add("synced");
-        bSync.innerHTML = "&#10003; Synced";
-        if (typeof showAndroidToast === "function") showAndroidToast("Report synced to Saved Games History!");
-        setTimeout(function () { bSync.classList.remove("synced"); bSync.innerHTML = "&#128190; Sync"; }, 2500);
-      } catch (e) {}
-    };
+      var bSync = document.createElement("button");
+      bSync.id = "jc-btn-sync-rep";
+      bSync.type = "button";
+      bSync.innerHTML = "&#128190; Sync";
+      bSync.title = "Save this Report to Saved Games History";
+      bSync.onclick = function () {
+        try {
+          var realRes = window.currentLoadedVaultResult || "";
+          if (!realRes && typeof game !== "undefined" && game) {
+            if (game.in_checkmate && game.in_checkmate()) realRes = "Checkmate!";
+            else if (game.in_stalemate && game.in_stalemate()) realRes = "Stalemate";
+            else if (game.in_draw && game.in_draw()) realRes = "Draw";
+            else realRes = "Saved Match";
+          }
+          var pgnNow = (typeof window.buildBrandedPGN === "function") ? window.buildBrandedPGN() : (typeof game !== "undefined" && game.pgn ? game.pgn() : "");
+          if (typeof window.__jcSaveCurrentVaultHighlights === "function") {
+            window.__jcSaveCurrentVaultHighlights(window.currentActiveMatchDbId || "", pgnNow, window.lastKundliSummary || null, true);
+          }
+          if (typeof window.saveCurrentMatchToVault === "function") {
+            window.saveCurrentMatchToVault(realRes || "Checkmate!", function () {
+              if (typeof window.refreshMatchVaultList === "function") window.refreshMatchVaultList();
+            });
+          }
+          bSync.classList.add("synced");
+          bSync.innerHTML = "&#10003; Synced";
+          if (typeof showAndroidToast === "function") showAndroidToast("Report synced to Saved Games History!");
+          setTimeout(function () { bSync.classList.remove("synced"); bSync.innerHTML = "&#128190; Sync"; }, 2500);
+        } catch (e) {}
+      };
 
-    bar.appendChild(bQuick);
-    bar.appendChild(bDeep);
-    bar.appendChild(bSmart);
-    bar.appendChild(bSync);
-    graphCv.parentNode.insertBefore(bar, graphCv);
+      wrap.appendChild(bSmart);
+      wrap.appendChild(bSync);
+      bar.appendChild(lbl);
+      bar.appendChild(wrap);
+      graphCv.parentNode.insertBefore(bar, graphCv);
+    }
+
+    if (!document.getElementById("jc-v25-progress-box")) {
+      var pBox = document.createElement("div");
+      pBox.id = "jc-v25-progress-box";
+      pBox.innerHTML =
+        '<div id="jc-v25-progress-row">' +
+          '<span id="jc-v25-progress-txt">Ready to analyze...</span>' +
+          '<span id="jc-v25-progress-pct"></span>' +
+        '</div>' +
+        '<div id="jc-v25-progress-track"><div id="jc-v25-progress-fill"></div></div>';
+      graphCv.parentNode.insertBefore(pBox, graphCv);
+    }
   }
 
-  function bootV24() {
-    mountChessisReportBar();
+  function wireReportButtons() {
+    var km = document.getElementById("kundli-modal");
+    if (!km) return;
+    var btns = km.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.getAttribute("data-jc-v25-wired")) continue;
+      var t = (b.textContent || "").trim();
+      if (t === "Analyze" || /Re-Scan at Selected Depth/i.test(t)) {
+        b.setAttribute("data-jc-v25-wired", "1");
+        b.addEventListener("click", function () {
+          var pb = document.getElementById("jc-v25-progress-box");
+          if (pb && pb.scrollIntoView) {
+            try { pb.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) {}
+          }
+        });
+      }
+    }
+  }
 
-    // Route all auto-scans & manual Analyze button clicks through our blazing-fast batched runner!
-    if (typeof window.runFullPgnStockfishScan === "function" && !window.runFullPgnStockfishScan._jcV24Fast) {
+  function bootV25() {
+    mountCleanReportTools();
+    wireReportButtons();
+
+    if (typeof window.runFullPgnStockfishScan === "function" && !window.runFullPgnStockfishScan._jcV25Fast) {
       window.runFullPgnStockfishScan = function (opts) {
         opts = opts || {};
-        var depthSel = document.getElementById("kundli-depth-select") || document.getElementById("jc-depth-select");
-        var selVal = depthSel ? parseInt(depthSel.value, 10) : 0;
-        var useMode = opts.autoSilent ? "quick" : (selVal >= 14 ? "deep" : "quick");
-        var useDepth = opts.autoSilent ? 12 : (opts.depth || selVal || (useMode === "deep" ? 16 : 14));
-        window.jcRunFastBatchedAnalysis({ mode: useMode, depth: useDepth });
+        var selDepth = getSelectedReportDepth();
+        var useDepth = opts.autoSilent ? 12 : (opts.depth || selDepth || 14);
+        var useMode = opts.autoSilent ? "balanced" : (useDepth <= 10 ? "quick" : "deep");
+        window.jcRunFastBatchedAnalysis({ mode: useMode, depth: useDepth, autoSilent: !!opts.autoSilent });
       };
-      window.runFullPgnStockfishScan._jcV24Fast = true;
+      window.runFullPgnStockfishScan._jcV25Fast = true;
     }
 
-    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV24Pills) {
+    if (typeof window.renderChessComGraphOnCanvas === "function" && !window.renderChessComGraphOnCanvas._jcV25Ticks) {
+      var origG = window.renderChessComGraphOnCanvas;
+      window.renderChessComGraphOnCanvas = function (canvasId) {
+        var r = origG.apply(this, arguments);
+        try { overlayGraphColorTicks(canvasId); } catch (e) {}
+        return r;
+      };
+      window.renderChessComGraphOnCanvas._jcV25Ticks = true;
+    }
+
+    if (typeof window.jcFinishGameOverOdometer === "function" && !window.jcFinishGameOverOdometer._jcV25Pills) {
       var origFin = window.jcFinishGameOverOdometer;
       window.jcFinishGameOverOdometer = function (summary) {
         window.lastKundliSummary = summary;
@@ -10108,26 +10262,31 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         setTimeout(function () { applyNonZeroGameOverPills(summary); }, 60);
         return r;
       };
-      window.jcFinishGameOverOdometer._jcV24Pills = true;
+      window.jcFinishGameOverOdometer._jcV25Pills = true;
     }
 
-    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV24Track) {
+    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV25Track) {
       var origApply = window.applyKundliClassifierSummary;
       window.applyKundliClassifierSummary = function (summary) {
         window.lastKundliSummary = summary;
-        return origApply.apply(this, arguments);
+        var r = origApply.apply(this, arguments);
+        try { overlayGraphColorTicks("kundli-eval-graph"); } catch (e) {}
+        return r;
       };
-      window.applyKundliClassifierSummary._jcV24Track = true;
+      window.applyKundliClassifierSummary._jcV25Track = true;
     }
 
-    setInterval(mountChessisReportBar, 700);
+    setInterval(function () {
+      mountCleanReportTools();
+      wireReportButtons();
+    }, 650);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV24);
-  else bootV24();
-  window.addEventListener("load", bootV24);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV25);
+  else bootV25();
+  window.addEventListener("load", bootV25);
 })();
 </script>
-<!-- END_JC_V24_CHESSIS_SPEED_AND_ORIGINAL_GRAPH -->
+<!-- END_JC_V25_CLEAN_REPORT_PROGRESS_AND_GRAPH_MARKERS -->
 </body>
 </html>

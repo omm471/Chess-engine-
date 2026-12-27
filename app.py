@@ -5292,6 +5292,8 @@ def jc_coach_explain_why():
 # === END_JC_PV_COACH_EXPLAIN_WHY_V1 ===
 
 
+
+
 # === JC_FAST_BATCH_ANALYSIS_V24 ===
 @app.route("/api/analyze_game_fast", methods=["POST"])
 def jc_api_analyze_game_fast():
@@ -5299,20 +5301,19 @@ def jc_api_analyze_game_fast():
     import chess_classifier
     d = request.get_json(silent=True) or {}
     fens = d.get("fens") or []
-    mode = str(d.get("mode") or "quick").strip().lower()
+    mode = str(d.get("mode") or "balanced").strip().lower()
     smart = bool(d.get("smart", True))
     start_ply = int(d.get("start_ply") or 0)
     try:
-        base_depth = max(8, min(18, int(d.get("depth") or (14 if mode == "quick" else 16))))
+        base_depth = max(8, min(18, int(d.get("depth") or (12 if mode == "balanced" else (14 if mode == "deep" else 10)))))
     except Exception:
-        base_depth = 14 if mode == "quick" else 16
+        base_depth = 12
 
     if not isinstance(fens, list) or not fens:
         return jsonify({"ok": False, "error": "No FENs provided."}), 400
 
-    # Limit per batch to 10 positions so UI progress updates smoothly without timeout
-    fens = fens[:10]
-    want_mpv = 2 if mode == "deep" else 1
+    fens = fens[:8]
+    want_mpv = 1 if (mode == "quick" and base_depth <= 10) else 2
     results = []
 
     try:
@@ -5335,7 +5336,6 @@ def jc_api_analyze_game_fast():
                         results.append({"cp": 0, "win_pct": 50.0, "text": "0.0", "best_uci": "", "second_cp": None, "depth": 0, "in_book": False, "tier": "invalid"})
                         continue
 
-                    # 1. Terminal position (0 ms!)
                     if b.is_checkmate():
                         w_cp = -10000 if b.turn == chess.WHITE else 10000
                         results.append({"cp": w_cp, "win_pct": 0.0 if w_cp < 0 else 100.0, "text": "#0", "best_uci": "", "second_cp": None, "depth": base_depth, "in_book": False, "tier": "mate"})
@@ -5344,17 +5344,15 @@ def jc_api_analyze_game_fast():
                         results.append({"cp": 0, "win_pct": 50.0, "text": "0.0", "best_uci": "", "second_cp": None, "depth": base_depth, "in_book": False, "tier": "draw"})
                         continue
 
-                    # 2. Opening Book fast-path (0 ms & clean balanced eval — NEVER dips below 50%!)
                     fkey = chess_classifier._board_fen_key(b)
                     if ply <= 18 and fkey in OPENING_FEN_INDEX:
                         results.append({"cp": 20, "win_pct": 51.8, "text": "+0.2", "best_uci": "", "second_cp": None, "depth": base_depth, "in_book": True, "tier": "book"})
                         continue
 
-                    # 3. Forced single legal move fast-path
                     legals = list(b.legal_moves)
                     if len(legals) == 1:
                         only_u = legals[0].uci()
-                        info1 = engine.analyse(b, chess.engine.Limit(depth=max(8, base_depth - 4), time=0.05))
+                        info1 = engine.analyse(b, chess.engine.Limit(depth=max(8, base_depth - 3), time=0.06))
                         if isinstance(info1, list): info1 = info1[0]
                         sc_w = info1["score"].white()
                         cp_w = sc_w.score(mate_score=10000)
@@ -5364,7 +5362,6 @@ def jc_api_analyze_game_fast():
                         results.append({"cp": cp_w, "win_pct": wp_w, "text": txt, "best_uci": only_u, "second_cp": None, "depth": info1.get("depth", base_depth), "in_book": False, "tier": "forced"})
                         continue
 
-                    # 4. Smart adaptive depth & time cap (Chessis Quick vs Deep speed!)
                     use_depth = base_depth
                     tier = "standard"
                     if smart:
@@ -5372,14 +5369,18 @@ def jc_api_analyze_game_fast():
                             comp = chess_classifier.assess_position_complexity(b, OPENING_FEN_INDEX, ply_number=ply)
                             tier = comp.get("tier", "standard")
                             delta = int(comp.get("depth_delta", 0))
-                            if mode == "quick":
-                                use_depth = max(8, min(base_depth + 1, base_depth + (1 if delta >= 2 else (-2 if delta < 0 else -1))))
-                            else:
-                                use_depth = max(10, min(base_depth + 2, base_depth + max(-2, min(2, delta))))
+                            use_depth = max(8, min(base_depth + 2, base_depth + max(-2, min(2, delta))))
                         except Exception:
                             pass
 
-                    t_cap = (0.085 if tier != "sharp" else 0.14) if mode == "quick" else (0.18 if tier != "sharp" else 0.30)
+                    if mode == "quick":
+                        t_cap = 0.08 if tier != "sharp" else 0.13
+                    elif mode == "balanced":
+                        t_cap = 0.14 if tier != "sharp" else 0.22
+                    else:
+                        base_t = 0.18 if base_depth <= 14 else (0.28 if base_depth <= 16 else 0.45)
+                        t_cap = base_t * (1.45 if tier == "sharp" else 1.0)
+
                     lim = chess.engine.Limit(depth=use_depth, time=t_cap)
                     if mpv_use > 1:
                         infos = engine.analyse(b, lim, multipv=mpv_use)
