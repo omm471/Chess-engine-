@@ -1742,7 +1742,7 @@ function autoSaveCurrentState() {
     localStorage.setItem('chess_current_session_id', state.sessionId);
     localStorage.setItem('chess_active_match', JSON.stringify(state));
 
-    if (gameHistory.length >= 2 && window.saveCurrentMatchToVault) {
+    if (gameHistory.length >= 2 && window.saveCurrentMatchToVault && gameMode !== 'archive' && !window.__jcInBranchVariation && !window.__jcPgnWorkspaceActive) {
         if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
         saveDebounceTimer = setTimeout(() => {
             window.saveCurrentMatchToVault("In Progress");
