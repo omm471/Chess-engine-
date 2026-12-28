@@ -51,12 +51,17 @@ window.redoDrawAnnotation = function() {
 };
 
 window.clearCustomAnnotations = function() {
-    if (customAnnotations.length === 0 && !dragStartSq) return;
     customAnnotations = [];
     redoAnnotations = [];
     dragStartSq = null;
     dragCurrentSq = null;
+    isDraggingAnnotation = false;
     renderCustomAnnotations();
+    let svg = document.getElementById('custom-draw-overlay');
+    if (svg) svg.innerHTML = '';
+    if (typeof window.jcClearAllUserDrawings === 'function') {
+        try { window.jcClearAllUserDrawings(); } catch (e) {}
+    }
 };
 
 function clientPointToSquare(clientX, clientY) {

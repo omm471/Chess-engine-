@@ -351,25 +351,86 @@
 
         if (typeof window.openShareModal === "function" && !window.openShareModal._jcTimeWrapped) {
             var _origShare = window.openShareModal;
+            function _stripClkComments(pgnStr) {
+                if (!pgnStr) return pgnStr;
+                return String(pgnStr)
+                    .replace(/\s*\{\s*\[%clk[^\}]*\]\s*\}/g, "")
+                    .replace(/\s*\[%clk[^\]]*\]/g, "");
+            }
+            function _hasActualClockData(samplePgn) {
+                try {
+                    if (samplePgn && /\[%clk\s+\d/.test(samplePgn)) {
+                        if (state.isTimed && !(typeof isInfiniteTime !== "undefined" && isInfiniteTime)) return true;
+                    }
+                    if (!state.isTimed) return false;
+                    if (typeof isInfiniteTime !== "undefined" && isInfiniteTime) return false;
+                    if (typeof gameHistory !== "undefined" && Array.isArray(gameHistory)) {
+                        for (var k = 1; k < gameHistory.length; k++) {
+                            var m = gameHistory[k];
+                            if (!m) continue;
+                            if ((typeof m.moveTimeSec === "number" && m.moveTimeSec > 0) ||
+                                (typeof m.spentSec === "number" && m.spentSec > 0) ||
+                                m.clkTag || m.clkStr || m.clockAfter != null) {
+                                return true;
+                            }
+                        }
+                    }
+                } catch (e) {}
+                return false;
+            }
             window.openShareModal = function() {
                 var out = _origShare.apply(this, arguments);
                 setTimeout(function() {
                     var sm = document.getElementById("share-modal");
-                    if (sm && !document.getElementById("jc-share-clk-row")) {
-                        var ta = sm.querySelector("textarea");
-                        if (ta && ta.parentNode) {
-                            var row = document.createElement("label");
-                            row.id = "jc-share-clk-row";
-                            row.style.cssText = "display:flex;align-items:center;justify-content:space-between;background:#181715;border:1px solid #312f2c;border-radius:5px;padding:6px 8px;margin-top:6px;font-size:11px;color:#d8d8d8;cursor:pointer;";
-                            row.innerHTML = '<span>⏱ Include Move Timestamps ([%clk]) in PGN</span><input type="checkbox" ' + (isClkExportEnabled() ? 'checked ' : '') + 'onchange="window.jcTogglePgnClkExport(this.checked)" style="width:16px;height:16px;accent-color:#81b64c;">';
-                            ta.parentNode.insertBefore(row, ta.nextSibling);
+                    var boxes = document.querySelectorAll("#branded-pgn-box, #share-pgn-box, #share-pgn-text, #pgn-box, #share-modal textarea");
+                    var firstVal = "";
+                    for (var b = 0; b < boxes.length; b++) {
+                        if (boxes[b].value) { firstVal = boxes[b].value; break; }
+                    }
+                    var hasData = _hasActualClockData(firstVal);
+                    var shouldCheck = hasData && isClkExportEnabled();
+
+                    if (sm) {
+                        var row = document.getElementById("jc-share-clk-row");
+                        if (!row) {
+                            var ta = sm.querySelector("textarea");
+                            if (ta && ta.parentNode) {
+                                row = document.createElement("label");
+                                row.id = "jc-share-clk-row";
+                                row.style.cssText = "display:flex;align-items:center;justify-content:space-between;background:#181715;border:1px solid #312f2c;border-radius:5px;padding:6px 8px;margin-top:6px;font-size:11px;color:#d8d8d8;cursor:pointer;";
+                                row.innerHTML = '<span id="jc-share-clk-lbl">⏱ Include Move Timestamps ([%clk]) in PGN</span><input id="jc-share-clk-chk" type="checkbox" style="width:16px;height:16px;accent-color:#81b64c;">';
+                                ta.parentNode.insertBefore(row, ta.nextSibling);
+                            }
+                        }
+                        var chk = document.getElementById("jc-share-clk-chk");
+                        var lbl = document.getElementById("jc-share-clk-lbl");
+                        if (chk) {
+                            chk.checked = shouldCheck;
+                            chk.onchange = function() {
+                                if (typeof window.jcTogglePgnClkExport === "function") {
+                                    window.jcTogglePgnClkExport(this.checked);
+                                }
+                                var curBoxes = document.querySelectorAll("#branded-pgn-box, #share-pgn-box, #share-pgn-text, #pgn-box, #share-modal textarea");
+                                for (var j = 0; j < curBoxes.length; j++) {
+                                    if (!curBoxes[j].value) continue;
+                                    curBoxes[j].value = this.checked
+                                        ? enhancePgnString(_stripClkComments(curBoxes[j].value))
+                                        : _stripClkComments(curBoxes[j].value);
+                                }
+                            };
+                        }
+                        if (lbl) {
+                            lbl.textContent = hasData
+                                ? "⏱ Include Move Timestamps ([%clk]) in PGN"
+                                : "⏱ Include Move Timestamps ([%clk]) in PGN (No clock data)";
                         }
                     }
-                    var boxes = document.querySelectorAll("#branded-pgn-box, #share-pgn-box, #share-pgn-text, #pgn-box, #share-modal textarea");
+
                     for (var i = 0; i < boxes.length; i++) {
-                        if (boxes[i].value) {
-                            boxes[i].value = enhancePgnString(boxes[i].value);
-                        }
+                        if (!boxes[i].value) continue;
+                        boxes[i].value = shouldCheck
+                            ? enhancePgnString(_stripClkComments(boxes[i].value))
+                            : _stripClkComments(boxes[i].value);
                     }
                 }, 110);
                 return out;

@@ -1418,6 +1418,9 @@ window.startGame = function(fromSetup = false) {
     timerStarted = false; isAnalysisBranchMode = false; currentMatchSaved = false;
     matchEnded = false; gameEndEffect = null;
     selectedSquare = null; currentLegalMoves = []; premoveQueue = []; clearArrows();
+    if (typeof window.clearCustomAnnotations === 'function') window.clearCustomAnnotations();
+    if (typeof window.jcClearAllUserDrawings === 'function') window.jcClearAllUserDrawings();
+    if (typeof drawModeEnabled !== 'undefined' && drawModeEnabled && typeof window.toggleDrawMode === 'function') window.toggleDrawMode();
     hideGhostPiece();
 
     if (!fromSetup) {

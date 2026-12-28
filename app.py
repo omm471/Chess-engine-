@@ -163,7 +163,7 @@ def _jc_v49_restore_on_boot(target_dir):
             for fn in sorted(os.listdir(sdir)):
                 if fn.startswith(".") or fn.endswith(".tmp"):
                     continue
-                if not (fn.endswith(".db") or fn in ("hw_config.json", "user_profile.json", "match_vault.json")):
+                if not (fn.endswith(".db") or fn in ("hw_config.json", "engine_hw_config.json", "user_profile.json", "match_vault.json", "saved_matches_local.json")):
                     continue
                 src = os.path.join(sdir, fn)
                 dst = os.path.join(target_dir, fn)
@@ -956,12 +956,12 @@ def device_archive_matches(device_id):
         try:
             res = requests.get(
                 f'{SUPABASE_URL}/rest/v1/matches', headers=SUPABASE_HEADERS,
-                params={'device_id': 'eq.' + device_id, 'select': '*', 'order': 'id.desc', 'limit': 50}, timeout=5)
+                params={'device_id': 'eq.' + device_id, 'select': '*', 'order': 'id.desc', 'limit': 50}, timeout=1.5)
             if res.status_code == 200:
                 cloud = owned_archive_rows(res.json(), device_id)
         except Exception:
             pass
-    local = owned_archive_rows(get_local_matches(), device_id)
+    local = [m for m in get_local_matches() if isinstance(m, dict)]  # Shared local archive (Firefox + Pure Native)
     combined, seen_ids, seen_pgns = [], set(), set()
     for match in local + cloud:
         mid = str(match.get('id', ''))
@@ -4279,16 +4279,22 @@ def _launch_pure_native_qt_window(port, is_owner=True):
     profile.setCachePath(os.path.join(prof_dir, "cache"))
     profile.setPersistentCookiesPolicy(QWebEngineProfile.ForcePersistentCookies)
 
-    # Handle PGN file downloads natively right inside Johnny Chess
+    # Handle file downloads natively: silent Downloads folder for .jcbackup, clean dialog for .pgn
     def _on_download(download_item):
         try:
-            pgn_dir = os.path.join(APP_DIR, "saved_pgn_matches")
-            os.makedirs(pgn_dir, exist_ok=True)
             suggested = os.path.basename(download_item.path() or "match.pgn")
+            low_name = suggested.lower()
+            if low_name.endswith(".jcbackup"):
+                bdir = _jc_v49_backup_dir() or os.path.join(os.path.expanduser("~"), "Downloads", "JohnnyChess_Backup")
+                os.makedirs(bdir, exist_ok=True)
+                download_item.setPath(os.path.join(bdir, suggested))
+                download_item.accept()
+                return
+            pgn_dir = _jc_v49_backup_dir() or os.path.join(APP_DIR, "saved_pgn_matches")
+            os.makedirs(pgn_dir, exist_ok=True)
             default_path = os.path.join(pgn_dir, suggested)
-            save_path, _ = QFileDialog.getSaveFileName(
-                win, "Save Chess File", default_path, "PGN Files (*.pgn);;All Files (*.*)"
-            )
+            flt = "PGN Files (*.pgn);;All Files (*.*)" if low_name.endswith(".pgn") else "All Files (*.*)"
+            save_path, _ = QFileDialog.getSaveFileName(win, "Save Chess File", default_path, flt)
             if save_path:
                 download_item.setPath(save_path)
                 download_item.accept()
@@ -4303,6 +4309,25 @@ def _launch_pure_native_qt_window(port, is_owner=True):
     profile.downloadRequested.connect(_on_download)
 
     class JohnnyMainWindow(QMainWindow):
+        def keyPressEvent(self, event):
+            try:
+                if event.key() == Qt.Key_F11:
+                    if self.isFullScreen():
+                        self.showNormal()
+                        self.showMaximized()
+                    else:
+                        self.showFullScreen()
+                    event.accept()
+                    return
+                if event.key() == Qt.Key_Escape and self.isFullScreen():
+                    self.showNormal()
+                    self.showMaximized()
+                    event.accept()
+                    return
+            except Exception:
+                pass
+            super().keyPressEvent(event)
+
         def closeEvent(self, event):
             _log_launch("Native window closed; cleaning up engines.")
             event.accept()
@@ -4329,6 +4354,26 @@ def _launch_pure_native_qt_window(port, is_owner=True):
     settings.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, True)
     try:
         settings.setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
+    except Exception:
+        pass
+    try:
+        settings.setAttribute(QWebEngineSettings.FullScreenSupportEnabled, True)
+    except Exception:
+        pass
+
+    def _on_fullscreen_requested(req):
+        try:
+            req.accept()
+            if req.toggleOn():
+                win.showFullScreen()
+            else:
+                win.showNormal()
+                win.showMaximized()
+        except Exception:
+            pass
+
+    try:
+        page.fullScreenRequested.connect(_on_fullscreen_requested)
     except Exception:
         pass
 
@@ -4368,7 +4413,7 @@ def run_johnny_chess():
                 _open_url_in_normal_firefox("http://127.0.0.1:%d" % existing_port)
         sys.exit(0)
 
-    _boot_initial_engine()
+    threading.Thread(target=_boot_initial_engine, daemon=True).start()  # Parallel fast startup
     _log_launch("Engine state: %s | path=%s" % (engine_state['real_name'], engine_state['path']))
     port = _pick_free_port(5000)
     _log_launch("Serving on http://127.0.0.1:%d" % port)
@@ -5618,7 +5663,7 @@ def _jc_v49_register_backup_routes():
 
     try:
         import threading as _th_init
-        _th_init.Thread(target=_jc_v49_mirror_to_downloads, args=(True,), daemon=True).start()
+        _t_init = _th_init.Timer(8.0, _jc_v49_mirror_to_downloads, args=(True,)); _t_init.daemon = True; _t_init.start()
     except Exception:
         pass
 
@@ -5672,6 +5717,51 @@ def _jc_v49_register_backup_routes():
                 json.dump({"updated_at": ts_ms, "state": clean}, _f, ensure_ascii=False)
             os.replace(tmp, fp)
             return jsonify({"ok": True, "backup_dir": bdir, "updated_at": ts_ms, "keys": len(clean)})
+        except Exception as _ex:
+            return jsonify({"ok": False, "error": str(_ex)}), 500
+
+    @_a.route("/api/backup/save_direct", methods=["POST"])
+    def _jc_step4_backup_save_direct():
+        try:
+            bdir = _jc_v49_backup_dir() or _jc_get_auto_backup_dir()
+            os.makedirs(bdir, exist_ok=True)
+            body = request.get_json(silent=True) or {}
+            ls_data = body.get("local_storage") or {}
+            ts_str = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            fname_out = f"JohnnyChess_Backup_{ts_str}.jcbackup"
+            dst_path = os.path.join(bdir, fname_out)
+            tmp_dir = tempfile.mkdtemp(prefix="jc_direct_bk_")
+            tmp_zip = os.path.join(tmp_dir, fname_out)
+            try:
+                with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for db_path in _jc_list_user_dbs():
+                        db_name = os.path.basename(db_path)
+                        snap_db = os.path.join(tmp_dir, db_name)
+                        try:
+                            src_conn = sqlite3.connect(db_path, timeout=5)
+                            dst_conn = sqlite3.connect(snap_db)
+                            src_conn.backup(dst_conn)
+                            dst_conn.close()
+                            src_conn.close()
+                            zf.write(snap_db, arcname=f"dbs/{db_name}")
+                        except Exception:
+                            try:
+                                zf.write(db_path, arcname=f"dbs/{db_name}")
+                            except Exception:
+                                pass
+                    for jname in _JC_BACKUP_JSON_FILES:
+                        jpath = os.path.join(APP_DIR, jname)
+                        if os.path.isfile(jpath):
+                            try:
+                                zf.write(jpath, arcname=f"json/{jname}")
+                            except Exception:
+                                pass
+                    zf.writestr("local_storage.json", json.dumps(ls_data, ensure_ascii=False, indent=2))
+                    zf.writestr("manifest.json", json.dumps({"app": "JohnnyChess", "saved_at": ts_str, "dir": bdir}))
+                shutil.copy2(tmp_zip, dst_path)
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            return jsonify({"ok": True, "filename": fname_out, "path": dst_path, "dir": bdir})
         except Exception as _ex:
             return jsonify({"ok": False, "error": str(_ex)}), 500
 

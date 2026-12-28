@@ -1154,23 +1154,68 @@
 
   // --- STEP 3: Live Opening Detection + Game Report 1-Click "Practice Opening" ---
   var _lastSeenLiveEco = null;
+  function _isStartingPosName(nm) {
+    return !nm || /^starting\s+position$/i.test(String(nm).trim());
+  }
+  function _parseEcoOpeningText(txt) {
+    if (!txt) return null;
+    var clean = String(txt).replace(/\s+/g, " ").trim();
+    var m = clean.match(/([A-E]\d{2})\s*[:\-]\s*([^·|\n]{3,80})/);
+    if (!m) return null;
+    var name = m[2].replace(/\s*(Book|Theory|Out of Book|Deviation).*$/i, "").trim();
+    if (!name || _isStartingPosName(name)) return null;
+    return { eco: m[1].toUpperCase(), name: name };
+  }
   function detectLiveOpeningFromHeader() {
+    if (typeof window.gameHistory !== "undefined" && Array.isArray(window.gameHistory) && window.gameHistory.length <= 1) {
+      _lastSeenLiveEco = null;
+    }
+    var ob = document.getElementById("opening-bar");
+    if (ob) {
+      var parsedBar = _parseEcoOpeningText(ob.textContent || "");
+      if (parsedBar) {
+        _lastSeenLiveEco = parsedBar;
+        return _lastSeenLiveEco;
+      }
+    }
+    if (typeof window.gameHistory !== "undefined" && Array.isArray(window.gameHistory)) {
+      for (var h = window.gameHistory.length - 1; h >= 0; h--) {
+        var rec = window.gameHistory[h];
+        if (!rec) continue;
+        var rawOp = rec.opening || rec.openingName || rec.opening_name || "";
+        if (typeof rawOp === "object" && rawOp) {
+          var oName = rawOp.name || rawOp.opening || "";
+          if (oName && !_isStartingPosName(oName)) {
+            _lastSeenLiveEco = { eco: rawOp.eco || "", name: String(oName).trim() };
+            return _lastSeenLiveEco;
+          }
+        } else if (typeof rawOp === "string" && rawOp.trim()) {
+          var parsedRec = _parseEcoOpeningText(rawOp);
+          if (parsedRec) {
+            _lastSeenLiveEco = parsedRec;
+            return _lastSeenLiveEco;
+          }
+          if (!_isStartingPosName(rawOp)) {
+            _lastSeenLiveEco = { eco: rec.eco || "", name: rawOp.trim() };
+            return _lastSeenLiveEco;
+          }
+        }
+      }
+    }
     var nodes = document.querySelectorAll("div, span");
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (!el.offsetParent || el.children.length > 2) continue;
-      var tx = (el.textContent || "").trim();
-      var m = tx.match(/^([A-E]\d{2}):\s*(.{3,80})$/);
-      if (m) {
-        _lastSeenLiveEco = { eco: m[1], name: m[2].trim() };
+      var parsedNode = _parseEcoOpeningText(el.textContent || "");
+      if (parsedNode) {
+        _lastSeenLiveEco = parsedNode;
         return _lastSeenLiveEco;
       }
     }
-    return _lastSeenLiveEco;
+    return (_lastSeenLiveEco && !_isStartingPosName(_lastSeenLiveEco.name)) ? _lastSeenLiveEco : null;
   }
 
   function injectGameReportOpeningSync() {
-    if (document.getElementById("jc-oa-report-sync")) return;
     var tables = document.querySelectorAll("table");
     var reportBox = null;
     for (var i = 0; i < tables.length; i++) {
@@ -1184,10 +1229,21 @@
     if (!reportBox) return;
 
     var op = detectLiveOpeningFromHeader() || window.__jcActiveAcademyOpening;
-    if (!op || !op.name) return;
+    var existing = document.getElementById("jc-oa-report-sync");
+    if (!op || !op.name || _isStartingPosName(op.name)) {
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      return;
+    }
+
+    var sig = (op.eco || "") + "|" + op.name;
+    if (existing && existing.getAttribute("data-jc-op-sig") === sig && reportBox.contains(existing)) {
+      return;
+    }
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
 
     var bar = document.createElement("div");
     bar.id = "jc-oa-report-sync";
+    bar.setAttribute("data-jc-op-sig", sig);
     bar.innerHTML =
       '<div style="font-size:12px;color:#e8e6e3;">' +
         '<strong style="color:#a9d18e;">Opening Sync:</strong> ' + escapeHtml((op.eco ? (op.eco + ": ") : "") + op.name) +
@@ -1195,12 +1251,18 @@
       '<button type="button" class="jc-oa-btn primary" id="jc-oa-fix-op-btn" style="flex:0 0 auto;padding:6px 12px;">📖 Practice This Opening</button>';
     reportBox.appendChild(bar);
 
-    document.getElementById("jc-oa-fix-op-btn").onclick = function () {
-      var query = op.name.split(":")[0].trim();
-      window.openJohnnyOpeningAcademy({ search: query });
-    };
+    var btn = document.getElementById("jc-oa-fix-op-btn");
+    if (btn) {
+      btn.onclick = function () {
+        var query = String(op.name || "").split(":")[0].split(",")[0].trim();
+        if (!query || _isStartingPosName(query)) query = op.eco || "";
+        if (typeof window.closeModal === "function") {
+          try { window.closeModal("kundli-modal"); } catch (e) {}
+        }
+        window.openJohnnyOpeningAcademy({ search: query });
+      };
+    }
 
-    // Sync opening stats to SQLite in background
     fetch("/api/openings/sync_game", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

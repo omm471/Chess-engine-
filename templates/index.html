@@ -1838,20 +1838,25 @@
             // 7. DRAWING CONTROLLER
             // ================================================================
             window.toggleDrawMode = function() {
-                let palette = $('#draw-palette-bar');
-                let overlay = $('#custom-draw-overlay');
-                let isCurrentlyActive = palette.hasClass('active-palette') || palette.is(':visible');
+                let palette = document.getElementById('draw-palette-bar');
+                let overlay = document.getElementById('custom-draw-overlay');
+                let btn = document.getElementById('btn-draw-mode');
+                let isCurrentlyActive = !!(palette && palette.classList.contains('active-palette'));
 
                 if (isCurrentlyActive) {
-                    palette.removeClass('active-palette').css('display', 'none');
-                    overlay.removeClass('drawing-active');
+                    if (palette) { palette.classList.remove('active-palette'); palette.style.setProperty('display', 'none', 'important'); }
+                    if (overlay) overlay.classList.remove('drawing-active');
+                    if (btn) { btn.style.background = ''; btn.style.borderColor = ''; btn.style.color = ''; btn.innerText = 'Draw'; }
                     window.drawModeEnabled = false;
                     if (typeof drawModeEnabled !== 'undefined') drawModeEnabled = false;
+                    if (typeof updateStatus === 'function') updateStatus();
                 } else {
-                    palette.addClass('active-palette').css('display', 'flex');
-                    overlay.addClass('drawing-active');
+                    if (palette) { palette.classList.add('active-palette'); palette.style.setProperty('display', 'flex', 'important'); }
+                    if (overlay) overlay.classList.add('drawing-active');
+                    if (btn) { btn.style.background = '#e63946'; btn.style.borderColor = '#e63946'; btn.style.color = '#fff'; btn.innerText = 'Done'; }
                     window.drawModeEnabled = true;
                     if (typeof drawModeEnabled !== 'undefined') drawModeEnabled = true;
+                    if (typeof $ === 'function') $('#status').text("Draw Mode ON: Drag for Arrow, Tap for Square");
                 }
             };
 
@@ -5845,35 +5850,52 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   window.exportJohnnyBackup = function () {
     var lsObj = collectAllLocalStorage();
     var lsStr = JSON.stringify(lsObj);
-    // Native Android WebView bridge -> streams directly to Downloads/ folder!
     if (window.AndroidBackup && typeof window.AndroidBackup.saveBackup === "function") {
       if (typeof toggleSidebarDrawer === "function") toggleSidebarDrawer(false);
       window.AndroidBackup.saveBackup(lsStr);
       return;
     }
-    // PC / Browser download via fetch blob
-    fetch("/api/backup/export", {
+    fetch("/api/backup/save_direct", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ local_storage: lsObj })
     })
-      .then(function (resp) {
-        if (!resp.ok) throw new Error("Backup failed (" + resp.status + ")");
-        var fn = resp.headers.get("X-Backup-Filename") || ("JohnnyChess_Backup_" + Date.now() + ".jcbackup");
-        return resp.blob().then(function (blob) { return { blob: blob, fn: fn }; });
+      .then(function (resp) { return resp.json(); })
+      .then(function (data) {
+        if (data && data.ok && data.path) {
+          var msg = "Backup saved directly to:\n" + data.path;
+          if (typeof showAndroidToast === "function") {
+            try { showAndroidToast("Backup saved: " + data.filename); } catch (e) {}
+          }
+          alert(msg);
+          return;
+        }
+        throw new Error((data && data.error) || "Direct save unavailable");
       })
-      .then(function (res) {
-        var url = URL.createObjectURL(res.blob);
-        var a = document.createElement("a");
-        a.href = url;
-        a.download = res.fn;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
-        alert("Backup saved: " + res.fn);
-      })
-      .catch(function (err) {
-        alert("Backup error: " + (err.message || err));
+      .catch(function () {
+        fetch("/api/backup/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ local_storage: lsObj })
+        })
+          .then(function (resp) {
+            if (!resp.ok) throw new Error("Backup failed (" + resp.status + ")");
+            var fn = resp.headers.get("X-Backup-Filename") || ("JohnnyChess_Backup_" + Date.now() + ".jcbackup");
+            return resp.blob().then(function (blob) { return { blob: blob, fn: fn }; });
+          })
+          .then(function (res) {
+            var url = URL.createObjectURL(res.blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = res.fn;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+            alert("Backup saved: " + res.fn);
+          })
+          .catch(function (err) {
+            alert("Backup error: " + (err.message || err));
+          });
       });
   };
 
@@ -8845,6 +8867,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   var bubble = document.getElementById("coach-bubble");
   function addBtn() {
     if (!bubble || bubble.style.display === "none" || document.getElementById("jcx-btn")) return;
+    try { if (typeof explain === "function") window.__jcTriggerExplainWhy = explain; } catch (e) {}
     var b = mkBtn("\ud83e\udde0 Explain Why", explain, bubble);
     b.id = "jcx-btn";
   }
@@ -8868,6 +8891,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       }
     });
   }
+  try { if (typeof explain === "function") window.__jcTriggerExplainWhy = explain; } catch (e) {}
 })();
 </script>
 <!-- END_JC_PV_COACH_EXPLAIN_WHY_UI_V1 -->
@@ -10656,7 +10680,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
       var stage = document.createElement("div"); stage.id = "jc-bril-stage";
       stage.style.width = W + "px"; stage.style.height = H + "px";
-      var cv = document.createElement("canvas"), dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      var cv = document.createElement("canvas"), dpr = Math.min(1.0, window.devicePixelRatio || 1);
       cv.id = "jc-bril-canvas"; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       stage.appendChild(cv);
       var ctx = cv.getContext("2d"), white = brilSprite("255,255,255"), teal = brilSprite("72,255,246");
@@ -10715,7 +10739,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
         board.style.scale = ""; board.style.translate = ""; board.style.transformOrigin = b.origin;
         var r0 = board.getBoundingClientRect();            // unpunched position: follows scroll and layout shifts
-        stage.style.left = r0.left + "px"; stage.style.top = r0.top + "px";
+        stage.style.left = r0.left + "px"; stage.style.top = r0.top + "px"; if (window.__jcSyncBrilBg) window.__jcSyncBrilBg(stage);
 
         var hit = t - HIT, p = clamp((t - CHARGE) / FLIGHT), o = at(p), dim = smooth(t / CHARGE), i, c;
         if (t < CHARGE) { o.s = 1 + 0.12 * dim; o.y = fy - S * 0.08 * dim; }
@@ -10826,7 +10850,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
         if (t > TOTAL - FADE) {                            // real piece returns under the fading stage
           if (!b.fading) { b.fading = true; b.hidden.forEach(function (el) { el.style.visibility = ""; }); }
-          stage.style.opacity = clamp((TOTAL - t) / FADE);
+          stage.style.opacity = clamp((TOTAL - t) / FADE); if (window.__jcSyncBrilBg) window.__jcSyncBrilBg(stage);
         }
         b.raf = requestAnimationFrame(tick);
       };
@@ -11203,7 +11227,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
       var stage = document.createElement("div"); stage.id = "jc-bril-stage";
       stage.style.width = W + "px"; stage.style.height = H + "px";
-      var cv = document.createElement("canvas"), dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      var cv = document.createElement("canvas"), dpr = Math.min(1.0, window.devicePixelRatio || 1);
       cv.id = "jc-bril-canvas"; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       stage.appendChild(cv);
       var ctx = cv.getContext("2d");
@@ -11272,7 +11296,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
         board.style.scale = ""; board.style.translate = ""; board.style.transformOrigin = b.origin;
         var r0 = board.getBoundingClientRect();
-        stage.style.left = r0.left + "px"; stage.style.top = r0.top + "px";
+        stage.style.left = r0.left + "px"; stage.style.top = r0.top + "px"; if (window.__jcSyncBrilBg) window.__jcSyncBrilBg(stage);
 
         var hit = t - HIT, p = clamp((t - CHARGE) / FLIGHT), o = at(p), dim = smooth(t / CHARGE), c, m;
         if (t < CHARGE) { o.s = 1 + 0.12 * dim; o.y = fy - S * 0.08 * dim; }
@@ -11405,7 +11429,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
         if (t > TOTAL - FADE) {
           if (!b.fading) { b.fading = true; pieces.forEach(function (el) { el.style.visibility = ""; }); }
-          stage.style.opacity = clamp((TOTAL - t) / FADE);
+          stage.style.opacity = clamp((TOTAL - t) / FADE); if (window.__jcSyncBrilBg) window.__jcSyncBrilBg(stage);
         }
         b.raf = requestAnimationFrame(tick);
       };
@@ -12716,13 +12740,26 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var sq = userSquares[i];
       var c = squareCoord320(sq.sq);
       if (!c) continue;
-      var rect = document.createElementNS(SVG_NS, "rect");
-      rect.setAttribute("x", String(c.col * 40));
-      rect.setAttribute("y", String(c.row * 40));
-      rect.setAttribute("width", "40");
-      rect.setAttribute("height", "40");
-      rect.setAttribute("fill", sq.color);
-      svg.appendChild(rect);
+      var gSq = document.createElementNS(SVG_NS, "g");
+      gSq.setAttribute("style", "pointer-events:none;");
+      var fillRect = document.createElementNS(SVG_NS, "rect");
+      fillRect.setAttribute("x", String(c.col * 40));
+      fillRect.setAttribute("y", String(c.row * 40));
+      fillRect.setAttribute("width", "40");
+      fillRect.setAttribute("height", "40");
+      fillRect.setAttribute("fill", sq.color);
+      fillRect.setAttribute("opacity", "0.34");
+      var borderRect = document.createElementNS(SVG_NS, "rect");
+      borderRect.setAttribute("x", String(c.col * 40 + 1.6));
+      borderRect.setAttribute("y", String(c.row * 40 + 1.6));
+      borderRect.setAttribute("width", "36.8");
+      borderRect.setAttribute("height", "36.8");
+      borderRect.setAttribute("fill", "none");
+      borderRect.setAttribute("stroke", sq.color);
+      borderRect.setAttribute("stroke-width", "3.2");
+      gSq.appendChild(fillRect);
+      gSq.appendChild(borderRect);
+      svg.appendChild(gSq);
     }
 
     // 2. Drawn arrows
@@ -14077,18 +14114,21 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   #game-modal .jc-cc-btn-dark { background: #302e29 !important; color: #f3f1ec !important; border: 1px solid #48443d !important; opacity: 1 !important; padding: 9px 10px !important; border-radius: 8px !important; }
   #game-modal .jc-cc-btn-subtle { background: #191815 !important; color: #cfc9bd !important; border: 1px solid #3b3832 !important; opacity: 1 !important; padding: 8px 10px !important; border-radius: 8px !important; }
 
+  /* [STEP1_FIX] Keep original in-panel #formal-main-bar (no floating center overlap) */
   @media (min-width: 860px) {
     #formal-main-bar {
-      position: fixed !important; left: 50% !important; bottom: 6px !important; transform: translateX(-50%) !important;
-      z-index: 1200 !important; display: flex !important; visibility: visible !important; opacity: 1 !important;
-      align-items: center !important; justify-content: center !important; gap: 6px !important;
-      width: auto !important; max-width: 96vw !important; padding: 6px 10px !important;
-      background: #1d1c19 !important; border: 1px solid #403d37 !important; border-radius: 11px !important;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.72) !important; pointer-events: auto !important;
+      position: static !important; left: auto !important; bottom: auto !important; transform: none !important;
+      display: grid !important; grid-template-columns: repeat(5, 1fr) !important; gap: 4px !important;
+      width: 100% !important; max-width: 100% !important; padding: 0 !important; margin: 0 !important;
+      background: transparent !important; border: none !important; box-shadow: none !important;
+      flex-shrink: 0 !important;
     }
-    body.focus-fullscreen-mode #formal-main-bar { opacity: 0.92 !important; }
-    #formal-main-bar .formal-btn { white-space: nowrap !important; min-height: 32px !important; padding: 6px 13px !important; font-size: 12px !important; font-weight: 800 !important; pointer-events: auto !important; cursor: pointer !important; }
-    body:not(.jc-tactics-active) { padding-bottom: 54px !important; }
+    #formal-main-bar .formal-btn {
+      white-space: nowrap !important; padding: 8px 4px !important; font-size: 11.5px !important;
+      font-weight: 700 !important; min-height: 0 !important; pointer-events: auto !important; cursor: pointer !important;
+    }
+    #front-match-bar, #draw-palette-bar, .nav-row { flex-shrink: 0 !important; }
+    #draw-palette-bar.active-palette { display: flex !important; visibility: visible !important; opacity: 1 !important; }
   }
 
   #jc-deep-engine-mode, #report-depth-select, #jc-pgn-analyzer-box select, #settings-modal select, #kundli-modal select {
@@ -14500,5 +14540,738 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V49_ZERO_CLICK_STORAGE_SYNC -->
+<!-- JC_STEP1_STRAY_BADGE_FIX -->
+<style id="jc-step1-stray-badge-css">
+  @media (min-width: 780px) {
+    #desktop-moves-panel { min-height: 88px !important; }
+    .bottom-controls-panel { overflow: hidden !important; }
+  }
+  /* Hide any stray board-style badge directly injected inside move panel (outside .d-move-chip) */
+  #desktop-moves-panel > .jc-chesscom-badge,
+  #desktop-moves-panel > .jc-3d-bril-orb,
+  #desktop-moves-panel > .jc-fx-orb,
+  #desktop-moves-list > .jc-chesscom-badge,
+  #desktop-moves-list > .jc-3d-bril-orb,
+  #desktop-moves-list > .jc-fx-orb,
+  .bottom-controls-panel > .jc-chesscom-badge,
+  .bottom-controls-panel > .jc-3d-bril-orb,
+  .bottom-controls-panel > .jc-fx-orb,
+  .top-info-panel > .jc-chesscom-badge,
+  .top-info-panel > .jc-3d-bril-orb,
+  .top-info-panel > .jc-fx-orb {
+    display: none !important;
+    pointer-events: none !important;
+  }
+</style>
+<script id="jc-step1-stray-badge-js">
+(function () {
+  function isProtected(el) {
+    if (!el || !el.closest) return true;
+    if (el.closest("#board")) return true;
+    if (el.closest("#jc-bril-stage")) return true;
+    if (el.closest(".d-move-chip")) return true;
+    if (el.closest(".modal-overlay, #game-modal, #kundli-modal, #sidebar-drawer, #status, #opening-bar")) return true;
+    return false;
+  }
+
+  function looksLikeBrilliantOrb(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var cls = String(el.className || "");
+    var id = String(el.id || "");
+    if (/jc-3d-bril-orb|jc-fx-orb|jc-bril-badge-pop|jc-badge-brilliant|jc-chesscom-badge/i.test(cls + " " + id)) return true;
+    var txt = (el.textContent || "").trim();
+    if (txt === "!!") return true;
+    var svg = el.querySelector && el.querySelector("svg");
+    if (svg && /!!|1baca6|48fff6|17a19b/i.test(svg.innerHTML || "")) return true;
+    return false;
+  }
+
+  function hideStrayMoveListOrbs() {
+    var panel = document.getElementById("desktop-moves-panel") || document.getElementById("desktop-moves-list");
+    if (!panel) return;
+    var pr = panel.getBoundingClientRect();
+    if (!pr || pr.width < 40 || pr.height < 40) return;
+
+    var cands = document.querySelectorAll(
+      ".jc-3d-bril-orb, .jc-fx-orb, .jc-bril-badge-pop, .jc-chesscom-badge, [class*='bril'], [id*='bril']"
+    );
+    for (var i = 0; i < cands.length; i++) {
+      var el = cands[i];
+      if (isProtected(el)) continue;
+      if (!looksLikeBrilliantOrb(el)) continue;
+      var r = el.getBoundingClientRect();
+      if (!r || r.width < 10 || r.width > 56 || r.height < 10 || r.height > 56) continue;
+      var cx = r.left + r.width / 2;
+      var cy = r.top + r.height / 2;
+      // Only suppress if it is floating over the move-list left/number area
+      if (cx >= pr.left - 18 && cx <= pr.left + 72 && cy >= pr.top - 18 && cy <= pr.bottom + 10) {
+        el.style.setProperty("display", "none", "important");
+        el.style.setProperty("visibility", "hidden", "important");
+        el.style.setProperty("pointer-events", "none", "important");
+      }
+    }
+  }
+
+  function boot() {
+    hideStrayMoveListOrbs();
+    var obs = new MutationObserver(hideStrayMoveListOrbs);
+    if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+    setInterval(hideStrayMoveListOrbs, 600);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
+</script>
+<!-- /JC_STEP1_STRAY_BADGE_FIX -->
+
+<!-- JC_STEP2_FIXES -->
+<style id="jc-step2-fixes-css">
+  #jc-step2-explain-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    margin-left: 8px !important;
+    margin-top: 4px !important;
+    padding: 4px 10px !important;
+    background: linear-gradient(180deg, #2d3f22 0%, #223019 100%) !important;
+    color: #c8f09c !important;
+    border: 1px solid #81b64c !important;
+    border-radius: 6px !important;
+    font-size: 11px !important;
+    font-weight: 800 !important;
+    cursor: pointer !important;
+    vertical-align: middle !important;
+    line-height: 1.2 !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+  }
+  #jc-step2-explain-btn:hover {
+    background: #81b64c !important;
+    color: #111 !important;
+  }
+
+  #jc-prof-presets, #jc-prof-presets *,
+  .jc-prof-presets, .jc-prof-presets *,
+  #jc-prof-modal img, #jc-prof-modal button, #jc-prof-modal svg {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -moz-user-select: none !important;
+    -ms-user-select: none !important;
+    -webkit-user-drag: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+    outline: none !important;
+  }
+  #jc-prof-presets > * {
+    cursor: pointer !important;
+    transition: transform 0.1s ease, box-shadow 0.12s ease !important;
+  }
+  #jc-prof-presets > *.jc-prof-selected {
+    box-shadow: 0 0 0 2.5px #81b64c !important;
+    transform: scale(1.04) !important;
+  }
+</style>
+<script id="jc-step2-fixes-js">
+(function () {
+  function hasExplainButton(container) {
+    if (!container) return false;
+    var btns = container.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      if (/explain\s*why/i.test(btns[i].textContent || "")) return true;
+    }
+    return false;
+  }
+
+  function ensureNormalGameExplainBtn() {
+    try {
+      if (document.body && (document.body.classList.contains("jc-tactics-active") || document.body.classList.contains("jc-mygame-active"))) {
+        return;
+      }
+      if (typeof window.gameHistory === "undefined" || !Array.isArray(window.gameHistory) || window.gameHistory.length < 2) {
+        return;
+      }
+      var curPly = (typeof window.historyIndex === "number") ? window.historyIndex : (window.gameHistory.length - 1);
+      if (curPly <= 0) return;
+
+      var bubble = document.getElementById("coach-bubble");
+      if (!bubble) return;
+      var txt = (bubble.textContent || "").trim();
+      var cs = getComputedStyle(bubble);
+      if (!txt || cs.display === "none" || cs.visibility === "hidden") return;
+      if (hasExplainButton(bubble)) return;
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "jc-step2-explain-btn";
+      btn.textContent = "🧠 Explain Why";
+      btn.onclick = function (ev) {
+        if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+        if (typeof window.__jcTriggerExplainWhy === "function") {
+          window.__jcTriggerExplainWhy.call(btn, ev);
+          return;
+        }
+        var allBtns = document.querySelectorAll("button");
+        for (var j = 0; j < allBtns.length; j++) {
+          if (allBtns[j] !== btn && /explain\s*why/i.test(allBtns[j].textContent || "")) {
+            allBtns[j].click();
+            return;
+          }
+        }
+      };
+      bubble.appendChild(btn);
+    } catch (e) {}
+  }
+
+  function extractTileAvatarUri(tile) {
+    if (!tile) return null;
+    var img = (tile.tagName === "IMG") ? tile : tile.querySelector("img");
+    if (img && img.src && img.src.length > 20) return img.src;
+    var svg = tile.querySelector("svg");
+    if (svg) {
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML);
+    }
+    return null;
+  }
+
+  function applyQuickIconSelection(tile, presetsBox) {
+    if (!tile || !presetsBox) return;
+    var siblings = presetsBox.children;
+    for (var i = 0; i < siblings.length; i++) {
+      siblings[i].classList.remove("jc-prof-selected");
+    }
+    tile.classList.add("jc-prof-selected");
+
+    var uri = extractTileAvatarUri(tile);
+    if (!uri) return;
+
+    window._jcPendingQuickPawnUri = uri;
+    if (typeof window.selectedProfileAvatar !== "undefined") window.selectedProfileAvatar = uri;
+    if (typeof window.pendingAvatarData !== "undefined") window.pendingAvatarData = uri;
+
+    var modal = presetsBox.closest ? presetsBox.closest(".modal-overlay, .modal, [role='dialog'], #jc-prof-modal") : document;
+    if (modal) {
+      var imgs = modal.querySelectorAll("img");
+      for (var p = 0; p < imgs.length; p++) {
+        if (presetsBox.contains(imgs[p])) continue;
+        var r = imgs[p].getBoundingClientRect();
+        if (r.width >= 48 && r.height >= 48) {
+          imgs[p].src = uri;
+          imgs[p].style.borderRadius = "9px";
+        }
+      }
+    }
+  }
+
+  function bindProfileQuickIconsClean() {
+    var presets = document.getElementById("jc-prof-presets");
+    if (!presets || presets.getAttribute("data-jc-step2-bound") === "1") return;
+    presets.setAttribute("data-jc-step2-bound", "1");
+
+    presets.addEventListener("mousedown", function (ev) {
+      ev.preventDefault();
+    }, true);
+    presets.addEventListener("dblclick", function (ev) {
+      ev.preventDefault();
+      if (window.getSelection) {
+        try { window.getSelection().removeAllRanges(); } catch (e) {}
+      }
+    }, true);
+    presets.addEventListener("dragstart", function (ev) {
+      ev.preventDefault();
+    }, true);
+
+    presets.addEventListener("click", function (ev) {
+      var node = ev.target;
+      while (node && node.parentNode !== presets) {
+        node = node.parentNode;
+      }
+      if (!node || node.parentNode !== presets) return;
+      ev.preventDefault();
+      applyQuickIconSelection(node, presets);
+      setTimeout(function () { applyQuickIconSelection(node, presets); }, 35);
+    }, false);
+
+    var saveBtn = document.getElementById("jc-prof-save-btn");
+    if (saveBtn && saveBtn.getAttribute("data-jc-step2-save") !== "1") {
+      saveBtn.setAttribute("data-jc-step2-save", "1");
+      saveBtn.addEventListener("click", function () {
+        if (window._jcPendingQuickPawnUri) {
+          var chosen = window._jcPendingQuickPawnUri;
+          setTimeout(function () {
+            try {
+              localStorage.setItem("jc_player_profile_avatar", chosen);
+              var avImgs = document.querySelectorAll("#jc-sidebar-prof-av img, #bottom-bot-avatar, #bottom-avatar-wrap img");
+              for (var k = 0; k < avImgs.length; k++) {
+                avImgs[k].src = chosen;
+              }
+            } catch (e) {}
+          }, 50);
+        }
+      }, false);
+    }
+  }
+
+  function bootStep2() {
+    ensureNormalGameExplainBtn();
+    bindProfileQuickIconsClean();
+    var bubble = document.getElementById("coach-bubble");
+    if (bubble && !bubble._jcStep2Obs) {
+      bubble._jcStep2Obs = new MutationObserver(ensureNormalGameExplainBtn);
+      bubble._jcStep2Obs.observe(bubble, { childList: true, subtree: true, characterData: true, attributes: true });
+    }
+    setInterval(function () {
+      ensureNormalGameExplainBtn();
+      bindProfileQuickIconsClean();
+    }, 450);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootStep2);
+  else bootStep2();
+})();
+</script>
+<!-- /JC_STEP2_FIXES -->
+
+<!-- JC_STEP3_BRIL_CLIP_FIX -->
+<style id="jc-step3-bril-clip-css">
+  .board-wrapper.jc-bril-clip-board {
+    overflow: hidden !important;
+  }
+  #jc-bril-bg-clip {
+    position: fixed !important;
+    pointer-events: none !important;
+    z-index: 8999 !important;
+    overflow: hidden !important;
+    border-radius: 4px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  #jc-bril-bg-inner {
+    position: absolute !important;
+    left: 0;
+    top: 0;
+    pointer-events: none !important;
+  }
+  #jc-bril-stage {
+    z-index: 9000 !important;
+    overflow: visible !important;
+  }
+</style>
+<script id="jc-step3-bril-clip-js">
+(function () {
+  var bgClip = null;
+  var bgInner = null;
+
+  function getBoardFrameEl() {
+    return document.querySelector(".board-wrapper") || document.getElementById("board");
+  }
+
+  function cleanupClip() {
+    var wrap = document.querySelector(".board-wrapper");
+    if (wrap) wrap.classList.remove("jc-bril-clip-board");
+    if (bgClip && bgClip.parentNode) bgClip.parentNode.removeChild(bgClip);
+    bgClip = null;
+    bgInner = null;
+  }
+
+  function attachClipForStage(stage) {
+    if (!stage || !stage.isConnected) return;
+    var wrap = getBoardFrameEl();
+    if (!wrap) return;
+    if (wrap.classList) wrap.classList.add("jc-bril-clip-board");
+
+    if (!bgClip || !bgClip.isConnected) {
+      var old = document.getElementById("jc-bril-bg-clip");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      bgClip = document.createElement("div");
+      bgClip.id = "jc-bril-bg-clip";
+      bgInner = document.createElement("div");
+      bgInner.id = "jc-bril-bg-inner";
+      bgClip.appendChild(bgInner);
+      document.body.insertBefore(bgClip, stage);
+    }
+
+    var cv = stage.querySelector("#jc-bril-canvas");
+    if (cv && bgInner && cv.parentNode !== bgInner) {
+      bgInner.appendChild(cv);
+    }
+    syncBg(stage);
+  }
+
+  function syncBg(stage) {
+    if (!stage || !stage.isConnected) {
+      cleanupClip();
+      return;
+    }
+    if (!bgClip || !bgClip.isConnected || stage.querySelector("#jc-bril-canvas")) {
+      attachClipForStage(stage);
+      if (!bgClip || !bgInner) return;
+    }
+    var wrap = getBoardFrameEl();
+    if (!wrap) return;
+    var wr = wrap.getBoundingClientRect();
+    if (!wr || wr.width < 20 || wr.height < 20) return;
+
+    bgClip.style.left = wr.left + "px";
+    bgClip.style.top = wr.top + "px";
+    bgClip.style.width = wr.width + "px";
+    bgClip.style.height = wr.height + "px";
+    bgClip.style.opacity = stage.style.opacity || "1";
+
+    var sl = parseFloat(stage.style.left);
+    var st = parseFloat(stage.style.top);
+    bgInner.style.left = (isNaN(sl) ? 0 : (sl - wr.left)) + "px";
+    bgInner.style.top = (isNaN(st) ? 0 : (st - wr.top)) + "px";
+    bgInner.style.width = stage.style.width || (wr.width + "px");
+    bgInner.style.height = stage.style.height || (wr.height + "px");
+    bgInner.style.transform = stage.style.transform || "";
+    bgInner.style.transformOrigin = stage.style.transformOrigin || "";
+  }
+
+  window.__jcSyncBrilBg = syncBg;
+
+  function watchBody() {
+    if (!document.body || document.body._jcStep3BrilObs) return;
+    var obs = new MutationObserver(function () {
+      var st = document.getElementById("jc-bril-stage");
+      if (st) attachClipForStage(st);
+      else if (bgClip || document.querySelector(".board-wrapper.jc-bril-clip-board")) cleanupClip();
+    });
+    obs.observe(document.body, { childList: true });
+    document.body._jcStep3BrilObs = obs;
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watchBody);
+  else watchBody();
+})();
+</script>
+<!-- /JC_STEP3_BRIL_CLIP_FIX -->
+
+<!-- JC_STEP4_NATIVE_SYNC_FIX -->
+<style id="jc-step4-native-css">
+  .jc-svg-ico {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 14px !important;
+    height: 14px !important;
+    vertical-align: -2px !important;
+    margin-right: 4px !important;
+    flex-shrink: 0 !important;
+  }
+  .jc-svg-ico svg {
+    width: 14px !important;
+    height: 14px !important;
+    display: block !important;
+  }
+  .jc-win7-flag {
+    display: inline-block !important;
+    padding: 0px 4px !important;
+    margin: 0 3px !important;
+    border-radius: 3px !important;
+    background: #2f2d29 !important;
+    border: 1px solid #4a463f !important;
+    color: #d8d4cc !important;
+    font-size: 9.5px !important;
+    font-weight: 800 !important;
+    line-height: 1.35 !important;
+    letter-spacing: 0.4px !important;
+    vertical-align: middle !important;
+  }
+</style>
+<script id="jc-step4-native-js">
+(function () {
+  // === 1. LIGHTWEIGHT SVG ICON PACK (replaces Win7 [][] boxes) ===
+  var SVG_ICONS = {
+    pawn:     '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7" r="3.5"/><path d="M8.5 11.5h7l-1.2 4.5H9.7z"/><rect x="6" y="17" width="12" height="3" rx="1.2"/></svg>',
+    book:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+    gear:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    chart:    '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="4" width="4" height="16" rx="1"/></svg>',
+    bolt:     '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg>',
+    undo:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>',
+    puzzle:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 11h-1V7a2 2 0 0 0-2-2h-4V4a2 2 0 1 0-4 0v1H4v4h1a2 2 0 1 1 0 4H4v4h4v-1a2 2 0 1 1 4 0v1h4a2 2 0 0 0 2-2v-4h1a2 2 0 1 0 0-4z"/></svg>',
+    history:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>',
+    archive:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><line x1="10" y1="14" x2="14" y2="14"/></svg>',
+    save:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>',
+    imp:      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    share:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>',
+    power:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>',
+    brain:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg>',
+    search:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+    trophy:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4a2 2 0 0 1 0-4h2"/><path d="M18 9h2a2 2 0 0 0 0-4h-2"/><path d="M6 4h12v6a6 6 0 0 1-12 0V4z"/><line x1="12" y1="16" x2="12" y2="20"/><line x1="8" y1="20" x2="16" y2="20"/></svg>',
+    flame:    '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c.5 3.5-2 5.5-2 8.5a4 4 0 0 0 8 0c0-3-2-5.5-2-7.5 3 2 5 5 5 9a9 9 0 1 1-18 0c0-4 3-7.5 9-10z"/></svg>',
+    bot:      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="3"/><line x1="12" y1="4" x2="12" y2="8"/><circle cx="9" cy="14" r="1.3" fill="currentColor"/><circle cx="15" cy="14" r="1.3" fill="currentColor"/></svg>',
+    swords:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M9.5 17.5L21 6V3h-3L6.5 14.5"/></svg>',
+    star:     '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15 9 22 9.5 16.5 14.5 18.2 21.5 12 17.8 5.8 21.5 7.5 14.5 2 9.5 9 9"/></svg>',
+    clip:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="12" height="16" rx="2"/><line x1="9" y1="9" x2="15" y2="9"/><line x1="9" y1="13" x2="15" y2="13"/></svg>'
+  };
+
+  var EMOJI_MAP = {
+    "\uD83D\uDCDA": "book", "\uD83D\uDCD6": "book", "\uD83D\uDCCA": "chart",
+    "\uD83E\uDDE9": "puzzle", "\uD83D\uDCDC": "history", "\uD83D\uDDC2": "archive",
+    "\uD83D\uDCBE": "save", "\uD83D\uDCE5": "imp", "\uD83D\uDCE4": "share",
+    "\uD83E\uDDE0": "brain", "\uD83D\uDD0D": "search", "\uD83C\uDFC6": "trophy",
+    "\uD83D\uDD25": "flame", "\uD83E\uDD16": "bot", "\uD83C\uDFAF": "star",
+    "\uD83D\uDCCB": "clip", "\uD83C\uDF93": "book", "\uD83D\uDC51": "trophy",
+    "\uD83D\uDE80": "bolt", "\uD83D\uDCA1": "star", "\uD83D\uDEE1": "trophy",
+    "\u23F1": "history", "\u26A1": "bolt", "\u2699": "gear", "\u2694": "swords",
+    "\u23FB": "power", "\u265F": "pawn", "\u270F": "clip", "\u2B50": "star"
+  };
+
+  var isQtNative = /QtWebEngine/i.test(navigator.userAgent || "") || /Windows NT 6\.1/i.test(navigator.userAgent || "");
+
+  function icoSpan(key) {
+    var svg = SVG_ICONS[key];
+    return svg ? ('<span class="jc-svg-ico" aria-hidden="true">' + svg + '</span>') : "";
+  }
+
+  function replaceSidebarIconsWithSvg() {
+    var drawer = document.getElementById("chess-sidebar-drawer");
+    if (!drawer) return;
+    var items = drawer.querySelectorAll("button, .sidebar-nav-item, #jc-oa-sidebar-btn");
+    var rules = [
+      [/New Game/i, "pawn"], [/Opening Academy/i, "book"], [/Export All/i, "book"],
+      [/Engine & UI Settings/i, "gear"], [/Full Game Report/i, "chart"],
+      [/Multi-Premove/i, "bolt"], [/Takeback/i, "undo"], [/Tactics/i, "puzzle"],
+      [/Solved Puzzles/i, "history"], [/Saved Games Archive/i, "archive"],
+      [/Save Progress Backup/i, "save"], [/Import Progress Backup/i, "imp"],
+      [/Export \/ Share PGN/i, "share"], [/Exit App/i, "power"], [/Board Editor/i, "clip"]
+    ];
+    for (var i = 0; i < items.length; i++) {
+      var btn = items[i];
+      if (btn.getAttribute("data-jc-svg-done") === "1") continue;
+      var firstSpan = btn.querySelector("span");
+      var target = firstSpan || btn;
+      var raw = (target.textContent || "").trim();
+      var chosen = null;
+      for (var r = 0; r < rules.length; r++) {
+        if (rules[r][0].test(raw)) { chosen = rules[r][1]; break; }
+      }
+      if (!chosen) continue;
+      var cleaned = raw.replace(/^[\uD800-\uDBFF][\uDC00-\uDFFF]\uFE0F?\s*/, "")
+                       .replace(/^[\u2300-\u27BF\u2B00-\u2BFF]\uFE0F?\s*/, "").trim();
+      target.innerHTML = icoSpan(chosen) + cleaned;
+      btn.setAttribute("data-jc-svg-done", "1");
+    }
+  }
+
+  // Convert remaining Win7/QtWebEngine astral emojis & country flag pairs into crisp SVGs/pills
+  var EMOJI_OR_FLAG_RE = /(?:\uD83C[\uDDE6-\uDDFF]){2}|[\uD83C-\uD83E][\uDC00-\uDFFF]\uFE0F?|[\u23F1\u26A1\u2699\u2694\u23FB\u270F\u2B50]\uFE0F?/g;
+
+  function decodeFlagCode(pair) {
+    if (!pair || pair.length < 4) return "";
+    var c1 = pair.codePointAt(0) - 0x1F1E6 + 65;
+    var c2 = pair.codePointAt(2) - 0x1F1E6 + 65;
+    if (c1 >= 65 && c1 <= 90 && c2 >= 65 && c2 <= 90) {
+      return String.fromCharCode(c1, c2);
+    }
+    return "";
+  }
+
+  function patchWin7EmojisInRoot(root) {
+    if (!isQtNative || !root) return;
+    try {
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+      var nodes = [];
+      var n;
+      while ((n = walker.nextNode())) {
+        var p = n.parentNode;
+        if (!p || p.nodeType !== 1) continue;
+        var tag = p.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA" || tag === "INPUT" || tag === "OPTION" || tag === "SVG") continue;
+        if (p.closest && (p.closest("#board") || p.closest(".jc-svg-ico") || p.closest(".jc-win7-flag"))) continue;
+        if (n.nodeValue && EMOJI_OR_FLAG_RE.test(n.nodeValue)) {
+          nodes.push(n);
+        }
+        EMOJI_OR_FLAG_RE.lastIndex = 0;
+      }
+      for (var i = 0; i < nodes.length; i++) {
+        var tn = nodes[i];
+        var val = tn.nodeValue;
+        if (!val) continue;
+        var frag = document.createDocumentFragment();
+        var lastIdx = 0;
+        EMOJI_OR_FLAG_RE.lastIndex = 0;
+        var m;
+        while ((m = EMOJI_OR_FLAG_RE.exec(val)) !== null) {
+          if (m.index > lastIdx) {
+            frag.appendChild(document.createTextNode(val.slice(lastIdx, m.index)));
+          }
+          var tok = m[0];
+          var stripped = tok.replace(/\uFE0F/g, "");
+          if (stripped.length === 4 && stripped.charCodeAt(0) === 0xD83C && stripped.charCodeAt(2) === 0xD83C) {
+            var code = decodeFlagCode(stripped);
+            if (code) {
+              var pill = document.createElement("span");
+              pill.className = "jc-win7-flag";
+              pill.textContent = code;
+              frag.appendChild(pill);
+            }
+          } else {
+            var iconKey = EMOJI_MAP[stripped];
+            if (iconKey && SVG_ICONS[iconKey]) {
+              var sp = document.createElement("span");
+              sp.className = "jc-svg-ico";
+              sp.setAttribute("aria-hidden", "true");
+              sp.innerHTML = SVG_ICONS[iconKey];
+              frag.appendChild(sp);
+            }
+          }
+          lastIdx = m.index + tok.length;
+        }
+        if (lastIdx < val.length) {
+          frag.appendChild(document.createTextNode(val.slice(lastIdx)));
+        }
+        if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+      }
+    } catch (e) {}
+  }
+
+  // === 2. BIDIRECTIONAL FIREFOX <-> PURE NATIVE STATE SYNC (/api/jc_auto_state) ===
+  var SYNC_TS_KEY = "jc_step4_sync_ts";
+  var SYNC_ALLOW_RE = /^(jc_player_profile_|chess_|jc_archive_device|archive_device|jc_smart_analysis|jc_pgn_|jc_clk_|jc_theme|jc_board|jc_piece|jc_sound|johnny_)/i;
+  var _syncPushing = false;
+  var _syncTimer = null;
+
+  function collectSyncState() {
+    var out = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k === SYNC_TS_KEY) continue;
+        if (!SYNC_ALLOW_RE.test(k)) continue;
+        var v = localStorage.getItem(k);
+        if (v !== null && v.length <= 160000) out[k] = v;
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function pushStateToServer() {
+    if (_syncPushing) return;
+    _syncPushing = true;
+    var now = Date.now();
+    try { localStorage.setItem(SYNC_TS_KEY, String(now)); } catch (e) {}
+    fetch("/api/jc_auto_state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ updated_at: now, state: collectSyncState() })
+    })
+      .catch(function () {})
+      .finally(function () { _syncPushing = false; });
+  }
+
+  function schedulePushState() {
+    if (_syncTimer) clearTimeout(_syncTimer);
+    _syncTimer = setTimeout(pushStateToServer, 900);
+  }
+
+  function pullStateFromServer() {
+    fetch("/api/jc_auto_state", { method: "GET" })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data || !data.ok || !data.state) return;
+        var srvTs = Number(data.updated_at || 0);
+        var locTs = Number(localStorage.getItem(SYNC_TS_KEY) || 0);
+        var srvKeys = Object.keys(data.state);
+        if (srvKeys.length === 0) {
+          if (Object.keys(collectSyncState()).length > 0) pushStateToServer();
+          return;
+        }
+        var changed = false;
+        if (srvTs > locTs) {
+          for (var i = 0; i < srvKeys.length; i++) {
+            var k = srvKeys[i];
+            if (!SYNC_ALLOW_RE.test(k)) continue;
+            var sv = data.state[k];
+            if (sv !== undefined && localStorage.getItem(k) !== sv) {
+              try { localStorage.setItem(k, sv); changed = true; } catch (e) {}
+            }
+          }
+          try { localStorage.setItem(SYNC_TS_KEY, String(srvTs)); } catch (e) {}
+        } else {
+          // Fill any keys missing locally (e.g. fresh Pure Native profile)
+          for (var j = 0; j < srvKeys.length; j++) {
+            var mk = srvKeys[j];
+            if (!SYNC_ALLOW_RE.test(mk)) continue;
+            if (localStorage.getItem(mk) === null && data.state[mk] !== undefined) {
+              try { localStorage.setItem(mk, data.state[mk]); changed = true; } catch (e) {}
+            }
+          }
+        }
+        if (changed) {
+          // Refresh visible profile name/avatar/ELO without reloading page
+          try {
+            var pName = localStorage.getItem("jc_player_profile_name");
+            var pAv = localStorage.getItem("jc_player_profile_avatar");
+            if (pName) {
+              var pn1 = document.getElementById("jc-sidebar-prof-name");
+              var pn2 = document.getElementById("bottom-player-name");
+              if (pn1) pn1.textContent = pName;
+              if (pn2 && pn2.textContent === "Player") pn2.textContent = pName;
+            }
+            if (pAv) {
+              var sbAv = document.getElementById("jc-sidebar-prof-av");
+              if (sbAv) {
+                var im = sbAv.querySelector("img");
+                if (im) im.src = pAv;
+              }
+            }
+          } catch (e) {}
+        }
+      })
+      .catch(function () {});
+  }
+
+  function hookLocalStorageWrites() {
+    try {
+      var origSet = Storage.prototype.setItem;
+      if (origSet && !origSet._jcStep4Wrapped) {
+        Storage.prototype.setItem = function (k, v) {
+          origSet.apply(this, arguments);
+          if (this === window.localStorage && k && k !== SYNC_TS_KEY && SYNC_ALLOW_RE.test(String(k))) {
+            schedulePushState();
+          }
+        };
+        Storage.prototype.setItem._jcStep4Wrapped = true;
+      }
+    } catch (e) {}
+    window.addEventListener("beforeunload", function () {
+      try {
+        if (navigator.sendBeacon) {
+          var blob = new Blob([JSON.stringify({ updated_at: Date.now(), state: collectSyncState() })], { type: "application/json" });
+          navigator.sendBeacon("/api/jc_auto_state", blob);
+        }
+      } catch (e) {}
+    });
+  }
+
+  var _emojiTimer = null;
+  function scheduleEmojiPass() {
+    if (_emojiTimer) return;
+    _emojiTimer = setTimeout(function () {
+      _emojiTimer = null;
+      replaceSidebarIconsWithSvg();
+      if (isQtNative) patchWin7EmojisInRoot(document.body);
+    }, 240);
+  }
+
+  function bootStep4() {
+    replaceSidebarIconsWithSvg();
+    if (isQtNative) patchWin7EmojisInRoot(document.body);
+    pullStateFromServer();
+    hookLocalStorageWrites();
+    if (document.body && !document.body._jcStep4Obs) {
+      var obs = new MutationObserver(scheduleEmojiPass);
+      obs.observe(document.body, { childList: true, subtree: true });
+      document.body._jcStep4Obs = obs;
+    }
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootStep4);
+  else bootStep4();
+})();
+</script>
+<!-- /JC_STEP4_NATIVE_SYNC_FIX -->
+
 </body>
 </html>
