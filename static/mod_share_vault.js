@@ -1209,6 +1209,8 @@ window.manualSaveToVault = function() {
 
 // === JC_ANALYSIS_ARCHIVE_SYNC_V1 ===
 window.syncAnalysisToVaultArchive = function(depthVal, sourceLbl, summaryObj) {
+    /* JC_V50_VAULT_GATE */
+    if (window.__jcPgnWorkspaceActive && !window.__jcExplicitManualSync) return;
     let targetId = window.lastSavedVaultMatchId || window.currentActiveMatchDbId || "";
     if (!targetId || typeof gameHistory === 'undefined' || !Array.isArray(gameHistory) || gameHistory.length <= 1) return;
     let match = (window.vaultMatchesById && window.vaultMatchesById[targetId]) ? window.vaultMatchesById[targetId] : null;

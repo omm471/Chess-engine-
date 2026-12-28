@@ -1229,6 +1229,46 @@
     if (!reportBox) return;
 
     var op = detectLiveOpeningFromHeader() || window.__jcActiveAcademyOpening;
+    
+    /* JC_V50_OA_PGN_SYNC */
+    try {
+      if (window.__jcPgnWorkspaceActive && Array.isArray(window.gameHistory) && window.gameHistory.length > 1) {
+        var _pgnOp = null;
+        for (var _oi = window.gameHistory.length - 1; _oi >= 1; _oi--) {
+          var _or = window.gameHistory[_oi];
+          if (_or && _or.opening_book && String(_or.opening_book).trim()) {
+            var _rawOb = String(_or.opening_book).trim();
+            var _mEco = _rawOb.match(/^([A-E]\d{2})\s*[:\-]\s*(.+)$/i);
+            _pgnOp = _mEco ? { eco: _mEco[1].toUpperCase(), name: _mEco[2].trim() } : { eco: "", name: _rawOb };
+            break;
+          }
+        }
+        if (!_pgnOp && typeof window.__jcRawImportedPgn === "string" && window.__jcRawImportedPgn) {
+          var _hEco = window.__jcRawImportedPgn.match(/\[ECO\s+"([^"]+)"\]/i);
+          var _hOp  = window.__jcRawImportedPgn.match(/\[Opening\s+"([^"]+)"\]/i);
+          if (_hOp || _hEco) _pgnOp = { eco: _hEco ? _hEco[1] : "", name: _hOp ? _hOp[1] : "Imported Opening" };
+        }
+        if (_pgnOp && typeof op !== "undefined") {
+          op = Object.assign({}, op || {}, _pgnOp);
+        } else if (typeof op !== "undefined" && op && document.getElementById("opening-bar")) {
+          /* Never keep Mara's stale background opening when PGN history has different moves */
+          var _sanSeq = [];
+          for (var _si = 1; _si < Math.min(window.gameHistory.length, 25); _si++) {
+            var _sr = window.gameHistory[_si];
+            if (_sr && _sr.moveObj && _sr.moveObj.san) _sanSeq.push(_sr.moveObj.san);
+          }
+          if (_sanSeq.length >= 2 && typeof window.__jcMatchOpeningFromSan === "function") {
+            var _matched = window.__jcMatchOpeningFromSan(_sanSeq);
+            if (_matched) op = _matched;
+          }
+        }
+        if (op && op.name) {
+          var _obar = document.getElementById("opening-bar");
+          if (_obar) _obar.textContent = (op.eco ? (op.eco + ": ") : "") + op.name;
+        }
+      }
+    } catch (_oaErr) {}
+
     var existing = document.getElementById("jc-oa-report-sync");
     if (!op || !op.name || _isStartingPosName(op.name)) {
       if (existing && existing.parentNode) existing.parentNode.removeChild(existing);

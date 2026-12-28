@@ -960,7 +960,8 @@ function executeHumanMove(fromSq, toSq, promoPiece = null) {
     if (!moveObj) { playSnd('illegal'); return; }
     selectedSquare = null; currentLegalMoves = []; clearArrows();
 
-    if (!timerStarted && !isAnalysisBranchMode) { startTimer(); timerStarted = true; }
+    /* JC_V50_CORE_FIX */
+    if ((!timerStarted || !timerInterval) && !isAnalysisBranchMode && !isInfiniteTime && !window.__jcPgnWorkspaceActive && (typeof gameMode === 'undefined' || gameMode !== 'archive')) { startTimer(); timerStarted = true; }
     if (!isInfiniteTime && !isAnalysisBranchMode) {
         if (moveObj.color === 'w') whiteTime += whiteIncrement; else blackTime += blackIncrement;
         updateTimer();
@@ -1315,10 +1316,16 @@ function finishMatchWithAnimation(winnerColor, reasonType, title, subtitle, alre
 }
 
 function startTimer() {
-    clearInterval(timerInterval);
-    if (isInfiniteTime) return;
+    clearInterval(timerInterval); timerInterval = null; window.timerInterval = null;
+    if (isInfiniteTime || window.__jcPgnWorkspaceActive || (typeof gameMode !== 'undefined' && gameMode === 'archive')) return;
+    if (document.body && (document.body.classList.contains('jc-tactics-active') || document.body.classList.contains('jc-be-open'))) return;
+    if (!Number.isFinite(whiteTime) || whiteTime < 0) whiteTime = 600;
+    if (!Number.isFinite(blackTime) || blackTime < 0) blackTime = 600;
+    timerStarted = true;
     timerInterval = setInterval(() => {
-        if (isMatchOver() || isAnalysisBranchMode) { clearInterval(timerInterval); return; }
+        if (isMatchOver() || isAnalysisBranchMode || window.__jcPgnWorkspaceActive || (typeof gameMode !== 'undefined' && gameMode === 'archive')) {
+            clearInterval(timerInterval); timerInterval = null; window.timerInterval = null; return;
+        }
         if (game.turn() === 'w') {
             whiteTime--;
             if (whiteTime === 10) playSnd('tenseconds');
@@ -1342,6 +1349,7 @@ function startTimer() {
         }
         updateTimer();
     }, 1000);
+    window.timerInterval = timerInterval;
 }
 
 function formatSec(sec) {
@@ -1745,7 +1753,7 @@ function autoSaveCurrentState() {
     localStorage.setItem('chess_current_session_id', state.sessionId);
     localStorage.setItem('chess_active_match', JSON.stringify(state));
 
-    if (gameHistory.length >= 2 && window.saveCurrentMatchToVault && gameMode !== 'archive' && !(window.__jcIsInVariationNow && window.__jcIsInVariationNow()) && !window.__jcPgnWorkspaceActive) {
+    if (gameHistory.length >= 2 && window.saveCurrentMatchToVault && gameMode !== 'archive' && !window.__jcPgnWorkspaceActive && !(window.__jcIsInVariationNow && window.__jcIsInVariationNow()) && !window.__jcPgnWorkspaceActive) {
         if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
         saveDebounceTimer = setTimeout(() => {
             window.saveCurrentMatchToVault("In Progress");

@@ -135,6 +135,24 @@
         }
     };
     window.jcApplyPgnClocksToHistory = function(rawPgn) {
+        /* JC_V50_TIMELESS_PGN */
+        var _hasClkTags = /\[%\s*(?:clk|emt)\s+/i.test(String(rawPgn || ''));
+        window.__jcImportedPgnHasClocks = _hasClkTags;
+        try {
+            if (document.body) {
+                if (!_hasClkTags && (window.__jcPgnWorkspaceActive || window.gameMode === 'archive')) {
+                    document.body.classList.add('jc-pgn-no-clocks');
+                } else if (_hasClkTags) {
+                    document.body.classList.remove('jc-pgn-no-clocks');
+                }
+            }
+            if (!_hasClkTags && Array.isArray(window.gameHistory)) {
+                for (var _ci = 0; _ci < window.gameHistory.length; _ci++) {
+                    var _cr = window.gameHistory[_ci];
+                    if (_cr) { delete _cr.clk; delete _cr.emt; delete _cr.whiteClock; delete _cr.blackClock; delete _cr.moveTime; }
+                }
+            }
+        } catch (_e) {}
         if (!rawPgn || !window.gameHistory || window.gameHistory.length <= 1) return;
         var matches = [];
         var re = /\{\[%(clk|emt)\s+(\d+):(\d+):(\d+(?:\.\d+)?)\]\}/gi;

@@ -1,8 +1,104 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+
+<!-- JC_V50_PERF_GOV_START -->
+<style id="jc-v50-master-css">
+  html, body {
+    padding-top: env(safe-area-inset-top, 0px);
+    background-color: #161512;
+  }
+  body.jc-pgn-no-clocks #top-timer,
+  body.jc-pgn-no-clocks #bottom-timer,
+  body.jc-pgn-no-clocks .player-timer,
+  body.jc-pgn-no-clocks .jc-move-clock-pill {
+    display: none !important;
+  }
+  body.jc-scan-busy *,
+  body.jc-scan-busy *::before,
+  body.jc-scan-busy *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+</style>
+<script id="jc-v50-perf-gov">
+(function () {
+  if (window.__jcV50PerfGov) return;
+  window.__jcV50PerfGov = true;
+
+  var _origSetInterval = window.setInterval.bind(window);
+  var _NOISY_RX = /lockPortraitDesktopScroll|cleanDuplicateBotElo|runV7Sync|keepDesktopHeaderVisibleInTactics|syncSidebarScrollLock|syncFocusHtmlClass|refreshPlayerAvatarsV42|upgradeProfileQuickIcons|injectBoardEditorTopClose|syncTopEngineHeaderPill|tickV47|hideStrayMoveListOrbs|ensureNormalGameExplainBtn|syncActiveClockState|pushStateToDownloadsBackup|jc-sidebar-import-pgn-btn|jc-v39|jc-v42|jc-v44|jc-v47/i;
+  var _CRITICAL_RX = /whiteTime--|blackTime--|startTimer|eval|progress|scan|countdown|autoTimer/i;
+
+  window.setInterval = function (fn, delay) {
+    var args = Array.prototype.slice.call(arguments, 2);
+    var d = Number(delay) || 0;
+    var src = "";
+    try { src = (typeof fn === "function") ? String(fn.name || "") + " " + Function.prototype.toString.call(fn).slice(0, 420) : String(fn || ""); } catch (e) {}
+
+    if (typeof fn === "function" && !_CRITICAL_RX.test(src) && (_NOISY_RX.test(src) || (d >= 200 && d <= 750))) {
+      var isBackup = /pushStateToDownloadsBackup/i.test(src);
+      var adjDelay = isBackup ? Math.max(d, 15000) : Math.max(d, 1500);
+      var wrapped = function () {
+        if (document.hidden) return;
+        if (window._jcScanInProgress) return;
+        return fn.apply(this, args);
+      };
+      return _origSetInterval(wrapped, adjDelay);
+    }
+    return _origSetInterval.apply(window, arguments);
+  };
+
+  /* Coalesce full-document MutationObservers so Deep Report analysis never freezes WebView */
+  var _OrigMO = window.MutationObserver;
+  if (_OrigMO) {
+    window.MutationObserver = function (cb) {
+      var timer = null;
+      var queued = [];
+      var isRootTarget = false;
+      var throttledCb = function (muts, obs) {
+        if (!isRootTarget) return cb(muts, obs);
+        if (muts && muts.length) {
+          for (var i = 0; i < muts.length && queued.length < 40; i++) queued.push(muts[i]);
+        }
+        if (timer) return;
+        var wait = window._jcScanInProgress ? 480 : 90;
+        timer = setTimeout(function () {
+          timer = null;
+          var batch = queued;
+          queued = [];
+          if (document.hidden) return;
+          try { cb(batch, obs); } catch (e) {}
+        }, wait);
+      };
+      var inst = new _OrigMO(throttledCb);
+      var _origObs = inst.observe.bind(inst);
+      inst.observe = function (target, opts) {
+        if (target === document || target === document.documentElement || target === document.body) {
+          isRootTarget = true;
+        }
+        return _origObs(target, opts);
+      };
+      return inst;
+    };
+    window.MutationObserver.prototype = _OrigMO.prototype;
+  }
+
+  /* Toggle jc-scan-busy CSS class to eliminate GPU blur lag during live report scans */
+  var _lastBusy = false;
+  _origSetInterval(function () {
+    var b = !!window._jcScanInProgress;
+    if (b !== _lastBusy && document.body) {
+      _lastBusy = b;
+      document.body.classList.toggle("jc-scan-busy", b);
+    }
+  }, 350);
+})();
+</script>
+<!-- JC_V50_PERF_GOV_END -->
+
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>JoHnnY Chess (Offline PC & Mobile)</title>
     <link rel="stylesheet" href="/static/style.css?v=pc32r5">
     <link rel="stylesheet" href="/static/chessis_bot_ui.css?v=chessis47">
@@ -11828,6 +11924,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         playerColor: (typeof playerColor !== "undefined") ? playerColor : "w",
         orient: (typeof currentBoardOrientation !== "undefined") ? currentBoardOrientation : "w",
         whiteTime: (typeof whiteTime === "number") ? whiteTime : 600,
+        /* JC_V50_SNAP_VAULT_IDS */
+        lastSavedVaultMatchId: window.lastSavedVaultMatchId || null,
+        currentActiveMatchDbId: window.currentActiveMatchDbId || null,
+        currentLoadedVaultResult: window.currentLoadedVaultResult || "",
+        currentMatchSessionId: window.currentMatchSessionId || null,
         blackTime: (typeof blackTime === "number") ? blackTime : 600,
         dbId: window.currentActiveMatchDbId || null,
         loadedRes: window.currentLoadedVaultResult || ""
@@ -11850,6 +11951,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
         if (typeof playerColor !== "undefined") window.playerColor = snap.playerColor;
         if (typeof currentBoardOrientation !== "undefined") window.currentBoardOrientation = snap.orient;
         if (typeof whiteTime !== "undefined") window.whiteTime = snap.whiteTime;
+        if (snap.lastSavedVaultMatchId !== undefined) window.lastSavedVaultMatchId = snap.lastSavedVaultMatchId;
+        if (snap.currentActiveMatchDbId !== undefined) window.currentActiveMatchDbId = snap.currentActiveMatchDbId;
+        if (snap.currentLoadedVaultResult !== undefined) window.currentLoadedVaultResult = snap.currentLoadedVaultResult;
+        if (snap.currentMatchSessionId !== undefined) window.currentMatchSessionId = snap.currentMatchSessionId;
+        try { document.body && document.body.classList.remove("jc-pgn-no-clocks"); } catch (e) {}
         if (typeof blackTime !== "undefined") window.blackTime = snap.blackTime;
         window.currentActiveMatchDbId = snap.dbId;
         window.currentLoadedVaultResult = snap.loadedRes;
@@ -12221,6 +12327,21 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
             abortOldScanCleanly();
             snapshotMainBoardGameIfNeeded();
             window.__jcPgnWorkspaceActive = true;
+            window.__jcPgnSyncedSessionId = null;
+            window.lastSavedVaultMatchId = null;
+            window.currentActiveMatchDbId = null;
+            window.currentLoadedVaultResult = "";
+            try {
+              if (typeof timerInterval !== "undefined" && timerInterval) { clearInterval(timerInterval); timerInterval = null; window.timerInterval = null; }
+              var _pgnTa = document.querySelector("#pgn-import-input, #pgn-input, #kundli-modal textarea, #jc-pgn-import-modal textarea");
+              var _rawPgnTxt = _pgnTa ? String(_pgnTa.value || "") : "";
+              window.__jcRawImportedPgn = _rawPgnTxt;
+              var _pgnHasClk = /\[%\s*(?:clk|emt)\s+/i.test(_rawPgnTxt);
+              window.__jcImportedPgnHasClocks = _pgnHasClk;
+              if (document.body) document.body.classList.toggle("jc-pgn-no-clocks", !_pgnHasClk);
+              var _ob = document.getElementById("opening-bar");
+              if (_ob) _ob.textContent = "Imported PGN";
+            } catch (_pe) {}
             _v33LastAutoSyncedSig = "";
             var mSm = document.getElementById("jc-pgn-mirror-smart");
             if (mSm) syncSmartStateEverywhere(mSm.checked);
@@ -15272,6 +15393,260 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- /JC_STEP4_NATIVE_SYNC_FIX -->
+
+
+<!-- JC_V50_RUNTIME_FIXES_START -->
+<script id="jc-v50-runtime-fixes">
+(function () {
+  if (window.__jcV50RuntimeInstalled) return;
+  window.__jcV50RuntimeInstalled = true;
+
+  /* ---- FIX #7: Audio stutter/overlap shield ---- */
+  function installAudioShield() {
+    if (typeof window.playSnd === "function" && !window.playSnd._jcV50Shield) {
+      var _origPlay = window.playSnd;
+      var _lastTs = 0;
+      var _lastKey = "";
+      window.playSnd = function (type) {
+        var now = Date.now();
+        var k = String(type || "");
+        if (window._jcScanInProgress && k !== "brilliant" && k !== "notify") return;
+        if (now - _lastTs < 65 && k === _lastKey) return;
+        _lastTs = now;
+        _lastKey = k;
+        try { return _origPlay.apply(this, arguments); } catch (e) {}
+      };
+      window.playSnd._jcV50Shield = true;
+    }
+  }
+
+  /* ---- FIX #1: First-move / fresh-open Clock Watchdog ---- */
+  function ensureLiveClockTicking() {
+    try {
+      if (window.__jcPgnWorkspaceActive || window._jcScanInProgress) return;
+      if (typeof gameMode !== "undefined" && gameMode === "archive") return;
+      if (typeof isInfiniteTime !== "undefined" && isInfiniteTime) return;
+      if (typeof isAnalysisBranchMode !== "undefined" && isAnalysisBranchMode) return;
+      if (document.body && (document.body.classList.contains("jc-tactics-active") || document.body.classList.contains("jc-be-open"))) return;
+      if (!Array.isArray(window.gameHistory) || window.gameHistory.length < 2) return;
+      if (typeof isMatchOver === "function" && isMatchOver()) return;
+      if (!window.timerInterval && typeof window.startTimer === "function") {
+        window.startTimer();
+      }
+    } catch (e) {}
+  }
+
+  /* ---- FIX #2: Profile Icon Glitch (Instant upgrade + clean first-boot default + click sync) ---- */
+  var _V50_PAWN_SVG = "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+    '<rect width="100" height="100" rx="14" fill="#2f5f2e"/>' +
+    '<circle cx="50" cy="31" r="14" fill="#f3f3f1"/>' +
+    '<path d="M37 47h26l-4 13h8l4 18H29l4-18h8z" fill="#f3f3f1"/>' +
+    '<rect x="24" y="79" width="52" height="9" rx="4" fill="#d8e8d4"/></svg>'
+  );
+
+  function syncProfileAvatarEverywhere(uri) {
+    if (!uri) return;
+    try {
+      var targets = document.querySelectorAll("#jc-sidebar-prof-av img, #bottom-bot-avatar, #bottom-avatar-wrap img, .jc-prof-preview-img");
+      for (var i = 0; i < targets.length; i++) {
+        if (targets[i].src !== uri) targets[i].src = uri;
+      }
+      var sbWrap = document.getElementById("jc-sidebar-prof-av");
+      if (sbWrap && !sbWrap.querySelector("img")) {
+        sbWrap.innerHTML = '<img src="' + uri + '" alt="Profile" style="width:100%;height:100%;object-fit:cover;display:block;">';
+      }
+    } catch (e) {}
+  }
+
+  function initProfileFix() {
+    try {
+      var saved = localStorage.getItem("jc_player_profile_avatar");
+      if (!saved || /%2353514e|#53514e/i.test(saved)) {
+        localStorage.setItem("jc_player_profile_avatar", _V50_PAWN_SVG);
+        saved = _V50_PAWN_SVG;
+      }
+      syncProfileAvatarEverywhere(saved);
+    } catch (e) {}
+
+    document.addEventListener("click", function (ev) {
+      var t = ev.target;
+      if (!t) return;
+      /* Instant trigger when profile button/card is clicked (no 400ms flash) */
+      if (t.closest && t.closest("#jc-sidebar-prof-av, #jc-sidebar-prof-card, [id*='profile'], [class*='profile']")) {
+        setTimeout(function () {
+          try { if (typeof window.upgradeProfileQuickIcons === "function") window.upgradeProfileQuickIcons(); } catch (e) {}
+          try { if (typeof window.refreshPlayerAvatarsV42 === "function") window.refreshPlayerAvatarsV42(); } catch (e) {}
+          syncProfileAvatarEverywhere(localStorage.getItem("jc_player_profile_avatar") || _V50_PAWN_SVG);
+        }, 20);
+      }
+      /* Persist quick icon selection immediately */
+      var tile = t.closest ? t.closest("[data-jc-v44-styled='1']") : null;
+      if (tile) {
+        var img = tile.tagName === "IMG" ? tile : tile.querySelector("img");
+        if (img && img.src) {
+          try { localStorage.setItem("jc_player_profile_avatar", img.src); } catch (e) {}
+          setTimeout(function () { syncProfileAvatarEverywhere(img.src); }, 10);
+        }
+      }
+    }, true);
+  }
+
+  /* ---- FIX #3: ECO Opening Matcher fallback for Imported PGN ---- */
+  var _ecoCache = null;
+  function loadEcoCatalogIfNeeded() {
+    if (_ecoCache) return Promise.resolve(_ecoCache);
+    return fetch("/api/opening_academy/catalog").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      var arr = Array.isArray(d) ? d : (d && Array.isArray(d.openings) ? d.openings : (d && Array.isArray(d.catalog) ? d.catalog : null));
+      if (arr && arr.length) _ecoCache = arr;
+      return _ecoCache;
+    }).catch(function () { return null; });
+  }
+
+  window.__jcMatchOpeningFromSan = function (sanArr) {
+    if (!Array.isArray(sanArr) || !sanArr.length || !_ecoCache) return null;
+    var best = null, bestLen = 0;
+    var gameStr = sanArr.join(" ");
+    for (var i = 0; i < _ecoCache.length; i++) {
+      var o = _ecoCache[i];
+      var mv = o && (o.moves_san || o.san || o.line || o.pgn_moves || "");
+      if (!mv) continue;
+      var norm = String(mv).replace(/\d+\.\s*/g, "").replace(/\s+/g, " ").trim();
+      if (!norm) continue;
+      if (gameStr === norm || gameStr.indexOf(norm + " ") === 0) {
+        var cnt = norm.split(" ").length;
+        if (cnt > bestLen) { bestLen = cnt; best = { eco: o.eco || "", name: o.name || o.title || "" }; }
+      }
+    }
+    return best;
+  };
+
+  function refreshImportedPgnOpeningBar() {
+    if (!window.__jcPgnWorkspaceActive || !Array.isArray(window.gameHistory) || window.gameHistory.length < 2) return;
+    loadEcoCatalogIfNeeded().then(function () {
+      var sanArr = [];
+      for (var i = 1; i < Math.min(window.gameHistory.length, 30); i++) {
+        var r = window.gameHistory[i];
+        if (r && r.moveObj && r.moveObj.san) sanArr.push(r.moveObj.san);
+      }
+      var matched = window.__jcMatchOpeningFromSan(sanArr);
+      if (!matched) return;
+      var label = (matched.eco ? (matched.eco + ": ") : "") + matched.name;
+      var ob = document.getElementById("opening-bar");
+      if (ob) ob.textContent = label;
+      var syncBar = document.getElementById("jc-oa-report-sync");
+      if (syncBar) {
+        var st = syncBar.querySelector("strong");
+        if (st && st.nextSibling) st.nextSibling.textContent = " " + label + " ";
+      }
+    });
+  }
+
+  /* ---- FIX #4c: Guaranteed Manual Sync to Archive for Imported PGN ---- */
+  function runExplicitPgnArchiveSync(btnEl) {
+    if (typeof window.saveCurrentMatchToVault !== "function") return;
+    window.__jcExplicitManualSync = true;
+    var prevMode = (typeof window.gameMode !== "undefined") ? window.gameMode : "bot";
+    try {
+      if (window.__jcPgnWorkspaceActive) {
+        if (!window.__jcPgnSyncedSessionId) {
+          window.__jcPgnSyncedSessionId = "pgn_" + Date.now() + "_" + Math.floor(Math.random() * 10000);
+        }
+        window.currentMatchSessionId = window.__jcPgnSyncedSessionId;
+        if (window.gameMode === "archive") window.gameMode = "local";
+      }
+      var titleRes = "Imported PGN";
+      if (typeof window.__jcRawImportedPgn === "string") {
+        var rm = window.__jcRawImportedPgn.match(/\[Result\s+"([^"]+)"\]/i);
+        if (rm && rm[1] && rm[1] !== "*") titleRes = "Imported PGN (" + rm[1] + ")";
+      }
+      window.saveCurrentMatchToVault(titleRes, function (savedId) {
+        try {
+          if (savedId) {
+            window.lastSavedVaultMatchId = savedId;
+            window.currentActiveMatchDbId = savedId;
+          }
+          if (typeof window.syncAnalysisToVaultArchive === "function") {
+            window.syncAnalysisToVaultArchive(window._jcLastScanDepth || 14, "Stockfish", window._jcLastScanSummary || null);
+          }
+          if (btnEl) {
+            var oldTxt = btnEl.getAttribute("data-orig-txt") || btnEl.textContent;
+            btnEl.setAttribute("data-orig-txt", oldTxt);
+            btnEl.textContent = "✓ Synced to Archive";
+            setTimeout(function () { btnEl.textContent = oldTxt; }, 2200);
+          }
+        } finally {
+          window.gameMode = prevMode;
+          setTimeout(function () { window.__jcExplicitManualSync = false; }, 800);
+        }
+      });
+    } catch (e) {
+      window.gameMode = prevMode;
+      setTimeout(function () { window.__jcExplicitManualSync = false; }, 800);
+    }
+  }
+
+  function installManualSyncUpgrade() {
+    if (typeof window.manualSaveToVault === "function" && !window.manualSaveToVault._jcV50Sync) {
+      var origMan = window.manualSaveToVault;
+      window.manualSaveToVault = function () {
+        if (window.__jcPgnWorkspaceActive) {
+          runExplicitPgnArchiveSync(null);
+          return;
+        }
+        window.__jcExplicitManualSync = true;
+        try { return origMan.apply(this, arguments); }
+        finally { setTimeout(function () { window.__jcExplicitManualSync = false; }, 3000); }
+      };
+      window.manualSaveToVault._jcV50Sync = true;
+    }
+
+    document.addEventListener("click", function (ev) {
+      if (!window.__jcPgnWorkspaceActive) return;
+      var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+      if (!btn) return;
+      var inReport = btn.closest("#kundli-modal, .jc-pgn-report, #report-modal");
+      var txt = (btn.textContent || "").trim();
+      if (inReport && /^(?:.*sync.*archive|.*save.*archive|.*sync.*vault|sync)$/i.test(txt)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        runExplicitPgnArchiveSync(btn);
+      }
+    }, true);
+  }
+
+  /* Hook renderBoard / openDeepReport cleanly without polling spam */
+  function bootV50() {
+    installAudioShield();
+    initProfileFix();
+    installManualSyncUpgrade();
+
+    if (typeof window.openDeepReport === "function" && !window.openDeepReport._jcV50Hook) {
+      var _origOpen = window.openDeepReport;
+      window.openDeepReport = function () {
+        var r = _origOpen.apply(this, arguments);
+        if (window.__jcPgnWorkspaceActive) {
+          setTimeout(refreshImportedPgnOpeningBar, 180);
+          setTimeout(refreshImportedPgnOpeningBar, 900);
+        }
+        return r;
+      };
+      window.openDeepReport._jcV50Hook = true;
+    }
+
+    /* Lightweight 1.2s watchdog ONLY for live clock recovery after first move */
+    setInterval(function () {
+      /* Critical clock recovery check (runs only if live match clock stopped) */
+      if (typeof whiteTime === "number") ensureLiveClockTicking();
+    }, 1200);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV50);
+  else bootV50();
+  window.addEventListener("load", bootV50);
+})();
+</script>
+<!-- JC_V50_RUNTIME_FIXES_END -->
 
 </body>
 </html>
