@@ -548,7 +548,7 @@ def get_next_due_review(now=None):
         cur = conn.cursor()
         cur.execute("""SELECT puzzle_id, track, band, rating, themes, reason, repetitions
                        FROM review_queue WHERE next_due_ts <= ?
-                       ORDER BY next_due_ts ASC LIMIT 1""", (now,))
+                       ORDER BY last_review_ts ASC, next_due_ts ASC LIMIT 1""", (now,))
         r = cur.fetchone()
     finally:
         conn.close()

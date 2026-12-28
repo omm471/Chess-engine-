@@ -166,7 +166,7 @@
         }
         if (t.tilt_or_flow_state === "flow") parts.push("🔥 flow: raising difficulty");
         else if (t.tilt_or_flow_state === "tilt") parts.push("🧘 easing difficulty");
-        if (t.review_event && /queued|requeued/.test(String(t.review_event))) parts.push("🔁 added to review");
+        if (t.review_event === "queued") parts.push("🔁 added to review (+1)"); else if (t.review_event === "requeued") parts.push("🔁 stays in review");
         return parts.length ? (" • " + parts.join(" • ")) : "";
     }
     function elapsedPuzzleSeconds(pz) {

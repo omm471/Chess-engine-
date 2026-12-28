@@ -2214,7 +2214,7 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis55"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=v43r1"></script>
+    <script src="/static/mod_native_tactics.js?v=v44r1"></script>
     <script src="/static/mod_move_timing.js?v=15"></script>
 
 <!-- JOHNNY_V3_RESTORED_UI_ADDON -->
@@ -8147,9 +8147,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var dr = p2.row - p1.row;
     var isKnight = (Math.abs(dc) === 2 && Math.abs(dr) === 1) || (Math.abs(dc) === 1 && Math.abs(dr) === 2);
 
-    var headLen = 11.4;
-    var headHalfW = 8.0;
-    var shaftW = 5.2;
+    var headLen = 16.5;
+    var headHalfW = 12.2;
+    var shaftW = 8.0;
 
     function addArrowHead(tipX, tipY, ux, uy) {
       var bx = tipX - ux * headLen;
@@ -12628,9 +12628,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var dr = p2.row - p1.row;
     var isKnight = (Math.abs(dc) === 2 && Math.abs(dr) === 1) || (Math.abs(dc) === 1 && Math.abs(dr) === 2);
 
-    var shaftW = 5.4;
-    var headLen = 11.4;
-    var headHalfW = 8.0;
+    var shaftW = 8.8;
+    var headLen = 17.5;
+    var headHalfW = 13.5;
 
     function addHead(tipX, tipY, ux, uy) {
       var bx = tipX - ux * headLen;
@@ -12986,7 +12986,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       var src = String(img.getAttribute("src") || "");
       var vis = getComputedStyle(img).display !== "none" && getComputedStyle(img).visibility !== "hidden";
       if (vis && src.length > 4 && !/default[_-]?pawn|placeholder/i.test(src)) {
-        if (/^data:image\/(png|jpe?g|webp|gif)/i.test(src) || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(src)) {
+        if (/^data:image\/(png|jpe?g|webp|gif|svg\+xml)/i.test(src) || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(src)) {
           return true;
         }
       }
@@ -13211,7 +13211,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     g.setAttribute("opacity", "0.92");
     var dc = p2.col - p1.col, dr = p2.row - p1.row;
     var isKnight = (Math.abs(dc) === 2 && Math.abs(dr) === 1) || (Math.abs(dc) === 1 && Math.abs(dr) === 2);
-    var shaftW = 5.2, headLen = 11.2, headHalfW = 7.8;
+    var shaftW = 8.8, headLen = 17.5, headHalfW = 13.5;
 
     function addHead(tipX, tipY, ux, uy) {
       var bx = tipX - ux * headLen, by = tipY - uy * headLen;
@@ -13275,6 +13275,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     if (typeof dueCount !== "number" || isNaN(dueCount)) return;
     var label = "\ud83d\udd01 " + dueCount + " review" + (dueCount === 1 ? "" : "s") + " due";
     document.querySelectorAll(".j-chip.due").forEach(function (el) { el.textContent = label; });
+    var pl = document.getElementById("jc-tac-plan-line");
+    if (pl && /\d+\s+due\b/.test(pl.innerHTML)) {
+      pl.innerHTML = pl.innerHTML.replace(/\d+\s+due\b/, dueCount + " due");
+    }
   };
 
   if (typeof window.fetch === "function" && !window.fetch._jcV43DueHook) {
@@ -13310,19 +13314,43 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       if (pz.fen && pz.bestUci && pz.bestUci.length >= 4) {
         return { fen: pz.fen, uci: pz.bestUci, cls: pz.category || "brilliant" };
       }
-      if (pz.fenAfterSetup && Array.isArray(pz.solution) && pz.solution.length > 0) {
-        return { fen: pz.fenAfterSetup, uci: pz.solution[0], cls: "brilliant" };
-      }
-      if (pz.fen_after_setup && Array.isArray(pz.moves) && pz.moves.length > 0) {
-        return { fen: pz.fen_after_setup, uci: pz.moves[0], cls: "brilliant" };
+      var solArr = pz.solution || pz.solutionMoves || pz.moves || pz.pv || null;
+      if (typeof solArr === "string") solArr = solArr.trim().split(/\s+/);
+      var fenStart = pz.fenAfterSetup || pz.fen_after_setup || pz.puzzleFen || "";
+      if (fenStart && Array.isArray(solArr) && solArr.length > 0) {
+        var u0 = String(solArr[0] || "");
+        if (typeof Chess === "function" && u0.length >= 4) {
+          try {
+            var ch = new Chess(fenStart);
+            if (ch.move({ from: u0.slice(0, 2), to: u0.slice(2, 4), promotion: u0[4] || "q" })) {
+              return { fen: fenStart, uci: u0, cls: "brilliant" };
+            }
+            if (solArr.length > 1) {
+              var u1 = String(solArr[1] || "");
+              var ch2 = new Chess(fenStart);
+              if (u1.length >= 4 && ch2.move({ from: u1.slice(0, 2), to: u1.slice(2, 4), promotion: u1[4] || "q" })) {
+                return { fen: fenStart, uci: u1, cls: "brilliant" };
+              }
+            }
+          } catch (e) {}
+        }
+        return { fen: fenStart, uci: u0, cls: "brilliant" };
       }
     }
     if (Array.isArray(window.gameHistory) && window.gameHistory.length >= 2) {
-      var pick = window.gameHistory[1];
-      if (!pick || !pick.moveObj) pick = window.gameHistory[window.gameHistory.length - 1];
+      var pickIdx = (window.gameHistory.length >= 3) ? 2 : 1;
+      var pCol = (pz && (pz.playerColor || pz.sideToMove || pz.color)) || (typeof playerColor !== "undefined" ? playerColor : "");
+      pCol = String(pCol || "").toLowerCase().charAt(0);
+      if (pCol === "w" || pCol === "b") {
+        for (var hi = 1; hi < window.gameHistory.length; hi++) {
+          var hm = window.gameHistory[hi] && window.gameHistory[hi].moveObj;
+          if (hm && hm.color === pCol) { pickIdx = hi; break; }
+        }
+      }
+      var pick = window.gameHistory[pickIdx];
+      var prev = window.gameHistory[pickIdx - 1];
       if (pick && pick.moveObj) {
         var m = pick.moveObj;
-        var prev = window.gameHistory[0];
         var fenB = m.before || (prev && prev.fen) || "";
         var uci = (m.from || "") + (m.to || "") + (m.promotion || "");
         if (fenB && uci.length >= 4) return { fen: fenB, uci: uci, cls: "brilliant" };
@@ -13617,5 +13645,166 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V43_PUZZLE_COACH_ARCHIVE_AND_SLEEK_HINT -->
+
+<!-- JC_V44_UNIFIED_CHESSCOM_PAWN_ICONS -->
+<style id="jc-v44-pawn-css">
+  .jc-v44-qicon-svg {
+    display: block !important; width: 100% !important; height: 100% !important;
+    border-radius: 6px !important; pointer-events: none !important;
+  }
+</style>
+<script id="jc-v44-pawn-js">
+(function () {
+  var CHESSCOM_PAWN_PATHS =
+    '<circle cx="50" cy="30" r="14.5"/>' +
+    '<rect x="33" y="44" width="34" height="6.8" rx="3.4"/>' +
+    '<path d="M39 50.5 C39 62 32 72 25 80 L75 80 C68 72 61 62 61 50.5 Z"/>' +
+    '<rect x="19" y="79" width="62" height="10" rx="4.5"/>' +
+    '<path d="M13 100 C13 91.5 21 88 30 88 L70 88 C79 88 87 91.5 87 100 Z"/>';
+
+  var QUICK_PALETTES = [
+    { bg: "#5a5854", fg: "#f2f0eb", shade: "rgba(0,0,0,0.12)" },
+    { bg: "#2b5222", fg: "#7dd651", shade: "rgba(0,0,0,0.14)" },
+    { bg: "#3b2354", fg: "#b56cff", shade: "rgba(0,0,0,0.14)" },
+    { bg: "#4a3818", fg: "#f0c15c", shade: "rgba(0,0,0,0.14)" },
+    { bg: "#4d1f37", fg: "#f26ba8", shade: "rgba(0,0,0,0.14)" }
+  ];
+
+  function buildColoredPawnSvg(pal) {
+    return (
+      '<svg class="jc-v44-qicon-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+        '<rect width="100" height="100" fill="' + pal.bg + '"/>' +
+        '<g fill="' + pal.fg + '">' + CHESSCOM_PAWN_PATHS + '</g>' +
+        '<path d="M50 15.5 A14.5 14.5 0 0 1 50 44.5 L50 100 L87 100 C87 91.5 79 88 70 88 L81 88 L81 79 L75 79 C68 72 61 62 61 50.5 L67 50.5 L67 44 L50 44 Z" fill="' + pal.shade + '"/>' +
+      '</svg>'
+    );
+  }
+
+  function svgToDataUri(svgStr) {
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgStr);
+  }
+
+  function upgradeProfileQuickIcons() {
+    try {
+      var labels = document.querySelectorAll("div, p, span, label");
+      var rowContainer = null;
+      for (var i = 0; i < labels.length; i++) {
+        var el = labels[i];
+        if (el.children.length > 0) continue;
+        if (/Or choose a quick icon/i.test((el.textContent || "").trim())) {
+          rowContainer = el.nextElementSibling;
+          break;
+        }
+      }
+      if (!rowContainer) return;
+
+      var items = rowContainer.querySelectorAll("button, img, div, span");
+      var tiles = [];
+      for (var j = 0; j < items.length; j++) {
+        var it = items[j];
+        if (it.parentNode !== rowContainer) continue;
+        var rc = it.getBoundingClientRect();
+        if (rc.width >= 30 && rc.height >= 30) tiles.push(it);
+      }
+      if (!tiles.length) return;
+
+      for (var k = 0; k < tiles.length; k++) {
+        var tile = tiles[k];
+        var pal = QUICK_PALETTES[k % QUICK_PALETTES.length];
+        var svgStr = buildColoredPawnSvg(pal);
+        var dataUri = svgToDataUri(svgStr);
+
+        tile.style.borderRadius = "8px";
+        tile.style.overflow = "hidden";
+        tile.style.padding = "0";
+
+        if (tile.getAttribute("data-jc-v44-styled") !== "1") {
+          tile.setAttribute("data-jc-v44-styled", "1");
+          var innerImg = (tile.tagName === "IMG") ? tile : tile.querySelector("img");
+          if (innerImg) {
+            innerImg.src = dataUri;
+            innerImg.style.width = "100%";
+            innerImg.style.height = "100%";
+            innerImg.style.borderRadius = "7px";
+            innerImg.style.objectFit = "cover";
+          } else {
+            tile.innerHTML = svgStr;
+          }
+
+          (function (tileEl, uri) {
+            tileEl.addEventListener("click", function () {
+              setTimeout(function () {
+                try {
+                  var modal = tileEl.closest ? tileEl.closest(".modal, .modal-overlay, [role='dialog']") : document;
+                  if (modal) {
+                    var prevImgs = modal.querySelectorAll("img");
+                    for (var p = 0; p < prevImgs.length; p++) {
+                      var pr = prevImgs[p].getBoundingClientRect();
+                      if (pr.width >= 56 && pr.height >= 56) {
+                        prevImgs[p].src = uri;
+                        prevImgs[p].style.borderRadius = "9px";
+                      }
+                    }
+                  }
+                  window._jcPendingQuickPawnUri = uri;
+                  if (typeof window.selectedProfileAvatar !== "undefined") window.selectedProfileAvatar = uri;
+                  if (typeof window.pendingAvatarData !== "undefined") window.pendingAvatarData = uri;
+                } catch (e) {}
+              }, 20);
+            }, false);
+          })(tile, dataUri);
+        }
+      }
+
+      var modalRoot = rowContainer.closest ? rowContainer.closest(".modal, .modal-overlay, [role='dialog']") : rowContainer.parentNode;
+      if (modalRoot && modalRoot.getAttribute("data-jc-v44-modal") !== "1") {
+        modalRoot.setAttribute("data-jc-v44-modal", "1");
+        var btns = modalRoot.querySelectorAll("button");
+        for (var b = 0; b < btns.length; b++) {
+          var btxt = (btns[b].textContent || "").trim();
+          if (/^Default Pawn$/i.test(btxt)) {
+            btns[b].addEventListener("click", function () {
+              var defUri = svgToDataUri(buildColoredPawnSvg({ bg: "#1e1d1a", fg: "#f3f1ec", shade: "rgba(0,0,0,0.08)" }));
+              window._jcPendingQuickPawnUri = defUri;
+              setTimeout(function () {
+                var imgs = modalRoot.querySelectorAll("img");
+                for (var p = 0; p < imgs.length; p++) {
+                  var pr = imgs[p].getBoundingClientRect();
+                  if (pr.width >= 56 && pr.height >= 56) imgs[p].src = defUri;
+                }
+              }, 25);
+            }, false);
+          } else if (/Save Profile/i.test(btxt)) {
+            btns[b].addEventListener("click", function () {
+              if (!window._jcPendingQuickPawnUri) return;
+              var uriToSave = window._jcPendingQuickPawnUri;
+              setTimeout(function () {
+                try {
+                  var keys = ["jc_player_avatar", "player_avatar", "jc_user_avatar", "userAvatar", "profile_avatar"];
+                  for (var ki = 0; ki < keys.length; ki++) {
+                    if (localStorage.getItem(keys[ki]) !== null) localStorage.setItem(keys[ki], uriToSave);
+                  }
+                  document.querySelectorAll("#sidebar-avatar, #player-avatar, #profile-avatar-img, #bottom-player-avatar img, #user-avatar").forEach(function (im) {
+                    if (im && im.tagName === "IMG") im.src = uriToSave;
+                  });
+                } catch (e) {}
+              }, 60);
+            }, false);
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  function bootV44() {
+    upgradeProfileQuickIcons();
+    setInterval(upgradeProfileQuickIcons, 400);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV44);
+  else bootV44();
+  window.addEventListener("load", bootV44);
+})();
+</script>
+<!-- END_JC_V44_UNIFIED_CHESSCOM_PAWN_ICONS -->
 </body>
 </html>
