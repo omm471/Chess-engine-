@@ -2214,7 +2214,7 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis55"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=v44r1"></script>
+    <script src="/static/mod_native_tactics.js?v=v45r1"></script>
     <script src="/static/mod_move_timing.js?v=15"></script>
 
 <!-- JOHNNY_V3_RESTORED_UI_ADDON -->
@@ -13663,11 +13663,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     '<path d="M13 100 C13 91.5 21 88 30 88 L70 88 C79 88 87 91.5 87 100 Z"/>';
 
   var QUICK_PALETTES = [
-    { bg: "#5a5854", fg: "#f2f0eb", shade: "rgba(0,0,0,0.12)" },
+    { bg: "#1e1d1a", fg: "#f3f1ec", shade: "rgba(0,0,0,0.10)" },
     { bg: "#2b5222", fg: "#7dd651", shade: "rgba(0,0,0,0.14)" },
     { bg: "#3b2354", fg: "#b56cff", shade: "rgba(0,0,0,0.14)" },
     { bg: "#4a3818", fg: "#f0c15c", shade: "rgba(0,0,0,0.14)" },
-    { bg: "#4d1f37", fg: "#f26ba8", shade: "rgba(0,0,0,0.14)" }
+    { bg: "#eeece6", fg: "#23211e", shade: "rgba(255,255,255,0.10)" }
   ];
 
   function buildColoredPawnSvg(pal) {
@@ -13806,5 +13806,79 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V44_UNIFIED_CHESSCOM_PAWN_ICONS -->
+
+<!-- JC_V45_BOARD_EDITOR_TOP_CLOSE -->
+<style id="jc-v45-be-css">
+  #jc-v45-be-top-close {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; margin-left: 6px; flex-shrink: 0;
+    border-radius: 9px; border: 1px solid #4d4840;
+    background: #2b2924; color: #f2efe9;
+    font-size: 16px; font-weight: 900; line-height: 1; cursor: pointer;
+  }
+  #jc-v45-be-top-close:active { background: #4a2323; border-color: #d9534f; color: #ffd4d4; }
+</style>
+<script id="jc-v45-be-js">
+(function () {
+  function injectBoardEditorTopClose() {
+    try {
+      var ov = document.getElementById("jc-be-overlay");
+      if (!ov) return;
+      if (document.getElementById("jc-v45-be-top-close")) return;
+
+      var btns = ov.querySelectorAll("button");
+      var themeBtn = null;
+      for (var i = 0; i < btns.length; i++) {
+        if (/Theme/i.test((btns[i].textContent || "").trim())) {
+          themeBtn = btns[i];
+          break;
+        }
+      }
+      if (!themeBtn || !themeBtn.parentNode) return;
+
+      var xBtn = document.createElement("button");
+      xBtn.type = "button";
+      xBtn.id = "jc-v45-be-top-close";
+      xBtn.title = "Close Board Editor";
+      xBtn.setAttribute("aria-label", "Close Board Editor");
+      xBtn.innerHTML = "&#10005;";
+      xBtn.onclick = function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var allB = ov.querySelectorAll("button");
+        for (var j = 0; j < allB.length; j++) {
+          if (/^CANCEL$/i.test((allB[j].textContent || "").trim())) {
+            allB[j].click();
+            return;
+          }
+        }
+        if (typeof window.closeBoardEditor === "function") window.closeBoardEditor();
+        else ov.style.display = "none";
+      };
+
+      var par = themeBtn.parentNode;
+      if (getComputedStyle(par).display !== "flex") {
+        var wrap = document.createElement("div");
+        wrap.style.cssText = "display:inline-flex;align-items:center;";
+        par.insertBefore(wrap, themeBtn);
+        wrap.appendChild(themeBtn);
+        wrap.appendChild(xBtn);
+      } else {
+        if (themeBtn.nextSibling) par.insertBefore(xBtn, themeBtn.nextSibling);
+        else par.appendChild(xBtn);
+      }
+    } catch (e) {}
+  }
+
+  function bootV45() {
+    injectBoardEditorTopClose();
+    setInterval(injectBoardEditorTopClose, 450);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV45);
+  else bootV45();
+  window.addEventListener("load", bootV45);
+})();
+</script>
+<!-- END_JC_V45_BOARD_EDITOR_TOP_CLOSE -->
 </body>
 </html>

@@ -121,6 +121,23 @@ PHASE_THEMES = {
 # --------------------------------------------------------------------------
 # Small helpers
 # --------------------------------------------------------------------------
+
+# === JC_V45_CLEAN_REVIEW_GUARD ===
+def _jc_v45_failed_recently(cur, puzzle_id, now_ts, window_sec=300):
+    if not puzzle_id:
+        return False
+    try:
+        row = cur.execute(
+            "SELECT MAX(created_at) FROM puzzle_telemetry WHERE puzzle_id=? AND solved=0",
+            (str(puzzle_id),),
+        ).fetchone()
+        if row and row[0] and (int(now_ts) - int(row[0])) <= int(window_sec):
+            return True
+    except Exception:
+        pass
+    return False
+# === END_JC_V45_CLEAN_REVIEW_GUARD ===
+
 def _now():
     return int(time.time())
 
@@ -1285,4 +1302,69 @@ def _register_game_blunder_routes(app):
         if not bid:
             return jsonify({"ok": False, "error": "Missing id"}), 400
         return jsonify(mark_game_blunder_solved(int(bid)))
+
+# === JC_V45_REVIEW_WRAPPER ===
+if "record_puzzle_telemetry" in globals() and not getattr(record_puzzle_telemetry, "_jc_v45_wrapped", False):
+    _orig_record_puzzle_telemetry_v45 = record_puzzle_telemetry
+
+    def record_puzzle_telemetry(*args, **kwargs):
+        import inspect as _insp
+        sig = _insp.signature(_orig_record_puzzle_telemetry_v45)
+        bound = sig.bind_partial(*args, **kwargs)
+        ba = bound.arguments
+        pid = ba.get("puzzle_id") or kwargs.get("puzzle_id") or ""
+        solved = bool(ba.get("solved", kwargs.get("solved", False)))
+        hint_lvl = int(ba.get("hint_level", kwargs.get("hint_level", ba.get("hint_count", 0))) or 0)
+        had_mistake_flag = bool(kwargs.pop("had_mistake", False))
+        now_ts = _now()
+
+        failed_same_attempt = False
+        if solved and pid:
+            try:
+                _init_brain()
+                _c0 = _connect()
+                try:
+                    failed_same_attempt = had_mistake_flag or (hint_lvl >= 3) or _jc_v45_failed_recently(_c0.cursor(), pid, now_ts, 300)
+                finally:
+                    _c0.close()
+            except Exception:
+                pass
+
+        res = _orig_record_puzzle_telemetry_v45(*args, **kwargs)
+
+        if solved and pid and failed_same_attempt:
+            try:
+                _init_brain()
+                with _LOCK:
+                    _c1 = _connect()
+                    try:
+                        cur1 = _c1.cursor()
+                        row1 = cur1.execute("SELECT puzzle_id FROM review_queue WHERE puzzle_id=?", (str(pid),)).fetchone()
+                        if row1:
+                            cur1.execute(
+                                "UPDATE review_queue SET next_due_ts=?, interval_sec=0, repetitions=0, reason='failed', last_review_ts=? WHERE puzzle_id=?",
+                                (now_ts, now_ts, str(pid)),
+                            )
+                        else:
+                            p_rat = int(ba.get("puzzle_rating", 1200) or 1200)
+                            th_raw = ba.get("themes", "")
+                            th_str = ",".join(th_raw) if isinstance(th_raw, (list, tuple)) else str(th_raw or "")
+                            cur1.execute(
+                                "INSERT OR REPLACE INTO review_queue (puzzle_id, track, band, rating, themes, ease_factor, interval_sec, repetitions, next_due_ts, reason, created_at, last_review_ts) VALUES (?, ?, ?, ?, ?, 2.5, 0, 0, ?, 'failed', ?, ?)",
+                                (str(pid), track_for_rating(p_rat), band_for_rating(p_rat), p_rat, th_str, now_ts, now_ts, now_ts),
+                            )
+                        _c1.commit()
+                        due_now = int(cur1.execute("SELECT COUNT(*) FROM review_queue WHERE next_due_ts <= ?", (now_ts,)).fetchone()[0])
+                        if isinstance(res, dict):
+                            res["due_reviews_count"] = due_now
+                            res["review_event"] = "requeued"
+                            res["stays_in_review"] = True
+                    finally:
+                        _c1.close()
+            except Exception:
+                pass
+        return res
+
+    record_puzzle_telemetry._jc_v45_wrapped = True
+# === END_JC_V45_REVIEW_WRAPPER ===
 
