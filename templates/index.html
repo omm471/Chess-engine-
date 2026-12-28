@@ -12849,5 +12849,223 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V41_SQUARE_AVATAR_AND_CLEAN_DRAWING -->
+
+<!-- JC_V42_SQUARE_AVATARS_AND_CHESSCOM_PAWNS -->
+<style id="jc-v42-avatar-css">
+  .jc-v42-sq-wrap,
+  .jc-v42-sq-wrap::before,
+  .jc-v42-sq-wrap::after,
+  .jc-v42-sq-wrap > *,
+  .jc-v42-sq-wrap img,
+  .jc-v42-sq-wrap svg {
+    border-radius: 7px !important;
+  }
+  .jc-v42-sq-wrap {
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+    padding: 0 !important;
+  }
+  .jc-v42-sq-wrap.jc-v42-pawn-white {
+    background: #1e1d1a !important;
+  }
+  .jc-v42-sq-wrap.jc-v42-pawn-black {
+    background: #eeece6 !important;
+  }
+  .jc-v42-pawn-svg {
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 6px !important;
+    pointer-events: none !important;
+  }
+</style>
+<script id="jc-v42-avatar-js">
+(function () {
+  var PAWN_SHAPE =
+    '<circle cx="50" cy="30" r="14.5"/>' +
+    '<rect x="33" y="44" width="34" height="6.8" rx="3.4"/>' +
+    '<path d="M39 50.5 C39 62 32 72 25 80 L75 80 C68 72 61 62 61 50.5 Z"/>' +
+    '<rect x="19" y="79" width="62" height="10" rx="4.5"/>' +
+    '<path d="M13 100 C13 91.5 21 88 30 88 L70 88 C79 88 87 91.5 87 100 Z"/>';
+
+  function makeChessComPawnSvg(isWhiteSide) {
+    if (isWhiteSide) {
+      return (
+        '<svg class="jc-v42-pawn-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+          '<rect width="100" height="100" fill="#1e1d1a"/>' +
+          '<g fill="#f3f1ec">' + PAWN_SHAPE + '</g>' +
+          '<path d="M50 15.5 A14.5 14.5 0 0 1 50 44.5 L50 100 L87 100 C87 91.5 79 88 70 88 L81 88 L81 79 L75 79 C68 72 61 62 61 50.5 L67 50.5 L67 44 L50 44 Z" fill="rgba(0,0,0,0.08)"/>' +
+        '</svg>'
+      );
+    }
+    return (
+      '<svg class="jc-v42-pawn-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+        '<rect width="100" height="100" fill="#eeece6"/>' +
+        '<g fill="#23211e">' + PAWN_SHAPE + '</g>' +
+        '<path d="M50 15.5 A14.5 14.5 0 0 0 50 44.5 L50 100 L13 100 C13 91.5 21 88 30 88 L19 88 L19 79 L25 79 C32 72 39 62 39 50.5 L33 50.5 L33 44 L50 44 Z" fill="rgba(255,255,255,0.08)"/>' +
+      '</svg>'
+    );
+  }
+
+  function detectBoardOrientation() {
+    try {
+      if (typeof currentBoardOrientation !== "undefined" && (currentBoardOrientation === "w" || currentBoardOrientation === "b")) {
+        return currentBoardOrientation;
+      }
+      var board = document.getElementById("board");
+      if (board) {
+        var sqs = board.querySelectorAll("[data-square]");
+        if (sqs.length >= 64) {
+          var firstSq = sqs[0].getAttribute("data-square") || "";
+          if (firstSq === "h1") return "b";
+          if (firstSq === "a8") return "w";
+        }
+      }
+    } catch (e) {}
+    return "w";
+  }
+
+  function hasRealCustomPhoto(el) {
+    if (!el) return false;
+    var img = (el.tagName === "IMG") ? el : (el.querySelector && el.querySelector("img"));
+    if (img && !img.getAttribute("data-jc-v42-img")) {
+      var src = String(img.getAttribute("src") || "");
+      var vis = getComputedStyle(img).display !== "none" && getComputedStyle(img).visibility !== "hidden";
+      if (vis && src.length > 4 && !/default[_-]?pawn|placeholder/i.test(src)) {
+        if (/^data:image\/(png|jpe?g|webp|gif)/i.test(src) || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(src)) {
+          return true;
+        }
+      }
+    }
+    var bg = String(getComputedStyle(el).backgroundImage || "");
+    if (/url\(/i.test(bg) && !/default[_-]?pawn|placeholder/i.test(bg)) {
+      if (/data:image\/(png|jpe?g|webp|gif)|\.(png|jpe?g|webp|gif)/i.test(bg)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function liftToOuterAvatarBox(el) {
+    var cur = el;
+    for (var step = 0; step < 2; step++) {
+      var p = cur && cur.parentNode;
+      if (!p || !p.getBoundingClientRect || p === document.body) break;
+      var pr = p.getBoundingClientRect();
+      if (pr.width >= 22 && pr.width <= 66 && pr.height >= 22 && pr.height <= 66 && Math.abs(pr.width - pr.height) <= 10) {
+        cur = p;
+      } else {
+        break;
+      }
+    }
+    return cur;
+  }
+
+  function findBoardPlayerAvatars() {
+    var board = document.getElementById("board");
+    if (!board) return { top: null, bottom: null };
+    var br = board.getBoundingClientRect();
+    if (!br.width || !br.height) return { top: null, bottom: null };
+
+    var all = document.querySelectorAll("div, span, button, img");
+    var topBest = null, topDist = 9999;
+    var botBest = null, botDist = 9999;
+
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el || el === board || board.contains(el)) continue;
+      if (el.closest && el.closest("#jcx, .modal, .modal-overlay, #chess-sidebar-drawer, .top-header-row, header, nav")) continue;
+      var rc = el.getBoundingClientRect();
+      if (rc.width < 22 || rc.width > 60 || rc.height < 22 || rc.height > 60) continue;
+      if (Math.abs(rc.width - rc.height) > 8) continue;
+      if (rc.left < br.left - 24 || rc.left > br.left + br.width * 0.42) continue;
+
+      var cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") < 0.1) continue;
+
+      var idCls = (String(el.id || "") + " " + String(el.className || "")).toLowerCase();
+      var brVal = parseFloat(cs.borderTopLeftRadius || "0");
+      var looksLikeAvatar =
+        /avatar|pfp|profile|portrait|player-icon|p-icon|user-pic/.test(idCls) ||
+        el.classList.contains("jc-v42-sq-wrap") ||
+        brVal >= 10 ||
+        /50%|999/.test(String(cs.borderRadius || ""));
+      if (!looksLikeAvatar) continue;
+
+      var outer = liftToOuterAvatarBox(el);
+      var orc = outer.getBoundingClientRect();
+
+      if (orc.bottom <= br.top + 8 && (br.top - orc.bottom) < 115) {
+        var dTop = br.top - orc.bottom;
+        if (dTop < topDist) { topDist = dTop; topBest = outer; }
+      } else if (orc.top >= br.bottom - 8 && (orc.top - br.bottom) < 115) {
+        var dBot = orc.top - br.bottom;
+        if (dBot < botDist) { botDist = dBot; botBest = outer; }
+      }
+    }
+    return { top: topBest, bottom: botBest };
+  }
+
+  function applySquareAndDefaultPawn(avatarEl, isWhiteSide) {
+    if (!avatarEl) return;
+    avatarEl.classList.add("jc-v42-sq-wrap");
+    avatarEl.style.setProperty("border-radius", "7px", "important");
+
+    if (hasRealCustomPhoto(avatarEl)) {
+      avatarEl.classList.remove("jc-v42-pawn-white", "jc-v42-pawn-black");
+      var oldSvg = avatarEl.querySelector && avatarEl.querySelector(".jc-v42-pawn-svg");
+      if (oldSvg && oldSvg.parentNode) oldSvg.parentNode.removeChild(oldSvg);
+      avatarEl.removeAttribute("data-jc-v42-side");
+      return;
+    }
+
+    var sideKey = isWhiteSide ? "w" : "b";
+    avatarEl.classList.toggle("jc-v42-pawn-white", isWhiteSide);
+    avatarEl.classList.toggle("jc-v42-pawn-black", !isWhiteSide);
+
+    if (avatarEl.tagName === "IMG") {
+      if (avatarEl.getAttribute("data-jc-v42-side") !== sideKey) {
+        avatarEl.setAttribute("data-jc-v42-side", sideKey);
+        avatarEl.setAttribute("data-jc-v42-img", "1");
+        avatarEl.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(makeChessComPawnSvg(isWhiteSide));
+      }
+      return;
+    }
+
+    if (avatarEl.getAttribute("data-jc-v42-side") !== sideKey || !avatarEl.querySelector(".jc-v42-pawn-svg")) {
+      avatarEl.setAttribute("data-jc-v42-side", sideKey);
+      avatarEl.innerHTML = makeChessComPawnSvg(isWhiteSide);
+    }
+  }
+
+  function refreshPlayerAvatarsV42() {
+    try {
+      var bars = findBoardPlayerAvatars();
+      var orient = detectBoardOrientation();
+      if (bars.top) applySquareAndDefaultPawn(bars.top, orient === "b");
+      if (bars.bottom) applySquareAndDefaultPawn(bars.bottom, orient === "w");
+    } catch (e) {}
+  }
+
+  function bootV42() {
+    refreshPlayerAvatarsV42();
+    if (typeof window.renderBoard === "function" && !window.renderBoard._jcV42AvHook) {
+      var origRB = window.renderBoard;
+      window.renderBoard = function () {
+        var r = origRB.apply(this, arguments);
+        setTimeout(refreshPlayerAvatarsV42, 30);
+        return r;
+      };
+      window.renderBoard._jcV42AvHook = true;
+    }
+    setInterval(refreshPlayerAvatarsV42, 420);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV42);
+  else bootV42();
+  window.addEventListener("load", bootV42);
+})();
+</script>
+<!-- END_JC_V42_SQUARE_AVATARS_AND_CHESSCOM_PAWNS -->
 </body>
 </html>
