@@ -14015,5 +14015,381 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V46_ENGINE_LABEL_AND_MISTAKE_SYNC -->
+
+<!-- JC_V47_WIN7_MASTER_FIX -->
+<style id="jc-v47-css">
+  #game-modal .jc-cc-gameover,
+  #game-modal .modal-content {
+    background: #211f1c !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    opacity: 1 !important;
+    border: 1.5px solid #47433c !important;
+    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.92) !important;
+    max-width: 440px !important;
+    width: 94% !important;
+    max-height: 92vh !important;
+    overflow-y: auto !important;
+    padding: 14px 16px !important;
+    box-sizing: border-box !important;
+  }
+  #game-modal { background: rgba(12, 11, 10, 0.86) !important; z-index: 99995 !important; }
+  #game-modal .jc-cc-go-vs {
+    display: grid !important; grid-template-columns: 1fr auto 1fr !important;
+    align-items: start !important; gap: 10px !important; margin: 10px 0 12px 0 !important;
+  }
+  #game-modal .jc-cc-go-player {
+    display: flex !important; flex-direction: column !important; align-items: center !important;
+    gap: 5px !important; min-width: 0 !important; position: relative !important;
+  }
+  #game-modal .jc-cc-go-avatar {
+    width: 56px !important; height: 56px !important; border-radius: 8px !important;
+    overflow: hidden !important; position: relative !important; flex-shrink: 0 !important;
+  }
+  #game-modal .jc-cc-go-avatar img { width: 100% !important; height: 100% !important; object-fit: cover !important; display: block !important; }
+  #game-modal .jc-cc-go-pname {
+    font-size: 13.5px !important; font-weight: 800 !important; color: #f3f1ec !important;
+    line-height: 1.25 !important; text-align: center !important; word-break: break-word !important; position: static !important;
+  }
+  #game-modal .jc-cc-go-acc,
+  #game-modal #modal-p1-acc,
+  #game-modal #modal-p2-acc {
+    position: static !important; display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    min-width: 54px !important; padding: 3px 9px !important; margin: 2px 0 0 0 !important;
+    border-radius: 7px !important; font-size: 13px !important; font-weight: 900 !important;
+    line-height: 1.2 !important; white-space: nowrap !important; overflow: visible !important; z-index: 2 !important;
+  }
+  #game-modal .jc-go-move-grid3 {
+    display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important; margin-top: 10px !important; width: 100% !important;
+  }
+  #game-modal .jc-go-move-grid3 > div,
+  #game-modal .jc-go-move-grid3 > button,
+  #game-modal .jc-go-pill {
+    display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important;
+    gap: 4px !important; padding: 8px 6px !important; min-height: 62px !important; border-radius: 9px !important;
+    background: #171614 !important; border: 1px solid #35322d !important;
+    position: relative !important; overflow: hidden !important; text-align: center !important; line-height: 1.2 !important;
+  }
+  #game-modal .jc-go-move-grid3 * { position: static !important; transform: none !important; float: none !important; }
+  #game-modal .jc-cc-go-actions { display: flex !important; flex-direction: column !important; gap: 8px !important; margin-top: 12px !important; position: relative !important; z-index: 5 !important; }
+  #game-modal .jc-cc-btn-green { background: #81b64c !important; color: #fff !important; border: none !important; opacity: 1 !important; font-size: 14.5px !important; font-weight: 900 !important; padding: 11px 14px !important; border-radius: 9px !important; }
+  #game-modal .jc-cc-btn-dark { background: #302e29 !important; color: #f3f1ec !important; border: 1px solid #48443d !important; opacity: 1 !important; padding: 9px 10px !important; border-radius: 8px !important; }
+  #game-modal .jc-cc-btn-subtle { background: #191815 !important; color: #cfc9bd !important; border: 1px solid #3b3832 !important; opacity: 1 !important; padding: 8px 10px !important; border-radius: 8px !important; }
+
+  @media (min-width: 860px) {
+    #formal-main-bar {
+      position: fixed !important; left: 50% !important; bottom: 6px !important; transform: translateX(-50%) !important;
+      z-index: 1200 !important; display: flex !important; visibility: visible !important; opacity: 1 !important;
+      align-items: center !important; justify-content: center !important; gap: 6px !important;
+      width: auto !important; max-width: 96vw !important; padding: 6px 10px !important;
+      background: #1d1c19 !important; border: 1px solid #403d37 !important; border-radius: 11px !important;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.72) !important; pointer-events: auto !important;
+    }
+    body.focus-fullscreen-mode #formal-main-bar { opacity: 0.92 !important; }
+    #formal-main-bar .formal-btn { white-space: nowrap !important; min-height: 32px !important; padding: 6px 13px !important; font-size: 12px !important; font-weight: 800 !important; pointer-events: auto !important; cursor: pointer !important; }
+    body:not(.jc-tactics-active) { padding-bottom: 54px !important; }
+  }
+
+  #jc-deep-engine-mode, #report-depth-select, #jc-pgn-analyzer-box select, #settings-modal select, #kundli-modal select {
+    pointer-events: auto !important; position: relative !important; z-index: 40 !important; cursor: pointer !important;
+  }
+  [id*="tac"][id*="set"], [id*="tac"][id*="gear"], button[title*="Settings"], button[aria-label*="Settings"] {
+    pointer-events: auto !important; position: relative !important; z-index: 120 !important;
+  }
+
+  .jc-v47-hide-toast { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+</style>
+
+<script id="jc-v47-js">
+(function () {
+  var CHESSCOM_PAWN_PATHS_47 =
+    '<circle cx="50" cy="30" r="14.5"/>' +
+    '<rect x="33" y="44" width="34" height="6.8" rx="3.4"/>' +
+    '<path d="M39 50.5 C39 62 32 72 25 80 L75 80 C68 72 61 62 61 50.5 Z"/>' +
+    '<rect x="19" y="79" width="62" height="10" rx="4.5"/>' +
+    '<path d="M13 100 C13 91.5 21 88 30 88 L70 88 C79 88 87 91.5 87 100 Z"/>';
+
+  var V47_PALETTES = [
+    { bg: "#1e1d1a", fg: "#f3f1ec", shade: "rgba(0,0,0,0.10)" },
+    { bg: "#2b5222", fg: "#7dd651", shade: "rgba(0,0,0,0.14)" },
+    { bg: "#3b2354", fg: "#b56cff", shade: "rgba(0,0,0,0.14)" },
+    { bg: "#4a3818", fg: "#f0c15c", shade: "rgba(0,0,0,0.14)" },
+    { bg: "#eeece6", fg: "#23211e", shade: "rgba(255,255,255,0.10)" }
+  ];
+
+  function makeV47PawnUri(pal) {
+    var svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+      '<rect width="100" height="100" fill="' + pal.bg + '"/>' +
+      '<g fill="' + pal.fg + '">' + CHESSCOM_PAWN_PATHS_47 + '</g>' +
+      '<path d="M50 15.5 A14.5 14.5 0 0 1 50 44.5 L50 100 L87 100 C87 91.5 79 88 70 88 L81 88 L81 79 L75 79 C68 72 61 62 61 50.5 L67 50.5 L67 44 L50 44 Z" fill="' + pal.shade + '"/>' +
+      '</svg>';
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  function applyAvatarEverywhere(uri) {
+    if (!uri) return;
+    try {
+      localStorage.setItem("jc_player_profile_avatar", uri);
+      window._jcPendingQuickPawnUri = uri;
+      var prev = document.getElementById("jc-prof-preview");
+      if (prev) prev.innerHTML = '<img src="' + uri + '" alt="Avatar" style="width:100%;height:100%;border-radius:9px;object-fit:cover;display:block;">';
+      var targets = document.querySelectorAll("#sidebar-avatar, #player-avatar, #profile-avatar-img, #bottom-player-avatar img, #user-avatar, #modal-p1-card .jc-cc-go-avatar img");
+      for (var i = 0; i < targets.length; i++) {
+        if (targets[i] && targets[i].tagName === "IMG") targets[i].src = uri;
+      }
+    } catch (e) {}
+  }
+
+  function lockProfilePresetsAndSave() {
+    try {
+      var presetsBox = document.getElementById("jc-prof-presets");
+      if (presetsBox && presetsBox.getAttribute("data-jc-v47-locked") !== "1") {
+        presetsBox.setAttribute("data-jc-v47-locked", "1");
+        var children = presetsBox.children;
+        for (var i = 0; i < children.length; i++) {
+          var pal = V47_PALETTES[i % V47_PALETTES.length];
+          var uri = makeV47PawnUri(pal);
+          var tile = children[i];
+          tile.setAttribute("data-jc-v47-uri", uri);
+          tile.style.borderRadius = "8px"; tile.style.overflow = "hidden"; tile.style.padding = "0";
+          var im = (tile.tagName === "IMG") ? tile : tile.querySelector("img");
+          if (im) {
+            im.src = uri; im.style.width = "100%"; im.style.height = "100%"; im.style.borderRadius = "7px"; im.style.display = "block";
+          } else {
+            tile.innerHTML = '<img src="' + uri + '" alt="Pawn" style="width:100%;height:100%;border-radius:7px;display:block;">';
+          }
+        }
+        presetsBox.addEventListener("click", function (ev) {
+          var hit = ev.target && ev.target.closest ? ev.target.closest("#jc-prof-presets > *") : null;
+          if (!hit) return;
+          var chosenUri = hit.getAttribute("data-jc-v47-uri");
+          if (!chosenUri) return;
+          ev.stopImmediatePropagation(); ev.stopPropagation(); ev.preventDefault();
+          var allT = presetsBox.children;
+          for (var j = 0; j < allT.length; j++) allT[j].style.outline = (allT[j] === hit) ? "2.5px solid #81b64c" : "none";
+          window._jcPendingQuickPawnUri = chosenUri;
+          var prev = document.getElementById("jc-prof-preview");
+          if (prev) prev.innerHTML = '<img src="' + chosenUri + '" alt="Avatar" style="width:100%;height:100%;border-radius:9px;object-fit:cover;display:block;">';
+        }, true);
+      }
+
+      var resetBtn = document.getElementById("jc-prof-reset-av");
+      if (resetBtn && resetBtn.getAttribute("data-jc-v47-locked") !== "1") {
+        resetBtn.setAttribute("data-jc-v47-locked", "1");
+        resetBtn.addEventListener("click", function () {
+          var defUri = makeV47PawnUri(V47_PALETTES[0]);
+          window._jcPendingQuickPawnUri = defUri;
+          setTimeout(function () {
+            var prev = document.getElementById("jc-prof-preview");
+            if (prev) prev.innerHTML = '<img src="' + defUri + '" alt="Avatar" style="width:100%;height:100%;border-radius:9px;object-fit:cover;display:block;">';
+          }, 20);
+        }, true);
+      }
+
+      var saveBtn = document.getElementById("jc-prof-save-btn");
+      if (saveBtn && saveBtn.getAttribute("data-jc-v47-locked") !== "1") {
+        saveBtn.setAttribute("data-jc-v47-locked", "1");
+        saveBtn.addEventListener("click", function () {
+          var uriToSave = window._jcPendingQuickPawnUri;
+          if (!uriToSave) return;
+          setTimeout(function () { applyAvatarEverywhere(uriToSave); }, 30);
+          setTimeout(function () { applyAvatarEverywhere(uriToSave); }, 220);
+        }, false);
+      }
+    } catch (e) {}
+  }
+
+  window._jcV47ManualSyncAllowed = false;
+
+  function isMatchFinishedNow() {
+    try {
+      if (typeof window.isMatchOver === "function" && window.isMatchOver()) return true;
+      if (window.matchEnded || window.gameOver || window.isGameOver) return true;
+      if (typeof game !== "undefined" && game && typeof game.game_over === "function" && game.game_over()) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function isAnalysisReallyDone() {
+    try {
+      if (window._jcScanInProgress) return false;
+      if (!Array.isArray(window.gameHistory) || window.gameHistory.length < 2) return false;
+      var tot = window.gameHistory.length - 1, done = 0;
+      for (var i = 1; i < window.gameHistory.length; i++) {
+        var r = window.gameHistory[i];
+        if (r && ((r.evalDepth && r.evalDepth >= 4) || (r.bestMoveUci && r.bestMoveUci.length >= 4) || r.in_book)) done++;
+      }
+      return done >= Math.max(1, Math.floor(tot * 0.8));
+    } catch (e) {}
+    return false;
+  }
+
+  function isAutoSyncToastText(msg) {
+    return /auto[- ]?sync|synced to|saved to vault|full report.*synced|automatically synced|sync saved|saved match/i.test(String(msg || ""));
+  }
+
+  function silenceToastFunctions() {
+    ["showAndroidToast", "showToast", "showOaToast"].forEach(function (fnName) {
+      if (typeof window[fnName] === "function" && !window[fnName]._jcV47Silent) {
+        var orig = window[fnName];
+        window[fnName] = function (msg) {
+          if (isAutoSyncToastText(msg)) return;
+          return orig.apply(this, arguments);
+        };
+        window[fnName]._jcV47Silent = true;
+      }
+    });
+  }
+
+  function hideAutoSyncDomToasts() {
+    try {
+      var nodes = document.querySelectorAll(".toast, .snackbar, [id*='toast'], [class*='toast'], [id*='sync-pill']");
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i], t = (el.textContent || "").trim();
+        if (t && t.length < 120 && isAutoSyncToastText(t)) el.classList.add("jc-v47-hide-toast");
+      }
+    } catch (e) {}
+  }
+
+  function wrapSaveCurrentMatchToVault() {
+    if (typeof window.saveCurrentMatchToVault !== "function" || window.saveCurrentMatchToVault._jcV47Gated) return;
+    var origSave = window.saveCurrentMatchToVault;
+    window.saveCurrentMatchToVault = function () {
+      var manual = Boolean(window._jcV47ManualSyncAllowed);
+      window._jcV47ManualSyncAllowed = false;
+      if (!manual && (!isMatchFinishedNow() || window._jcScanInProgress || !isAnalysisReallyDone())) return;
+      return origSave.apply(this, arguments);
+    };
+    window.saveCurrentMatchToVault._jcV47Gated = true;
+  }
+
+  document.addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+    if (!b) return;
+    var txt = (b.textContent || "").trim();
+    if (/^\W*Sync$/i.test(txt) || /Save Match|Save to Vault/i.test(txt)) window._jcV47ManualSyncAllowed = true;
+  }, true);
+
+  function detectLowRamClient() {
+    try {
+      var ua = navigator.userAgent || "";
+      var dm = Number(navigator.deviceMemory || 0);
+      var hc = Number(navigator.hardwareConcurrency || 0);
+      if (dm > 0 && dm <= 2) return true;
+      if (/Windows NT 6\.1/i.test(ua)) return true;
+      if (/Win32|WOW64/i.test(ua) && (hc > 0 && hc <= 2)) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function applyLowRamDefaultsIfNeeded(isLowRam) {
+    if (!isLowRam) return;
+    try {
+      window._jcLowRamPc = true;
+      var dSel = document.getElementById("report-depth-select");
+      if (dSel && !dSel.getAttribute("data-jc-v47-init")) {
+        dSel.setAttribute("data-jc-v47-init", "1");
+        if (dSel.querySelector('option[value="10"]')) dSel.value = "10";
+        else if (dSel.querySelector('option[value="8"]')) dSel.value = "8";
+      }
+      var eMode = document.getElementById("jc-deep-engine-mode");
+      if (eMode && !eMode.getAttribute("data-jc-v47-init")) {
+        eMode.setAttribute("data-jc-v47-init", "1");
+        if (eMode.querySelector('option[value="local_fast"]')) eMode.value = "local_fast";
+      }
+      var nnue = document.getElementById("setting-use-nnue");
+      if (nnue && !localStorage.getItem("jc_user_forced_nnue")) nnue.checked = false;
+    } catch (e) {}
+  }
+
+  if (typeof window.fetch === "function" && !window.fetch._jcV47EvalYield) {
+    var origF47 = window.fetch;
+    window.fetch = function (input, init) {
+      var u = (typeof input === "string") ? input : (input && input.url) || "";
+      if (window._jcLowRamPc && window._jcScanInProgress && /\/eval_position|\/api\/eval/i.test(u)) {
+        return Promise.resolve(new Response(JSON.stringify({ ok: false, deferred: true }), { status: 200, headers: { "Content-Type": "application/json" } }));
+      }
+      return origF47.apply(this, arguments);
+    };
+    window.fetch._jcV47EvalYield = true;
+  }
+
+  var _lastAutoPopupPgnSig = "";
+  function ensureGameOverPopupAppears() {
+    try {
+      if (document.body.classList.contains("jc-tactics-active") ||
+          document.body.classList.contains("jc-daily-mode") ||
+          document.body.classList.contains("jc-mygame-active") ||
+          window.gameMode === "archive" ||
+          window.__jcPgnWorkspaceActive) return;
+      var beOv = document.getElementById("jc-be-overlay");
+      if (beOv && beOv.style.display && beOv.style.display !== "none") return;
+      if (typeof game === "undefined" || !game || typeof game.game_over !== "function" || !game.game_over()) return;
+      if (!Array.isArray(window.gameHistory) || window.gameHistory.length < 2) return;
+
+      var sig = (game.pgn ? game.pgn() : "") || String(window.gameHistory.length);
+      if (sig === _lastAutoPopupPgnSig) return;
+      var gm = document.getElementById("game-modal");
+      if (gm && getComputedStyle(gm).display !== "none") { _lastAutoPopupPgnSig = sig; return; }
+      _lastAutoPopupPgnSig = sig;
+
+      var title = "Game Over", sub = "Match completed.";
+      if (game.in_checkmate && game.in_checkmate()) {
+        title = "Checkmate!";
+        var loser = game.turn();
+        var wName = (typeof getWhiteDisplayName === "function") ? getWhiteDisplayName() : "White";
+        var bName = (typeof getBlackDisplayName === "function") ? getBlackDisplayName() : "Black";
+        sub = ((loser === "w") ? bName : wName) + " won by checkmate.";
+      } else if (game.in_stalemate && game.in_stalemate()) {
+        title = "Stalemate"; sub = "Draw by stalemate.";
+      } else if (game.in_draw && game.in_draw()) {
+        title = "Draw"; sub = "Match ended in a draw.";
+      }
+      if (typeof window.showGameOverModal === "function") window.showGameOverModal(title, sub, "New Match");
+      else if (gm) gm.style.display = "flex";
+    } catch (e) {}
+  }
+
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("button, [role='button']") : null;
+    if (!btn || !document.body.classList.contains("jc-tactics-active")) return;
+    var lbl = ((btn.getAttribute("title") || "") + " " + (btn.getAttribute("aria-label") || "") + " " + (btn.textContent || "")).trim();
+    if (/^(?:⚙️?|⚙)\s*(?:Settings)?$/i.test(lbl) || /^Tactics Settings$/i.test(lbl)) {
+      var drawer = document.getElementById("jc-tac-settings-panel") || document.getElementById("jc-tac-settings");
+      if (drawer && getComputedStyle(drawer).display === "none") {
+        drawer.style.display = "block"; drawer.style.zIndex = "99990";
+      }
+    }
+  }, false);
+
+  function probeHwProfile() {
+    applyLowRamDefaultsIfNeeded(detectLowRamClient());
+    fetch("/api/jc_hw_profile").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (d && (d.tier === "low" || d.is_win32_low_ram)) applyLowRamDefaultsIfNeeded(true);
+    }).catch(function () {});
+  }
+
+  function tickV47() {
+    lockProfilePresetsAndSave();
+    silenceToastFunctions();
+    hideAutoSyncDomToasts();
+    wrapSaveCurrentMatchToVault();
+    ensureGameOverPopupAppears();
+  }
+
+  function bootV47() {
+    probeHwProfile();
+    tickV47();
+    setInterval(tickV47, 500);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV47);
+  else bootV47();
+  window.addEventListener("load", bootV47);
+})();
+</script>
+<!-- END_JC_V47_WIN7_MASTER_FIX -->
 </body>
 </html>

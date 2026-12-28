@@ -4115,7 +4115,7 @@ def _run_flask_server(port):
         logging.getLogger('waitress.queue').setLevel(logging.ERROR)
         logging.getLogger('waitress').setLevel(logging.ERROR)
         from waitress import serve
-        serve(app, host='127.0.0.1', port=port, threads=16, channel_timeout=120)
+        serve(app, host='127.0.0.1', port=port, threads=4, channel_timeout=120)
     except ImportError:
         app.run(host='127.0.0.1', port=port, debug=False, use_reloader=False)
 
@@ -5307,6 +5307,124 @@ def _jc_strict_or_smart_limit(depth_val, time_val, req_dict=None):
     min_t = 12.0 if d >= 19 else (8.0 if d >= 17 else (4.5 if d >= 15 else 2.5))
     return chess.engine.Limit(depth=d, time=max(t, min_t))
 # === END_JC_V33_DEPTH_TIME_HELPER ===
+
+
+# === JC_V47_WIN7_LOW_RAM_ENGINE_FIX ===
+def _jc_v47_is_win32_low_ram():
+    try:
+        if os.name == "nt" and _jc_total_ram_gb() <= 2.2:
+            return True
+    except Exception:
+        pass
+    try:
+        import struct as _st
+        if os.name == "nt" and _st.calcsize("P") == 4:
+            return True
+    except Exception:
+        pass
+    return False
+
+if _jc_v47_is_win32_low_ram():
+    PRESET_NAMES["sf15"] = "Stockfish 15.1 (Low-RAM 32-bit)"
+    if engine_state.get("preset") in ("sf19", "sf18", "sf17", "sf16", "") or not engine_state.get("user_manual_hw"):
+        engine_state["preset"] = "sf15"
+        engine_state["real_name"] = PRESET_NAMES["sf15"]
+        engine_state["threads"] = 1
+        engine_state["hash"] = 16
+        engine_state["use_nnue"] = False
+    try:
+        save_hw_config()
+    except Exception:
+        pass
+
+_JC_V47_ENGINE_PIDS = set()
+
+def _jc_v47_kill_pid(pid):
+    try:
+        pid = int(pid or 0)
+        if pid <= 0:
+            return
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            import signal as _sig
+            os.kill(pid, _sig.SIGKILL)
+    except Exception:
+        pass
+
+def _jc_v47_cleanup_all_engines():
+    try:
+        _e = globals().get("engine")
+        if _e is not None:
+            try:
+                _t = getattr(_e, "transport", None)
+                _p = getattr(_t, "get_pid", lambda: None)() if _t else None
+                if _p:
+                    _JC_V47_ENGINE_PIDS.add(int(_p))
+            except Exception:
+                pass
+            try:
+                _e.quit()
+            except Exception:
+                pass
+    except Exception:
+        pass
+    for _pid in list(_JC_V47_ENGINE_PIDS):
+        _jc_v47_kill_pid(_pid)
+    _JC_V47_ENGINE_PIDS.clear()
+
+import atexit as _jc_atexit_v47
+_jc_atexit_v47.register(_jc_v47_cleanup_all_engines)
+
+if "_popen_engine_proto" in globals() and not getattr(_popen_engine_proto, "_jc_v47_wrapped", False):
+    _orig_popen_v47 = _popen_engine_proto
+    def _popen_engine_proto(bin_path, mode):
+        _prev_pids = list(_JC_V47_ENGINE_PIDS)
+        eng_obj = _orig_popen_v47(bin_path, mode)
+        try:
+            _t = getattr(eng_obj, "transport", None)
+            _new_pid = getattr(_t, "get_pid", lambda: None)() if _t else None
+            if _new_pid:
+                _new_pid = int(_new_pid)
+                for _op in _prev_pids:
+                    if _op != _new_pid:
+                        _jc_v47_kill_pid(_op)
+                        _JC_V47_ENGINE_PIDS.discard(_op)
+                _JC_V47_ENGINE_PIDS.add(_new_pid)
+        except Exception:
+            pass
+        return eng_obj
+    _popen_engine_proto._jc_v47_wrapped = True
+
+def _jc_v47_register_hw_endpoint():
+    _a = globals().get("app")
+    if _a is None or getattr(_a, "_jc_v47_hw_route", False):
+        return
+    _a._jc_v47_hw_route = True
+    @_a.route("/api/jc_hw_profile", methods=["GET"])
+    def _jc_v47_hw_profile():
+        _mt, _mh, _tr = _jc_hw_caps()
+        _win32 = _jc_v47_is_win32_low_ram()
+        return jsonify({
+            "tier": "low" if _win32 else _tr,
+            "is_win32_low_ram": _win32,
+            "ram_gb": round(float(_jc_total_ram_gb()), 2),
+            "recommended_depth": 10 if (_win32 or _tr == "low") else (12 if _tr == "mid" else 14),
+            "recommended_engine_mode": "local_fast" if (_win32 or _tr == "low") else "cloud",
+            "max_threads": int(_mt),
+            "max_hash_mb": int(_mh),
+            "preset": engine_state.get("preset", "sf15" if _win32 else "sf19"),
+            "real_name": engine_state.get("real_name", "")
+        })
+
+try:
+    _jc_v47_register_hw_endpoint()
+except Exception:
+    pass
+# === END_JC_V47_WIN7_LOW_RAM_ENGINE_FIX ===
+
 
 if __name__ == '__main__':
     run_johnny_chess()
