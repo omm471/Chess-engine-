@@ -3832,7 +3832,7 @@ def list_engines():
         {"id": "sf17", "name": "Stockfish 17.1 (in-built NNUE)", "desc": "Tournament GM Strength", "path": DEFAULT_ENGINE_PATH, "proto": "UCI", "preset": "sf17"},
         {"id": "sf16", "name": "Stockfish 16 (Pro Universal)", "desc": "Balanced Grandmaster Engine", "path": DEFAULT_ENGINE_PATH, "proto": "UCI", "preset": "sf16"},
         {"id": "sf15", "name": "Stockfish 15 (Classical)", "desc": "Solid Positional Engine", "path": DEFAULT_ENGINE_PATH, "proto": "UCI", "preset": "sf15"},
-        {"id": "sf14", "name": "Stockfish 14 (Sharp)", "desc": "Fast Attacking Engine", "path": DEFAULT_ENGINE_PATH, "proto": "UCI", "preset": "sf14"}
+        {"id": "sf14", "name": ("Stockfish 15.1 (NNUE)" if os.name == "nt" else "Stockfish 19 (Next-Gen NNUE)"), "desc": "Fast Attacking Engine", "path": DEFAULT_ENGINE_PATH, "proto": "UCI", "preset": ("sf15" if os.name == "nt" else "sf19")}
     ]
     scan_paths = [ENGINES_DIR]
     if BUNDLED_ENGINES_DIR != ENGINES_DIR:

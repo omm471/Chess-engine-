@@ -122,21 +122,6 @@ PHASE_THEMES = {
 # Small helpers
 # --------------------------------------------------------------------------
 
-# === JC_V45_CLEAN_REVIEW_GUARD ===
-def _jc_v45_failed_recently(cur, puzzle_id, now_ts, window_sec=300):
-    if not puzzle_id:
-        return False
-    try:
-        row = cur.execute(
-            "SELECT MAX(created_at) FROM puzzle_telemetry WHERE puzzle_id=? AND solved=0",
-            (str(puzzle_id),),
-        ).fetchone()
-        if row and row[0] and (int(now_ts) - int(row[0])) <= int(window_sec):
-            return True
-    except Exception:
-        pass
-    return False
-# === END_JC_V45_CLEAN_REVIEW_GUARD ===
 
 def _now():
     return int(time.time())
@@ -1303,68 +1288,197 @@ def _register_game_blunder_routes(app):
             return jsonify({"ok": False, "error": "Missing id"}), 400
         return jsonify(mark_game_blunder_solved(int(bid)))
 
-# === JC_V45_REVIEW_WRAPPER ===
-if "record_puzzle_telemetry" in globals() and not getattr(record_puzzle_telemetry, "_jc_v45_wrapped", False):
-    _orig_record_puzzle_telemetry_v45 = record_puzzle_telemetry
 
-    def record_puzzle_telemetry(*args, **kwargs):
-        import inspect as _insp
-        sig = _insp.signature(_orig_record_puzzle_telemetry_v45)
-        bound = sig.bind_partial(*args, **kwargs)
-        ba = bound.arguments
-        pid = ba.get("puzzle_id") or kwargs.get("puzzle_id") or ""
-        solved = bool(ba.get("solved", kwargs.get("solved", False)))
-        hint_lvl = int(ba.get("hint_level", kwargs.get("hint_level", ba.get("hint_count", 0))) or 0)
-        had_mistake_flag = bool(kwargs.pop("had_mistake", False))
-        now_ts = _now()
+# === JC_V46_REVIEW_LOCK_HOOK ===
+def _jc_v46_ensure_fail_lock_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS review_fail_lock (
+            puzzle_id TEXT PRIMARY KEY,
+            failed_at INTEGER NOT NULL DEFAULT 0
+        )
+    """)
 
-        failed_same_attempt = False
-        if solved and pid:
+
+def _jc_v46_clear_fail_lock(pid):
+    if not pid:
+        return
+    try:
+        _init_brain()
+        with _LOCK:
+            c = _connect()
             try:
-                _init_brain()
-                _c0 = _connect()
-                try:
-                    failed_same_attempt = had_mistake_flag or (hint_lvl >= 3) or _jc_v45_failed_recently(_c0.cursor(), pid, now_ts, 300)
-                finally:
-                    _c0.close()
-            except Exception:
-                pass
+                _jc_v46_ensure_fail_lock_table(c)
+                c.execute("DELETE FROM review_fail_lock WHERE puzzle_id=?", (str(pid),))
+                c.commit()
+            finally:
+                c.close()
+    except Exception:
+        pass
 
-        res = _orig_record_puzzle_telemetry_v45(*args, **kwargs)
 
-        if solved and pid and failed_same_attempt:
-            try:
-                _init_brain()
-                with _LOCK:
-                    _c1 = _connect()
+def _jc_v46_mark_failed_and_due(pid, rating=1200, themes=""):
+    if not pid:
+        return None
+    now_ts = _now()
+    _init_brain()
+    with _LOCK:
+        c = _connect()
+        try:
+            _jc_v46_ensure_fail_lock_table(c)
+            cur = c.cursor()
+            cur.execute(
+                "INSERT OR REPLACE INTO review_fail_lock (puzzle_id, failed_at) VALUES (?, ?)",
+                (str(pid), now_ts),
+            )
+            row = cur.execute("SELECT puzzle_id FROM review_queue WHERE puzzle_id=?", (str(pid),)).fetchone()
+            if row:
+                cur.execute(
+                    "UPDATE review_queue SET next_due_ts=?, interval_sec=0, repetitions=0, reason='failed', last_review_ts=? WHERE puzzle_id=?",
+                    (now_ts, now_ts, str(pid)),
+                )
+            else:
+                r_int = int(rating or 1200)
+                th_str = ",".join(themes) if isinstance(themes, (list, tuple)) else str(themes or "")
+                cur.execute(
+                    "INSERT OR REPLACE INTO review_queue (puzzle_id, track, band, rating, themes, ease_factor, interval_sec, repetitions, next_due_ts, reason, created_at, last_review_ts) VALUES (?, ?, ?, ?, ?, 2.5, 0, 0, ?, 'failed', ?, ?)",
+                    (str(pid), track_for_rating(r_int), band_for_rating(r_int), r_int, th_str, now_ts, now_ts, now_ts),
+                )
+            c.commit()
+            return int(cur.execute("SELECT COUNT(*) FROM review_queue WHERE next_due_ts <= ?", (now_ts,)).fetchone()[0])
+        finally:
+            c.close()
+
+
+def _jc_v46_is_fail_locked(pid):
+    if not pid:
+        return False
+    try:
+        _init_brain()
+        c = _connect()
+        try:
+            _jc_v46_ensure_fail_lock_table(c)
+            row = c.execute("SELECT failed_at FROM review_fail_lock WHERE puzzle_id=?", (str(pid),)).fetchone()
+            if row and row[0]:
+                return (_now() - int(row[0])) <= 1800
+        finally:
+            c.close()
+    except Exception:
+        pass
+    return False
+
+
+def _jc_v46_due_count():
+    try:
+        _init_brain()
+        c = _connect()
+        try:
+            return int(c.execute("SELECT COUNT(*) FROM review_queue WHERE next_due_ts <= ?", (_now(),)).fetchone()[0])
+        finally:
+            c.close()
+    except Exception:
+        return None
+
+
+def _jc_v46_install_flask_hooks(app):
+    if getattr(app, "_jc_v46_review_hooks", False):
+        return
+    app._jc_v46_review_hooks = True
+
+    @app.after_request
+    def _jc_v46_puzzle_review_guard(response):
+        try:
+            if request is None or not response.is_json or response.status_code != 200:
+                return response
+            path = str(request.path or "")
+            if path not in ("/api/puzzles/next", "/api/puzzles/validate"):
+                return response
+            if get_play_mode() == "guest":
+                return response
+
+            payload = response.get_json(silent=True)
+            if not isinstance(payload, dict):
+                return response
+
+            if path == "/api/puzzles/next":
+                pz_obj = payload.get("puzzle") if isinstance(payload.get("puzzle"), dict) else payload
+                served_id = str(pz_obj.get("id") or pz_obj.get("puzzle_id") or "").strip()
+                if served_id:
+                    _jc_v46_clear_fail_lock(served_id)
+                return response
+
+            req_j = request.get_json(silent=True) or {}
+            pid = str(req_j.get("puzzle_id") or req_j.get("id") or payload.get("puzzle_id") or "").strip()
+            if not pid:
+                return response
+
+            hint_lvl = 0
+            for hk in ("hint_level", "hints_used", "hint_count", "hints"):
+                if req_j.get(hk) is not None:
                     try:
-                        cur1 = _c1.cursor()
-                        row1 = cur1.execute("SELECT puzzle_id FROM review_queue WHERE puzzle_id=?", (str(pid),)).fetchone()
-                        if row1:
-                            cur1.execute(
-                                "UPDATE review_queue SET next_due_ts=?, interval_sec=0, repetitions=0, reason='failed', last_review_ts=? WHERE puzzle_id=?",
-                                (now_ts, now_ts, str(pid)),
-                            )
-                        else:
-                            p_rat = int(ba.get("puzzle_rating", 1200) or 1200)
-                            th_raw = ba.get("themes", "")
-                            th_str = ",".join(th_raw) if isinstance(th_raw, (list, tuple)) else str(th_raw or "")
-                            cur1.execute(
-                                "INSERT OR REPLACE INTO review_queue (puzzle_id, track, band, rating, themes, ease_factor, interval_sec, repetitions, next_due_ts, reason, created_at, last_review_ts) VALUES (?, ?, ?, ?, ?, 2.5, 0, 0, ?, 'failed', ?, ?)",
-                                (str(pid), track_for_rating(p_rat), band_for_rating(p_rat), p_rat, th_str, now_ts, now_ts, now_ts),
-                            )
-                        _c1.commit()
-                        due_now = int(cur1.execute("SELECT COUNT(*) FROM review_queue WHERE next_due_ts <= ?", (now_ts,)).fetchone()[0])
-                        if isinstance(res, dict):
-                            res["due_reviews_count"] = due_now
-                            res["review_event"] = "requeued"
-                            res["stays_in_review"] = True
-                    finally:
-                        _c1.close()
-            except Exception:
-                pass
-        return res
+                        hint_lvl = max(hint_lvl, int(req_j.get(hk) or 0))
+                    except Exception:
+                        pass
+            had_mistake_req = bool(req_j.get("had_mistake") or int(req_j.get("wrong_moves") or 0) > 0)
+            p_rating = req_j.get("puzzle_rating") or req_j.get("rating") or payload.get("rating") or 1200
+            p_themes = req_j.get("themes") or req_j.get("theme") or payload.get("themes") or ""
 
-    record_puzzle_telemetry._jc_v45_wrapped = True
-# === END_JC_V45_REVIEW_WRAPPER ===
+            tel = payload.get("telemetry") if isinstance(payload.get("telemetry"), dict) else None
+            t_dict = tel if tel is not None else payload
+
+            is_wrong = (
+                (payload.get("correct") is False) or
+                (payload.get("valid") is False) or
+                (payload.get("move_correct") is False) or
+                (payload.get("is_correct") is False) or
+                (str(payload.get("status") or "").lower() in ("wrong", "incorrect", "failed")) or
+                (t_dict.get("solved") is False)
+            )
+            is_completed = bool(
+                payload.get("solved") or
+                payload.get("completed") or
+                payload.get("puzzle_solved") or
+                payload.get("is_complete") or
+                payload.get("done") or
+                (str(payload.get("status") or "").lower() in ("solved", "completed")) or
+                (t_dict.get("solved") is True)
+            )
+
+            modified = False
+            if is_wrong:
+                due_now = _jc_v46_mark_failed_and_due(pid, rating=p_rating, themes=p_themes)
+                if due_now is not None:
+                    payload["due_reviews_count"] = due_now
+                    if tel is not None:
+                        tel["due_reviews_count"] = due_now
+                    modified = True
+            elif is_completed:
+                dirty_solve = had_mistake_req or (hint_lvl >= 3) or _jc_v46_is_fail_locked(pid)
+                if dirty_solve:
+                    due_now = _jc_v46_mark_failed_and_due(pid, rating=p_rating, themes=p_themes)
+                    if due_now is not None:
+                        payload["due_reviews_count"] = due_now
+                        payload["stays_in_review"] = True
+                        if tel is not None:
+                            tel["due_reviews_count"] = due_now
+                            tel["review_event"] = "requeued"
+                            tel["stays_in_review"] = True
+                        else:
+                            payload["review_event"] = "requeued"
+                        modified = True
+                else:
+                    due_now = _jc_v46_due_count()
+                    if due_now is not None:
+                        payload["due_reviews_count"] = due_now
+                        if tel is not None:
+                            tel["due_reviews_count"] = due_now
+                        modified = True
+
+            if modified:
+                new_resp = jsonify(payload)
+                new_resp.status_code = response.status_code
+                return new_resp
+        except Exception:
+            pass
+        return response
+# === END_JC_V46_REVIEW_LOCK_HOOK ===
 

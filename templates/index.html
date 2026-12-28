@@ -2214,7 +2214,7 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis55"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=v45r1"></script>
+    <script src="/static/mod_native_tactics.js?v=v46r1"></script>
     <script src="/static/mod_move_timing.js?v=15"></script>
 
 <!-- JOHNNY_V3_RESTORED_UI_ADDON -->
@@ -13880,5 +13880,140 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V45_BOARD_EDITOR_TOP_CLOSE -->
+
+<!-- JC_V46_ENGINE_LABEL_AND_MISTAKE_SYNC -->
+<script id="jc-v46-js">
+(function () {
+  var _cachedShortEngine = "";
+
+  function extractShortEngineName(fullText) {
+    var s = String(fullText || "").trim();
+    if (!s) return "";
+    var m = s.match(/Stockfish\s*\d+(?:\.\d+)?/i);
+    if (m) return m[0].replace(/\s+/g, " ");
+    var m2 = s.match(/Fairy[- ]?Stockfish/i);
+    if (m2) return "Fairy-Stockfish";
+    return "";
+  }
+
+  function detectActiveEngineShortName() {
+    try {
+      var sm = document.getElementById("settings-modal") || document.body;
+      var nodes = sm.querySelectorAll("div, span, p, strong, b");
+      for (var i = 0; i < nodes.length; i++) {
+        var t = (nodes[i].textContent || "").trim();
+        if (/^Active Engine:/i.test(t) && t.length < 120) {
+          var sh = extractShortEngineName(t);
+          if (sh) return sh;
+        }
+      }
+      var cards = sm.querySelectorAll("div, button");
+      for (var j = 0; j < cards.length; j++) {
+        var ct = (cards[j].textContent || "").trim();
+        if (ct.length < 120 && /\bACTIVE\b/.test(ct) && /Stockfish/i.test(ct)) {
+          var sh2 = extractShortEngineName(ct);
+          if (sh2) return sh2;
+        }
+      }
+    } catch (e) {}
+    return _cachedShortEngine;
+  }
+
+  function syncTopEngineHeaderPill() {
+    var engName = detectActiveEngineShortName();
+    if (!engName) return;
+    _cachedShortEngine = engName;
+    try {
+      var hdr = document.querySelector(".top-header-row, header") || document.body;
+      var els = hdr.querySelectorAll("div, span, button");
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (el.children.length > 0) continue;
+        var txt = (el.textContent || "").trim();
+        if (/^Stockfish\s*\d+(?:\.\d+)?\s*[•·|-]\s*\d+C/i.test(txt)) {
+          var updated = txt.replace(/^Stockfish\s*\d+(?:\.\d+)?/i, engName);
+          if (updated !== txt) el.textContent = updated;
+        }
+      }
+    } catch (e) {}
+  }
+
+  function probeBackendEngineName() {
+    ["/api/engine/status", "/api/engines", "/engine_status"].forEach(function (ep) {
+      fetch(ep).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+        if (!d) return;
+        var cand = d.active_name || d.engine_name || d.label || d.name || (d.active && (d.active.label || d.active.name)) || "";
+        var sh = extractShortEngineName(cand);
+        if (sh) {
+          _cachedShortEngine = sh;
+          syncTopEngineHeaderPill();
+        }
+      }).catch(function () {});
+    });
+  }
+
+  var _failedPuzzleIds = {};
+
+  if (typeof window.fetch === "function" && !window.fetch._jcV46MistakeWrap) {
+    var _origFetch46 = window.fetch;
+    window.fetch = function (input, init) {
+      var url = (typeof input === "string") ? input : (input && input.url) || "";
+      var newInit = init;
+
+      try {
+        if (/\/api\/puzzles\/validate/.test(url) && init && typeof init.body === "string" && init.body.trim().charCodeAt(0) === 123) {
+          var bodyObj = JSON.parse(init.body);
+          var pid = String(bodyObj.puzzle_id || bodyObj.id || (window.activePuzzle && window.activePuzzle.id) || "");
+          if (pid && _failedPuzzleIds[pid]) {
+            bodyObj.had_mistake = true;
+            newInit = Object.assign({}, init, { body: JSON.stringify(bodyObj) });
+          }
+        }
+      } catch (e) {}
+
+      var prom = _origFetch46.call(this, input, newInit);
+
+      if (/\/api\/puzzles\/next/.test(url)) {
+        prom.then(function (resp) {
+          try {
+            resp.clone().json().then(function (d) {
+              var pz = (d && d.puzzle) || d;
+              var sid = String((pz && (pz.id || pz.puzzle_id)) || "");
+              if (sid) delete _failedPuzzleIds[sid];
+            }).catch(function () {});
+          } catch (e) {}
+        }).catch(function () {});
+      } else if (/\/api\/puzzles\/validate/.test(url)) {
+        prom.then(function (resp) {
+          try {
+            resp.clone().json().then(function (d) {
+              if (!d) return;
+              var t = d.telemetry || d;
+              var pid2 = String(d.puzzle_id || (window.activePuzzle && window.activePuzzle.id) || "");
+              var wrongNow = (d.correct === false || d.valid === false || d.move_correct === false || t.solved === false);
+              if (wrongNow && pid2) _failedPuzzleIds[pid2] = Date.now();
+              if (typeof t.due_reviews_count === "number" && typeof window.jcSyncReviewsDueBadges === "function") {
+                window.jcSyncReviewsDueBadges(t.due_reviews_count);
+              }
+            }).catch(function () {});
+          } catch (e) {}
+        }).catch(function () {});
+      }
+      return prom;
+    };
+    window.fetch._jcV46MistakeWrap = true;
+  }
+
+  function bootV46() {
+    probeBackendEngineName();
+    syncTopEngineHeaderPill();
+    setInterval(syncTopEngineHeaderPill, 700);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV46);
+  else bootV46();
+  window.addEventListener("load", bootV46);
+})();
+</script>
+<!-- END_JC_V46_ENGINE_LABEL_AND_MISTAKE_SYNC -->
 </body>
 </html>
