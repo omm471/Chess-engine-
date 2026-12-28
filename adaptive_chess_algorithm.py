@@ -47,7 +47,7 @@ PROVISIONAL_RD = 95.0
 HINT_SCORES = {0: 1.0, 1: 0.65, 2: 0.35}  # hint 3 => unrated
 
 REVIEW_LADDER = [600, 86400, 259200, 604800, 1814400]  # 10m, 1d, 3d, 7d, 21d -> mastered
-FIRST_INTERVAL = {"failed": 600, "hint3": 600, "hint2": 3600, "slow_solve": 7200}
+FIRST_INTERVAL = {"failed": 0, "hint3": 0, "hint2": 60, "slow_solve": 300}
 SLOW_FACTOR = 1.8
 
 SESSION_GAP_SEC = 7200

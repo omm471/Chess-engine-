@@ -2214,7 +2214,7 @@
 
     <script src="/static/chessis_bot_ui.js?v=chessis55"></script>
     <script src="/static/mod_piece_motion.js?v=73"></script>
-    <script src="/static/mod_native_tactics.js?v=1215"></script>
+    <script src="/static/mod_native_tactics.js?v=v43r1"></script>
     <script src="/static/mod_move_timing.js?v=15"></script>
 
 <!-- JOHNNY_V3_RESTORED_UI_ADDON -->
@@ -5658,7 +5658,7 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 <!-- END_JOHNNY_HEADER_HW_SYNC -->
 <!-- JOHNNY_BOARD_EDITOR_HOOK -->
 <link rel="stylesheet" href="/static/board_editor.css?v=7">
-<script src="/static/board_editor.js?v=7"></script>
+<script src="/static/board_editor.js?v=v43r1"></script>
 <!-- END_JOHNNY_BOARD_EDITOR_HOOK -->
 <!-- JOHNNY_MAIN_EVAL_BAR_TOGGLE_HOOK -->
 <style>
@@ -8147,9 +8147,9 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
     var dr = p2.row - p1.row;
     var isKnight = (Math.abs(dc) === 2 && Math.abs(dr) === 1) || (Math.abs(dc) === 1 && Math.abs(dr) === 2);
 
-    var headLen = 13.5;
-    var headHalfW = 9.5;
-    var shaftW = 6.8;
+    var headLen = 11.4;
+    var headHalfW = 8.0;
+    var shaftW = 5.2;
 
     function addArrowHead(tipX, tipY, ux, uy) {
       var bx = tipX - ux * headLen;
@@ -8304,9 +8304,11 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
   function restoreRealBoard() {
     stopAutoPlay();
     curStepIdx = -1;
-    if (previewBackup && typeof gameHistory !== "undefined" && gameHistory[previewBackup.idx]) {
-      gameHistory[previewBackup.idx].fen = previewBackup.fen;
-      gameHistory[previewBackup.idx].move = previewBackup.move;
+    if (previewBackup) {
+      if (previewBackup.idx >= 0 && typeof gameHistory !== "undefined" && gameHistory[previewBackup.idx]) {
+        gameHistory[previewBackup.idx].fen = previewBackup.fen;
+        gameHistory[previewBackup.idx].move = previewBackup.move;
+      }
       try { if (typeof game !== "undefined" && game && game.load) game.load(previewBackup.boardFen); } catch (e) {}
       previewBackup = null;
       try { if (typeof board !== "undefined" && board && typeof board.position === "function" && typeof game !== "undefined" && game && game.fen) board.position(game.fen(), false); } catch (e) {}
@@ -8738,6 +8740,58 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
       else rt.textContent = t.key_takeaway;
     }
   }
+
+
+  /* JC_V43_EXPOSE_RICH_COACH */
+  window.jcExplainMoveWithRichCoach = function (fenBefore, moveUci, opts) {
+    if (!fenBefore || !moveUci || moveUci.length < 4) return;
+    restoreRealBoard();
+    var o = opts || {};
+    var curFen = (typeof game !== "undefined" && game && game.fen) ? game.fen() : fenBefore;
+    var hIdx = (typeof historyIndex === "number" && Array.isArray(window.gameHistory) && window.gameHistory[historyIndex]) ? historyIndex : -1;
+    previewBackup = {
+      idx: hIdx,
+      fen: hIdx >= 0 ? window.gameHistory[hIdx].fen : curFen,
+      move: hIdx >= 0 ? window.gameHistory[hIdx].move : null,
+      boardFen: curFen
+    };
+    open = true; data = null;
+    curStepsList = []; curStepIdx = -1;
+    box.classList.remove("jc-jcx-peek", "jc-jcx-tall");
+    setFocusMode(true);
+    var id = ++req, x = new XMLHttpRequest();
+    render("Coach is analyzing the puzzle & preparing full walkthrough...");
+    x.open("POST", "/api/coach/explain_why");
+    x.setRequestHeader("Content-Type", "application/json");
+    x.onload = function () {
+      if (id !== req || !open) return;
+      var r;
+      try { r = JSON.parse(x.responseText); } catch (e) { r = { error: "Server error." }; }
+      if (r && r.ok) {
+        data = r;
+        render(null);
+        stopAutoPlay();
+        pendingAutoTimeout = setTimeout(function () {
+          pendingAutoTimeout = null;
+          if (!open || data !== r) return;
+          if (data.best_steps && data.best_steps.length >= 1) {
+            startVisualAutoPlay(data.best_steps, false, "best", 0);
+          } else if (data.played_steps && data.played_steps.length >= 1) {
+            startVisualAutoPlay(data.played_steps, true, "played", 0);
+          }
+        }, 280);
+      } else {
+        render((r && r.error) || "Could not analyze puzzle move.");
+      }
+    };
+    x.onerror = function () { if (id === req && open) render("Server is not reachable."); };
+    x.send(JSON.stringify({
+      fen: fenBefore,
+      uci: moveUci,
+      history_ucis: o.history_ucis || [],
+      report_class: String(o.report_class || "brilliant")
+    }));
+  };
 
   function explain() {
     restoreRealBoard();
@@ -13067,5 +13121,501 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V42_SQUARE_AVATARS_AND_CHESSCOM_PAWNS -->
+
+<!-- JC_V43_PUZZLE_COACH_ARCHIVE_AND_SLEEK_HINT -->
+<style id="jc-v43-css">
+  .jc-v43-arch-card {
+    background: #171614; border: 1px solid #35322c; border-radius: 12px;
+    padding: 12px; margin: 0 0 12px 0; text-align: left; color: #eceae4;
+  }
+  .jc-v43-arch-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 9px;
+  }
+  .jc-v43-arch-title { font-size: 14px; font-weight: 900; color: #fff; display: flex; align-items: center; gap: 6px; }
+  .jc-v43-arch-sub { font-size: 11px; color: #a7a39b; font-weight: 700; margin-top: 2px; }
+  .jc-v43-add-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 10px; }
+  .jc-v43-add-btn {
+    border-radius: 8px; padding: 8px 6px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+    border: 1px solid #45413a; background: #262420; color: #f2f0ea; text-align: center;
+  }
+  .jc-v43-add-btn.all { background: #182b33; border-color: #29939e; color: #92f2fa; }
+  .jc-v43-add-btn:disabled { opacity: 0.52; cursor: wait; }
+  .jc-v43-prog-wrap {
+    display: none; background: #111; border: 1px solid #2c4a49; border-radius: 8px;
+    padding: 7px 9px; margin-bottom: 9px; font-size: 11px; color: #8ff7f1; font-weight: 700;
+  }
+  .jc-v43-prog-track { height: 5px; background: #252420; border-radius: 99px; overflow: hidden; margin-top: 5px; }
+  .jc-v43-prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #1baca6, #81b64c); transition: width 0.25s ease; }
+  .jc-v43-chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+  .jc-v43-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+    background: #25231f; border: 1.5px solid #434039; color: #cfccc4;
+  }
+  .jc-v43-chip.on { background: #26391c; border-color: #81b64c; color: #d6faae; }
+  .jc-v43-chip.fav-on { background: #3b2f14; border-color: #f0c15c; color: #ffe7a6; }
+  .jc-v43-start-btn {
+    width: 100%; padding: 10px 12px; border-radius: 9px; border: 0; cursor: pointer;
+    background: linear-gradient(180deg, #8bc452, #73a83f); color: #10160b;
+    font-size: 13.5px; font-weight: 900; box-shadow: 0 3px 0 #4f7829;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .jc-v43-start-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+  .jc-v43-coach-btn {
+    background: linear-gradient(180deg, #1ea8a2, #14827d) !important;
+    border: 1px solid #48e5de !important; color: #ffffff !important;
+    font-weight: 900 !important; border-radius: 8px !important;
+    padding: 9px 10px !important; cursor: pointer;
+  }
+  .jc-v43-fav-btn {
+    background: #2b2924; border: 1px solid #524d42; color: #b8b2a6;
+    height: 28px; padding: 0 9px; border-radius: 6px; font-size: 13px; font-weight: 900; cursor: pointer;
+  }
+  .jc-v43-fav-btn.is-fav { background: #3f3212; border-color: #f0c15c; color: #ffd66b; }
+</style>
+<script id="jc-v43-js">
+(function () {
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  window.jcDrawSleekThinArrow = function (fromSq, toSq, color, targetSvgId) {
+    if (!fromSq || !toSq || fromSq.length < 2 || toSq.length < 2) return;
+    var svg = document.getElementById(targetSvgId || "arrow-overlay");
+    if (!svg) return;
+    svg.innerHTML = "";
+    var col = color || "rgba(255, 170, 0, 0.90)";
+    var orient = (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation === "b") ? "b" : "w";
+
+    function sqPt(sq) {
+      var board = document.getElementById("board");
+      if (board) {
+        var cell = board.querySelector('[data-square="' + sq + '"]');
+        if (cell) {
+          var br = board.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+          if (br.width > 10 && cr.width > 2) {
+            var c0 = Math.round(((cr.left - br.left) / br.width) * 8);
+            var r0 = Math.round(((cr.top - br.top) / br.height) * 8);
+            if (c0 >= 0 && c0 <= 7 && r0 >= 0 && r0 <= 7) return { col: c0, row: r0, x: c0 * 40 + 20, y: r0 * 40 + 20 };
+          }
+        }
+      }
+      var f = sq.charCodeAt(0) - 97, r = parseInt(sq.charAt(1), 10) - 1;
+      var col1 = (orient === "w") ? f : (7 - f);
+      var row1 = (orient === "w") ? (7 - r) : r;
+      return { col: col1, row: row1, x: col1 * 40 + 20, y: row1 * 40 + 20 };
+    }
+
+    var p1 = sqPt(fromSq.toLowerCase()), p2 = sqPt(toSq.toLowerCase());
+    if (!p1 || !p2 || (p1.col === p2.col && p1.row === p2.row)) return;
+
+    var g = document.createElementNS(SVG_NS, "g");
+    g.setAttribute("opacity", "0.92");
+    var dc = p2.col - p1.col, dr = p2.row - p1.row;
+    var isKnight = (Math.abs(dc) === 2 && Math.abs(dr) === 1) || (Math.abs(dc) === 1 && Math.abs(dr) === 2);
+    var shaftW = 5.2, headLen = 11.2, headHalfW = 7.8;
+
+    function addHead(tipX, tipY, ux, uy) {
+      var bx = tipX - ux * headLen, by = tipY - uy * headLen;
+      var px = -uy * headHalfW, py = ux * headHalfW;
+      var poly = document.createElementNS(SVG_NS, "polygon");
+      poly.setAttribute("points",
+        tipX.toFixed(1) + "," + tipY.toFixed(1) + " " +
+        (bx + px).toFixed(1) + "," + (by + py).toFixed(1) + " " +
+        (bx - px).toFixed(1) + "," + (by - py).toFixed(1)
+      );
+      poly.setAttribute("fill", col);
+      g.appendChild(poly);
+      return { bx: bx, by: by };
+    }
+
+    if (isKnight) {
+      var bendX = (Math.abs(dc) === 2) ? p2.x : p1.x;
+      var bendY = (Math.abs(dc) === 2) ? p1.y : p2.y;
+      var l1 = Math.sqrt((bendX - p1.x) * (bendX - p1.x) + (bendY - p1.y) * (bendY - p1.y)) || 1;
+      var u1x = (bendX - p1.x) / l1, u1y = (bendY - p1.y) / l1;
+      var l2 = Math.sqrt((p2.x - bendX) * (p2.x - bendX) + (p2.y - bendY) * (p2.y - bendY)) || 1;
+      var u2x = (p2.x - bendX) / l2, u2y = (p2.y - bendY) / l2;
+      var startX = p1.x + u1x * 8.5, startY = p1.y + u1y * 8.5;
+      var tipX = p2.x - u2x * 3.5, tipY = p2.y - u2y * 3.5;
+      var base = addHead(tipX, tipY, u2x, u2y);
+      var rad = 9.5;
+      var path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d",
+        "M " + startX.toFixed(1) + " " + startY.toFixed(1) +
+        " L " + (bendX - u1x * rad).toFixed(1) + " " + (bendY - u1y * rad).toFixed(1) +
+        " Q " + bendX.toFixed(1) + " " + bendY.toFixed(1) + " " + (bendX + u2x * rad).toFixed(1) + " " + (bendY + u2y * rad).toFixed(1) +
+        " L " + (base.bx + u2x * 1.3).toFixed(1) + " " + (base.by + u2y * 1.3).toFixed(1)
+      );
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", col);
+      path.setAttribute("stroke-width", String(shaftW));
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      g.insertBefore(path, g.firstChild);
+    } else {
+      var dx = p2.x - p1.x, dy = p2.y - p1.y;
+      var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      var ux = dx / dist, uy = dy / dist;
+      var sx = p1.x + ux * 8.5, sy = p1.y + uy * 8.5;
+      var tx = p2.x - ux * 3.6, ty = p2.y - uy * 3.6;
+      var b2 = addHead(tx, ty, ux, uy);
+      var ln = document.createElementNS(SVG_NS, "line");
+      ln.setAttribute("x1", sx.toFixed(1));
+      ln.setAttribute("y1", sy.toFixed(1));
+      ln.setAttribute("x2", (b2.bx + ux * 1.3).toFixed(1));
+      ln.setAttribute("y2", (b2.by + uy * 1.3).toFixed(1));
+      ln.setAttribute("stroke", col);
+      ln.setAttribute("stroke-width", String(shaftW));
+      ln.setAttribute("stroke-linecap", "round");
+      g.insertBefore(ln, g.firstChild);
+    }
+    svg.appendChild(g);
+  };
+
+  window.jcSyncReviewsDueBadges = function (dueCount) {
+    if (typeof dueCount !== "number" || isNaN(dueCount)) return;
+    var label = "\ud83d\udd01 " + dueCount + " review" + (dueCount === 1 ? "" : "s") + " due";
+    document.querySelectorAll(".j-chip.due").forEach(function (el) { el.textContent = label; });
+  };
+
+  if (typeof window.fetch === "function" && !window.fetch._jcV43DueHook) {
+    var origFetch = window.fetch;
+    window.fetch = function (input, init) {
+      var url = (typeof input === "string") ? input : (input && input.url) || "";
+      var p = origFetch.apply(this, arguments);
+      if (/\/api\/puzzles\/validate/.test(url)) {
+        p.then(function (resp) {
+          try {
+            resp.clone().json().then(function (d) {
+              if (!d) return;
+              var t = d.telemetry || d;
+              if (typeof t.due_reviews_count === "number") {
+                window.jcSyncReviewsDueBadges(t.due_reviews_count);
+              } else {
+                origFetch("/api/puzzles/progress").then(function (r2) { return r2.json(); }).then(function (p2) {
+                  if (p2 && typeof p2.due_reviews_count === "number") window.jcSyncReviewsDueBadges(p2.due_reviews_count);
+                }).catch(function () {});
+              }
+            }).catch(function () {});
+          } catch (e) {}
+        }).catch(function () {});
+      }
+      return p;
+    };
+    window.fetch._jcV43DueHook = true;
+  }
+
+  function extractActivePuzzleKeyMove() {
+    var pz = window.activePuzzle;
+    if (pz) {
+      if (pz.fen && pz.bestUci && pz.bestUci.length >= 4) {
+        return { fen: pz.fen, uci: pz.bestUci, cls: pz.category || "brilliant" };
+      }
+      if (pz.fenAfterSetup && Array.isArray(pz.solution) && pz.solution.length > 0) {
+        return { fen: pz.fenAfterSetup, uci: pz.solution[0], cls: "brilliant" };
+      }
+      if (pz.fen_after_setup && Array.isArray(pz.moves) && pz.moves.length > 0) {
+        return { fen: pz.fen_after_setup, uci: pz.moves[0], cls: "brilliant" };
+      }
+    }
+    if (Array.isArray(window.gameHistory) && window.gameHistory.length >= 2) {
+      var pick = window.gameHistory[1];
+      if (!pick || !pick.moveObj) pick = window.gameHistory[window.gameHistory.length - 1];
+      if (pick && pick.moveObj) {
+        var m = pick.moveObj;
+        var prev = window.gameHistory[0];
+        var fenB = m.before || (prev && prev.fen) || "";
+        var uci = (m.from || "") + (m.to || "") + (m.promotion || "");
+        if (fenB && uci.length >= 4) return { fen: fenB, uci: uci, cls: "brilliant" };
+      }
+    }
+    return null;
+  }
+
+  window.jcOpenPuzzleRichExplainWhy = function () {
+    var info = extractActivePuzzleKeyMove();
+    if (!info) {
+      if (typeof showAndroidToast === "function") showAndroidToast("No puzzle move found to explain.");
+      return;
+    }
+    var sp = document.getElementById("jc-solved-popup");
+    if (sp) sp.style.display = "none";
+    if (typeof window.jcExplainMoveWithRichCoach === "function") {
+      window.jcExplainMoveWithRichCoach(info.fen, info.uci, { report_class: info.cls });
+    }
+  };
+
+  function enhanceTacticsSolvedPopupWithRichCoach() {
+    var sp = document.getElementById("jc-solved-popup");
+    if (!sp || document.getElementById("jc-v43-solved-explain-btn")) return;
+    var btns = sp.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      if (/Analyze Position/i.test(btns[i].textContent || "")) {
+        var grid = btns[i].parentNode;
+        if (!grid) break;
+        var exBtn = document.createElement("button");
+        exBtn.type = "button";
+        exBtn.id = "jc-v43-solved-explain-btn";
+        exBtn.className = "jc-tac-btn jc-v43-coach-btn";
+        exBtn.style.gridColumn = "span 2";
+        exBtn.innerHTML = "&#129504; Explain Why (Coach EN / Hinglish)";
+        exBtn.onclick = function () { window.jcOpenPuzzleRichExplainWhy(); };
+        grid.insertBefore(exBtn, btns[i]);
+        break;
+      }
+    }
+  }
+
+  var archState = {
+    tactical: true,
+    one_solution: true,
+    status: "todo",
+    overview: null,
+    filteredTotal: 0,
+    scanning: false
+  };
+
+  function buildFilteredUrl() {
+    return "/api/puzzles/my_game_puzzles/filtered?tactical=" + (archState.tactical ? "1" : "0") +
+           "&one_solution=" + (archState.one_solution ? "1" : "0") +
+           "&status=" + encodeURIComponent(archState.status) + "&limit=80";
+  }
+
+  function renderArchiveHubCard(host) {
+    if (!host) return;
+    var card = document.getElementById("jc-v43-arch-card");
+    if (!card) {
+      card = document.createElement("div");
+      card.id = "jc-v43-arch-card";
+      card.className = "jc-v43-arch-card";
+      host.insertBefore(card, host.firstChild);
+    }
+
+    var ov = archState.overview || {
+      total_puzzles: 0, todo_count: 0, solved_count: 0, favourites_count: 0,
+      archive_games_total: 0, archive_games_scanned: 0, archive_games_remaining: 0
+    };
+    var rem = ov.archive_games_remaining || 0;
+    var cntLabel = archState.filteredTotal;
+
+    card.innerHTML =
+      '<div class="jc-v43-arch-top">' +
+        '<div>' +
+          '<div class="jc-v43-arch-title">&#9876;&#65039; Archive &amp; My Games Puzzles</div>' +
+          '<div class="jc-v43-arch-sub">' + ov.total_puzzles + ' Puzzles \u2022 ' + ov.archive_games_scanned + '/' + ov.archive_games_total + ' Archive Games scanned' + (rem > 0 ? (' (' + rem + ' new)') : ' (All synced)') + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="jc-v43-add-row">' +
+        '<button type="button" class="jc-v43-add-btn" id="jc-v43-add10-btn"' + (archState.scanning || rem === 0 ? ' disabled' : '') + '>+ Add 10 New Games</button>' +
+        '<button type="button" class="jc-v43-add-btn all" id="jc-v43-addall-btn"' + (archState.scanning || rem === 0 ? ' disabled' : '') + '>+ Add All (' + rem + ') Games</button>' +
+      '</div>' +
+      '<div class="jc-v43-prog-wrap" id="jc-v43-prog-wrap">' +
+        '<div id="jc-v43-prog-txt">Scanning archive games...</div>' +
+        '<div class="jc-v43-prog-track"><div class="jc-v43-prog-fill" id="jc-v43-prog-fill"></div></div>' +
+      '</div>' +
+      '<div class="jc-v43-chip-row">' +
+        '<button type="button" class="jc-v43-chip' + (archState.tactical ? ' on' : '') + '" data-v43-f="tactical">' + (archState.tactical ? '&#10003; ' : '') + 'Tactical</button>' +
+        '<button type="button" class="jc-v43-chip' + (archState.one_solution ? ' on' : '') + '" data-v43-f="one_solution">' + (archState.one_solution ? '&#10003; ' : '') + 'One solution</button>' +
+        '<button type="button" class="jc-v43-chip' + (archState.status === 'todo' ? ' on' : '') + '" data-v43-s="todo">To do (' + ov.todo_count + ')</button>' +
+        '<button type="button" class="jc-v43-chip' + (archState.status === 'solved' ? ' on' : '') + '" data-v43-s="solved">Solved (' + ov.solved_count + ')</button>' +
+        '<button type="button" class="jc-v43-chip' + (archState.status === 'favourites' ? ' fav-on' : '') + '" data-v43-s="favourites">&#9733; Favourites (' + ov.favourites_count + ')</button>' +
+      '</div>' +
+      '<button type="button" class="jc-v43-start-btn" id="jc-v43-start-btn"' + (cntLabel <= 0 ? ' disabled' : '') + '>' +
+        '&#9654; Start solving (' + cntLabel + ' puzzle' + (cntLabel === 1 ? '' : 's') + ')' +
+      '</button>';
+
+    var b10 = document.getElementById("jc-v43-add10-btn");
+    var bAll = document.getElementById("jc-v43-addall-btn");
+    var bStart = document.getElementById("jc-v43-start-btn");
+    if (b10) b10.onclick = function () { runArchiveScan(10, false); };
+    if (bAll) bAll.onclick = function () { runArchiveScan(5, true); };
+    if (bStart) bStart.onclick = function () { launchFilteredArchiveQueue(); };
+
+    card.querySelectorAll("[data-v43-f]").forEach(function (btn) {
+      btn.onclick = function () {
+        var k = btn.getAttribute("data-v43-f");
+        archState[k] = !archState[k];
+        refreshArchiveHubData(host);
+      };
+    });
+    card.querySelectorAll("[data-v43-s]").forEach(function (btn) {
+      btn.onclick = function () {
+        var st = btn.getAttribute("data-v43-s");
+        archState.status = (archState.status === st) ? "all" : st;
+        refreshArchiveHubData(host);
+      };
+    });
+  }
+
+  function refreshArchiveHubData(host) {
+    fetch(buildFilteredUrl())
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) return;
+        archState.overview = d.overview || archState.overview;
+        archState.filteredTotal = d.total || 0;
+        renderArchiveHubCard(host);
+      })
+      .catch(function () {});
+  }
+
+  function runArchiveScan(batchSize, scanAll) {
+    if (archState.scanning) return;
+    archState.scanning = true;
+    var host = document.getElementById("jc-v43-arch-card") && document.getElementById("jc-v43-arch-card").parentNode;
+    var totalAdded = 0, totalGames = 0;
+
+    function showProg(msg, pct) {
+      var pw = document.getElementById("jc-v43-prog-wrap");
+      var pt = document.getElementById("jc-v43-prog-txt");
+      var pf = document.getElementById("jc-v43-prog-fill");
+      if (pw) pw.style.display = "block";
+      if (pt) pt.textContent = msg;
+      if (pf) pf.style.width = Math.max(5, Math.min(100, pct || 15)) + "%";
+    }
+
+    function nextBatch() {
+      showProg("Scanning archive games... (" + totalGames + " done, +" + totalAdded + " puzzles)", 20);
+      fetch("/api/puzzles/archive/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limit: batchSize })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || !d.ok) {
+            archState.scanning = false;
+            showProg("Scan stopped: " + ((d && d.error) || "Engine busy"), 100);
+            return;
+          }
+          totalGames += (d.games_processed || 0);
+          totalAdded += (d.puzzles_added || 0);
+          archState.overview = d;
+          var tot = Math.max(1, d.archive_games_total || 1);
+          var pct = Math.round(((d.archive_games_scanned || 0) / tot) * 100);
+          showProg("Scanned " + (d.archive_games_scanned || 0) + "/" + tot + " archive games \u2022 +" + totalAdded + " puzzles!", pct);
+
+          if (scanAll && !d.done && (d.games_processed || 0) > 0) {
+            setTimeout(nextBatch, 180);
+          } else {
+            archState.scanning = false;
+            refreshArchiveHubData(host);
+            if (typeof showAndroidToast === "function") showAndroidToast("\u2713 Added " + totalAdded + " puzzles from " + totalGames + " archive games!");
+          }
+        })
+        .catch(function () {
+          archState.scanning = false;
+          refreshArchiveHubData(host);
+        });
+    }
+    nextBatch();
+  }
+
+  function launchFilteredArchiveQueue() {
+    fetch(buildFilteredUrl())
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok || !d.items || !d.items.length) {
+          if (typeof showAndroidToast === "function") showAndroidToast("No puzzles match these filters yet.");
+          return;
+        }
+        if (typeof window.startMyGamePuzzleFolder === "function") {
+          window.startMyGamePuzzleFolder({
+            game_sig: "v43_archive_filtered",
+            opponent: "Archive Queue (" + d.items.length + ")",
+            items: d.items
+          });
+        }
+      })
+      .catch(function () {});
+  }
+
+  function mountArchiveHubWhenMyGamesTabVisible() {
+    var body = document.getElementById("j-prog-body");
+    if (!body || !body.offsetParent) return;
+    var txt = body.textContent || "";
+    var isMyGames = /All Games Continuous Queue|Practice This Game|My Games Puzzles|games with mistakes|No played-game puzzles/i.test(txt);
+    if (!isMyGames) return;
+    if (!document.getElementById("jc-v43-arch-card")) {
+      renderArchiveHubCard(body);
+      refreshArchiveHubData(body);
+    }
+  }
+
+  function enhanceMyGamesPracticeBar() {
+    var top = document.getElementById("jc-mygame-top-bar");
+    if (top && top.style.display !== "none" && window.activePuzzle && String(window.activePuzzle.id || "").indexOf("MYGAME_") === 0) {
+      var rawId = parseInt(String(window.activePuzzle.id).replace("MYGAME_", ""), 10) || 0;
+      var closeBtn = top.querySelector("button[onclick*='exitMyGamePuzzlePractice']");
+      if (rawId > 0 && closeBtn && closeBtn.parentNode && !document.getElementById("jc-v43-mg-fav-btn")) {
+        var wrap = document.createElement("div");
+        wrap.style.cssText = "display:inline-flex;align-items:center;gap:5px;";
+
+        var exBtn = document.createElement("button");
+        exBtn.type = "button";
+        exBtn.id = "jc-v43-mg-ex-btn";
+        exBtn.className = "jc-v43-coach-btn";
+        exBtn.style.cssText = "height:28px;padding:0 8px !important;font-size:11px !important;border-radius:6px !important;";
+        exBtn.innerHTML = "&#129504; Why";
+        exBtn.onclick = function () { window.jcOpenPuzzleRichExplainWhy(); };
+
+        var favBtn = document.createElement("button");
+        favBtn.type = "button";
+        favBtn.id = "jc-v43-mg-fav-btn";
+        favBtn.className = "jc-v43-fav-btn";
+        favBtn.innerHTML = "&#9733;";
+        favBtn.title = "Toggle Favourite";
+        favBtn.onclick = function () {
+          fetch("/api/puzzles/my_game_puzzles/favourite", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: rawId })
+          })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              if (d && d.ok) {
+                favBtn.classList.toggle("is-fav", !!d.is_favourite);
+                if (typeof showAndroidToast === "function") showAndroidToast(d.is_favourite ? "\u2605 Saved to Favourites!" : "Removed from Favourites");
+              }
+            }).catch(function () {});
+        };
+
+        var par = closeBtn.parentNode;
+        par.insertBefore(wrap, closeBtn);
+        wrap.appendChild(exBtn);
+        wrap.appendChild(favBtn);
+        wrap.appendChild(closeBtn);
+      }
+    }
+
+    var cbox = document.getElementById("jc-mg-coach-box");
+    if (cbox && cbox.style.display !== "none" && !document.getElementById("jc-v43-mg-rich-btn")) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "jc-v43-mg-rich-btn";
+      btn.className = "jc-v43-coach-btn";
+      btn.style.cssText = "width:100%;margin-top:8px;font-size:12px;";
+      btn.innerHTML = "&#129504; Open Full Explain Why Coach (EN / Hinglish)";
+      btn.onclick = function () { window.jcOpenPuzzleRichExplainWhy(); };
+      cbox.appendChild(btn);
+    }
+  }
+
+  function bootV43() {
+    enhanceTacticsSolvedPopupWithRichCoach();
+    mountArchiveHubWhenMyGamesTabVisible();
+    enhanceMyGamesPracticeBar();
+    setInterval(function () {
+      enhanceTacticsSolvedPopupWithRichCoach();
+      mountArchiveHubWhenMyGamesTabVisible();
+      enhanceMyGamesPracticeBar();
+    }, 550);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV43);
+  else bootV43();
+  window.addEventListener("load", bootV43);
+})();
+</script>
+<!-- END_JC_V43_PUZZLE_COACH_ARCHIVE_AND_SLEEK_HINT -->
 </body>
 </html>

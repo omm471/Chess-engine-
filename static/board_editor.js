@@ -1811,6 +1811,7 @@
 
   function drawHintArrowOnDemand(uci) {
     clearHintArrow();
+    if (uci && uci.length >= 4 && typeof window.jcDrawSleekThinArrow === 'function') { window.jcDrawSleekThinArrow(uci.slice(0,2), uci.slice(2,4), 'rgba(255, 170, 0, 0.90)'); return; }
     if (!uci || uci.length < 4) return;
     var boardEl = document.getElementById("board");
     if (!boardEl) return;

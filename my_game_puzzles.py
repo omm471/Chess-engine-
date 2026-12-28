@@ -898,3 +898,471 @@ def register_my_game_puzzles_routes(app):
             except Exception:
                 pass
         return response
+
+
+# === JC_V43_ARCHIVE_PUZZLES_AND_FILTERS ===
+def _ensure_v43_columns(c):
+    cols = [r[1] for r in c.execute("PRAGMA table_info(my_game_puzzles)").fetchall()]
+    for cname, cdecl in (
+        ("is_tactical", "INTEGER DEFAULT 1"),
+        ("is_one_solution", "INTEGER DEFAULT 1"),
+        ("is_favourite", "INTEGER DEFAULT 0"),
+        ("source_type", "TEXT DEFAULT 'played'"),
+        ("match_id", "INTEGER DEFAULT 0"),
+        ("game_title", "TEXT DEFAULT ''"),
+    ):
+        if cname not in cols:
+            c.execute("ALTER TABLE my_game_puzzles ADD COLUMN %s %s" % (cname, cdecl))
+    c.execute(
+        """CREATE TABLE IF NOT EXISTS archive_scanned_games (
+            match_id INTEGER PRIMARY KEY,
+            pgn_sig TEXT NOT NULL DEFAULT '',
+            game_title TEXT NOT NULL DEFAULT '',
+            puzzles_found INTEGER NOT NULL DEFAULT 0,
+            scanned_ts INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
+    c.commit()
+
+
+def _matches_db_path():
+    base = os.path.dirname(os.path.abspath(__file__))
+    for cand in (os.path.join(base, "matches.db"), os.path.join(base, "data", "matches.db")):
+        if os.path.isfile(cand):
+            return cand
+    return os.path.join(base, "matches.db")
+
+
+def _find_stockfish_binary_v43():
+    import shutil as _sh
+    base = os.path.dirname(os.path.abspath(__file__))
+    cands = []
+    try:
+        import app as _app_mod
+        ep = getattr(_app_mod, "DEFAULT_ENGINE_PATH", None)
+        if ep and os.path.isfile(ep):
+            cands.append(ep)
+        es = getattr(_app_mod, "engine_state", None)
+        if isinstance(es, dict) and es.get("path") and os.path.isfile(es.get("path")):
+            cands.insert(0, es.get("path"))
+    except Exception:
+        pass
+    for sub in ("engines", "engine", "bin", "."):
+        d = os.path.join(base, sub)
+        if os.path.isdir(d):
+            for fn in sorted(os.listdir(d)):
+                low = fn.lower()
+                if "stockfish" in low and "fairy" not in low and not low.endswith((".nnue", ".txt", ".md", ".py", ".zip", ".tar", ".gz")):
+                    fp = os.path.join(d, fn)
+                    if os.path.isfile(fp):
+                        cands.append(fp)
+    for exe in ("stockfish", "/data/data/com.termux/files/usr/bin/stockfish", "/usr/games/stockfish", "/usr/bin/stockfish"):
+        p = _sh.which(exe) if os.sep not in exe else (exe if os.path.isfile(exe) else None)
+        if p:
+            cands.append(p)
+    for cpath in cands:
+        if cpath and os.path.isfile(cpath):
+            return cpath
+    return None
+
+
+def _pgn_clean_sig(pgn):
+    raw = re.sub(r"\[[^\]]*\]|\{[^}]*\}|\([^)]*\)|\$\d+|\d+\.+|(?:1-0|0-1|1/2-1/2|\*)|[!?]+", " ", str(pgn or ""))
+    toks = re.findall(r"(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?|[a-h][1-8](?:=[QRBN])?[+#]?)", raw)
+    return hashlib.sha1(" ".join(toks).encode("utf-8", errors="ignore")).hexdigest()[:16] if len(toks) >= 4 else ""
+
+
+def _parse_pgn_moves_v43(pgn_text):
+    if chess is None:
+        return []
+    import io
+    try:
+        import chess.pgn
+        g = chess.pgn.read_game(io.StringIO(str(pgn_text or "")))
+        if g is not None:
+            mvs = list(g.mainline_moves())
+            if mvs:
+                return mvs
+    except Exception:
+        pass
+    raw = re.sub(r"\[[^\]]*\]|\{[^}]*\}|\([^)]*\)|\$\d+|\d+\.+|(?:1-0|0-1|1/2-1/2|\*)|[!?]+", " ", str(pgn_text or ""))
+    b = chess.Board()
+    out = []
+    for tok in raw.split():
+        try:
+            m = b.parse_san(tok)
+            out.append(m)
+            b.push(m)
+        except Exception:
+            break
+    return out
+
+
+def _extract_archive_game_puzzles(engine, match_row, max_puzzles_per_game=5):
+    if chess is None:
+        return []
+    import chess.engine
+    pgn = str(match_row["pgn"] or "")
+    mvs = _parse_pgn_moves_v43(pgn)
+    if len(mvs) < 10:
+        return []
+
+    white = str(match_row["white"] or "White").strip()
+    black = str(match_row["black"] or "Black").strip()
+    game_title = "%s vs %s" % (white, black)
+    result = str(match_row["result"] or "*").strip()
+    played_at = str(match_row["date"] or "").strip() or datetime.datetime.now().strftime("%d %b %Y")
+    sig = _pgn_clean_sig(pgn) or ("match_" + str(match_row["id"]))
+
+    b = chess.Board()
+    states = []
+    for idx, mv in enumerate(mvs):
+        fen_before = b.fen()
+        is_cap = b.is_capture(mv)
+        is_chk = b.gives_check(mv)
+        is_promo = bool(mv.promotion)
+        san = b.san(mv)
+        b.push(mv)
+        states.append({
+            "idx": idx, "mv": mv, "san": san,
+            "fen_before": fen_before, "fen_after": b.fen(),
+            "is_cap": is_cap, "is_chk": is_chk, "is_promo": is_promo,
+            "is_mate": b.is_checkmate(),
+        })
+
+    cand_indices = []
+    seen_c = set()
+    for i in range(8, len(states)):
+        st = states[i]
+        if st["is_mate"] or st["is_chk"] or st["is_cap"] or st["is_promo"] or (i % 4 == 0):
+            if i not in seen_c:
+                cand_indices.append(i)
+                seen_c.add(i)
+    if len(cand_indices) > 20:
+        step = max(1, len(cand_indices) // 20)
+        cand_indices = cand_indices[::step][:20]
+
+    found = []
+    for i in cand_indices:
+        if len(found) >= max_puzzles_per_game:
+            break
+        st = states[i]
+        board = chess.Board(st["fen_before"])
+        mover = board.turn
+        if board.is_game_over() or board.legal_moves.count() <= 1:
+            continue
+        try:
+            infos = engine.analyse(board, chess.engine.Limit(depth=10, time=0.045), multipv=2)
+            if not isinstance(infos, list):
+                infos = [infos]
+        except Exception:
+            continue
+        if not infos or not infos[0].get("pv"):
+            continue
+
+        best_mv = infos[0]["pv"][0]
+        sc1 = infos[0]["score"].pov(mover)
+        cp1 = sc1.score(mate_score=10000)
+        m1 = sc1.mate()
+
+        cp2 = cp1 - 250
+        m2 = None
+        if len(infos) > 1 and infos[1].get("score"):
+            sc2 = infos[1]["score"].pov(mover)
+            cp2 = sc2.score(mate_score=10000)
+            m2 = sc2.mate()
+
+        gap = cp1 - cp2
+        is_one_sol = 1 if (gap >= 170 or (m1 is not None and m1 > 0 and (m2 is None or m2 <= 0))) else 0
+
+        played_mv = st["mv"]
+        played_san = st["san"]
+        best_san = board.san(best_mv)
+        is_played_best = (played_mv == best_mv)
+
+        cp_played = cp1
+        if not is_played_best:
+            after_p = board.copy(stack=False)
+            after_p.push(played_mv)
+            if after_p.is_checkmate():
+                cp_played = 10000
+            elif after_p.is_game_over():
+                cp_played = 0
+            else:
+                try:
+                    inf_p = engine.analyse(after_p, chess.engine.Limit(depth=9, time=0.035))
+                    if isinstance(inf_p, list):
+                        inf_p = inf_p[0]
+                    cp_played = inf_p["score"].pov(mover).score(mate_score=10000)
+                except Exception:
+                    cp_played = cp1
+
+        loss = cp1 - cp_played
+        qualifies_blunder = (not is_played_best) and (loss >= 190) and (cp1 >= -80)
+        qualifies_tactic = bool(is_one_sol) and (gap >= 220) and (cp1 >= 140) and (board.is_capture(best_mv) or board.gives_check(best_mv) or (m1 is not None and m1 > 0))
+        if not (qualifies_blunder or qualifies_tactic):
+            continue
+
+        is_tactical = 1 if ((m1 is not None and m1 > 0) or board.is_capture(best_mv) or board.gives_check(best_mv) or bool(best_mv.promotion) or gap >= 210 or loss >= 260) else 0
+        if m1 is not None and m1 > 0:
+            cat = "Miss" if not is_played_best else "Tactic"
+            motif = "Mate in %d" % m1
+            expl = "Forced mate in %d starting with %s." % (m1, best_san)
+        elif not is_played_best:
+            cat = "Blunder" if loss >= 300 else ("Miss" if cp1 >= 250 else "Mistake")
+            motif = "Tactical Shot" if is_tactical else "Best Move"
+            expl = "In %s, %s lost %.1f pts. Best was %s." % (game_title, played_san, loss / 100.0, best_san)
+        else:
+            cat = "Tactic"
+            motif = "Brilliant Tactic" if gap >= 320 else "Key Tactic"
+            expl = "Find the winning move %s played in %s!" % (best_san, game_title)
+
+        found.append({
+            "game_sig": "arch_" + str(match_row["id"]) + "_" + sig[:8],
+            "opponent": game_title,
+            "opponent_elo": 0,
+            "player_color": "white" if mover == chess.WHITE else "black",
+            "result": result,
+            "played_at": played_at,
+            "move_number": (i // 2) + 1,
+            "category": cat,
+            "fen": st["fen_before"],
+            "played_san": played_san,
+            "played_uci": played_mv.uci(),
+            "best_san": best_san,
+            "best_uci": best_mv.uci(),
+            "motif": motif,
+            "explanation": expl,
+            "fen_before_opp": states[i - 1]["fen_before"] if i >= 1 else "",
+            "opp_move_uci": states[i - 1]["mv"].uci() if i >= 1 else "",
+            "opp_move_san": states[i - 1]["san"] if i >= 1 else "",
+            "is_tactical": is_tactical,
+            "is_one_solution": is_one_sol,
+            "source_type": "archive",
+            "match_id": int(match_row["id"]),
+            "game_title": game_title,
+        })
+    return found
+
+
+def get_archive_puzzle_overview():
+    init_db()
+    c = _conn()
+    try:
+        _ensure_v43_columns(c)
+        total_p = c.execute("SELECT COUNT(*) FROM my_game_puzzles").fetchone()[0]
+        todo_p = c.execute("SELECT COUNT(*) FROM my_game_puzzles WHERE solved=0").fetchone()[0]
+        solved_p = c.execute("SELECT COUNT(*) FROM my_game_puzzles WHERE solved=1").fetchone()[0]
+        fav_p = c.execute("SELECT COUNT(*) FROM my_game_puzzles WHERE COALESCE(is_favourite,0)=1").fetchone()[0]
+        tac_p = c.execute("SELECT COUNT(*) FROM my_game_puzzles WHERE COALESCE(is_tactical,1)=1").fetchone()[0]
+        one_p = c.execute("SELECT COUNT(*) FROM my_game_puzzles WHERE COALESCE(is_one_solution,1)=1").fetchone()[0]
+        scanned_ids = set(r[0] for r in c.execute("SELECT match_id FROM archive_scanned_games").fetchall())
+    finally:
+        c.close()
+
+    total_archive = 0
+    remaining_archive = 0
+    mdb = _matches_db_path()
+    if os.path.isfile(mdb):
+        mc = sqlite3.connect(mdb, timeout=8)
+        try:
+            rows = mc.execute("SELECT id, pgn FROM matches WHERE pgn IS NOT NULL AND LENGTH(pgn) > 20").fetchall()
+            total_archive = len(rows)
+            remaining_archive = sum(1 for r in rows if r[0] not in scanned_ids)
+        except Exception:
+            pass
+        finally:
+            mc.close()
+
+    return {
+        "ok": True,
+        "total_puzzles": total_p,
+        "todo_count": todo_p,
+        "solved_count": solved_p,
+        "favourites_count": fav_p,
+        "tactical_count": tac_p,
+        "one_solution_count": one_p,
+        "archive_games_total": total_archive,
+        "archive_games_scanned": len(scanned_ids),
+        "archive_games_remaining": remaining_archive,
+    }
+
+
+def generate_puzzles_from_archive(batch_limit=10):
+    init_db()
+    c = _conn()
+    try:
+        _ensure_v43_columns(c)
+        scanned_ids = set(r[0] for r in c.execute("SELECT match_id FROM archive_scanned_games").fetchall())
+    finally:
+        c.close()
+
+    mdb = _matches_db_path()
+    if not os.path.isfile(mdb):
+        return {"ok": False, "error": "Saved Games Archive (matches.db) not found."}
+
+    mc = sqlite3.connect(mdb, timeout=8)
+    mc.row_factory = sqlite3.Row
+    try:
+        all_rows = mc.execute("SELECT id, date, white, black, result, pgn FROM matches WHERE pgn IS NOT NULL AND LENGTH(pgn) > 20 ORDER BY id DESC").fetchall()
+    finally:
+        mc.close()
+
+    pending = [r for r in all_rows if r["id"] not in scanned_ids]
+    if not pending:
+        ov = get_archive_puzzle_overview()
+        ov.update({"games_processed": 0, "puzzles_added": 0, "done": True})
+        return ov
+
+    batch = pending[:max(1, min(15, int(batch_limit or 10)))]
+    sf_path = _find_stockfish_binary_v43()
+    if not sf_path or chess is None:
+        return {"ok": False, "error": "Stockfish binary not available for archive extraction."}
+
+    import chess.engine
+    eng = None
+    added_total = 0
+    processed = 0
+    ts_now = int(datetime.datetime.now().timestamp())
+    try:
+        eng = chess.engine.SimpleEngine.popen_uci(sf_path, timeout=15.0)
+        try:
+            opts = {}
+            if "Threads" in eng.options:
+                opts["Threads"] = 2
+            if "Hash" in eng.options:
+                opts["Hash"] = 32
+            if opts:
+                eng.configure(opts)
+        except Exception:
+            pass
+
+        c = _conn()
+        try:
+            _ensure_v43_columns(c)
+            for row in batch:
+                items = _extract_archive_game_puzzles(eng, row, max_puzzles_per_game=5)
+                game_added = 0
+                for it in items:
+                    cur = c.execute(
+                        """INSERT OR IGNORE INTO my_game_puzzles (
+                            game_sig, opponent, opponent_elo, player_color, result, played_at,
+                            move_number, category, fen, played_san, played_uci, best_san, best_uci,
+                            motif, explanation, solved, created_ts,
+                            fen_before_opp, opp_move_uci, opp_move_san,
+                            is_tactical, is_one_solution, is_favourite, source_type, match_id, game_title
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)""",
+                        (
+                            it["game_sig"], it["opponent"], it["opponent_elo"], it["player_color"],
+                            it["result"], it["played_at"], it["move_number"], it["category"],
+                            it["fen"], it["played_san"], it["played_uci"], it["best_san"], it["best_uci"],
+                            it["motif"], it["explanation"], ts_now,
+                            it["fen_before_opp"], it["opp_move_uci"], it["opp_move_san"],
+                            it["is_tactical"], it["is_one_solution"], it["source_type"],
+                            it["match_id"], it["game_title"],
+                        ),
+                    )
+                    if cur.rowcount > 0:
+                        game_added += 1
+                title = "%s vs %s" % (row["white"] or "White", row["black"] or "Black")
+                c.execute(
+                    "INSERT OR REPLACE INTO archive_scanned_games (match_id, pgn_sig, game_title, puzzles_found, scanned_ts) VALUES (?, ?, ?, ?, ?)",
+                    (int(row["id"]), _pgn_clean_sig(row["pgn"]), title, game_added, ts_now),
+                )
+                c.commit()
+                added_total += game_added
+                processed += 1
+        finally:
+            c.close()
+    finally:
+        if eng is not None:
+            try:
+                eng.quit()
+            except Exception:
+                pass
+
+    ov = get_archive_puzzle_overview()
+    ov.update({
+        "games_processed": processed,
+        "puzzles_added": added_total,
+        "done": ov["archive_games_remaining"] == 0,
+    })
+    return ov
+
+
+def register_v43_archive_puzzle_routes(app):
+    init_db()
+
+    @app.route("/api/puzzles/archive/overview", methods=["GET"])
+    def api_archive_puzzles_overview():
+        return jsonify(get_archive_puzzle_overview())
+
+    @app.route("/api/puzzles/archive/generate", methods=["POST"])
+    def api_archive_puzzles_generate():
+        data = request.get_json(silent=True) or {}
+        lim = _safe_int(data.get("limit"), 10)
+        return jsonify(generate_puzzles_from_archive(batch_limit=lim))
+
+    @app.route("/api/puzzles/my_game_puzzles/favourite", methods=["POST"])
+    def api_mgp_toggle_favourite():
+        data = request.get_json(silent=True) or {}
+        pid = _safe_int(data.get("id"), 0)
+        init_db()
+        c = _conn()
+        new_val = 0
+        try:
+            _ensure_v43_columns(c)
+            if pid > 0:
+                row = c.execute("SELECT COALESCE(is_favourite, 0) AS f FROM my_game_puzzles WHERE id=?", (pid,)).fetchone()
+                cur_f = int(row["f"]) if row else 0
+                want = data.get("favourite")
+                new_val = (1 if _truthy(want) else 0) if want is not None else (0 if cur_f else 1)
+                c.execute("UPDATE my_game_puzzles SET is_favourite=? WHERE id=?", (new_val, pid))
+                c.commit()
+        finally:
+            c.close()
+        return jsonify({"ok": True, "id": pid, "is_favourite": bool(new_val)})
+
+    @app.route("/api/puzzles/my_game_puzzles/filtered", methods=["GET"])
+    def api_mgp_filtered_queue():
+        init_db()
+        tactical = _truthy(request.args.get("tactical", "0"))
+        one_sol = _truthy(request.args.get("one_solution", "0"))
+        status = str(request.args.get("status", "todo")).strip().lower()
+        limit = max(1, min(100, _safe_int(request.args.get("limit", 80), 80)))
+        offset = max(0, _safe_int(request.args.get("offset", 0), 0))
+        clauses = []
+        if tactical:
+            clauses.append("COALESCE(is_tactical, 1) = 1")
+        if one_sol:
+            clauses.append("COALESCE(is_one_solution, 1) = 1")
+        if status == "todo":
+            clauses.append("solved = 0")
+        elif status == "solved":
+            clauses.append("solved = 1")
+        elif status == "favourites":
+            clauses.append("COALESCE(is_favourite, 0) = 1")
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        c = _conn()
+        try:
+            _ensure_v43_columns(c)
+            total = c.execute("SELECT COUNT(*) FROM my_game_puzzles " + where).fetchone()[0]
+            rows = c.execute(
+                "SELECT * FROM my_game_puzzles " + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+            items = []
+            for r in rows:
+                it = _row_to_item(r)
+                rk = r.keys()
+                it["is_tactical"] = bool(r["is_tactical"]) if "is_tactical" in rk else True
+                it["is_one_solution"] = bool(r["is_one_solution"]) if "is_one_solution" in rk else True
+                it["is_favourite"] = bool(r["is_favourite"]) if "is_favourite" in rk else False
+                it["source_type"] = r["source_type"] if "source_type" in rk else "played"
+                it["game_title"] = (r["game_title"] if "game_title" in rk else "") or it.get("opponent", "")
+                items.append(it)
+        finally:
+            c.close()
+        return jsonify({"ok": True, "total": total, "offset": offset, "items": items, "overview": get_archive_puzzle_overview()})
+# === END_JC_V43_ARCHIVE_PUZZLES_AND_FILTERS ===
+

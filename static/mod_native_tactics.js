@@ -202,7 +202,7 @@
             if (tacticsState.ratedPractice) url += "&rated=1";
         }
         if (tacticsState.rushActive) url += "&rush_step=" + tacticsState.rushScore;
-        if (advanceIfUnsolved && window.activePuzzle && window.activePuzzle.id && m !== "daily") {
+        if (window.activePuzzle && window.activePuzzle.id && m !== "daily") {
             url += "&skip_id=" + encodeURIComponent(window.activePuzzle.id);
         }
         return { url: url, servedMode: served, manual: manual };
@@ -437,7 +437,7 @@
             'fill="rgba(240, 193, 92, 0.28)" stroke="#f0c15c" stroke-width="3.5" />';
     }
 
-    function drawTacticsArrow(fromSq, toSq) {
+    function drawTacticsArrow(fromSq, toSq) { if (typeof window.jcDrawSleekThinArrow === 'function') { window.jcDrawSleekThinArrow(fromSq, toSq, 'rgba(255, 170, 0, 0.90)'); return; }
         if (!fromSq || !toSq || fromSq.length < 2 || toSq.length < 2) return;
         var svg = document.getElementById("arrow-overlay");
         if (!svg) return;
@@ -459,7 +459,7 @@
             '</defs>' +
             '<circle cx="' + p1.x + '" cy="' + p1.y + '" r="6" fill="rgba(129, 182, 76, 0.85)" />' +
             '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + endX + '" y2="' + endY + '" ' +
-            '  stroke="rgba(129, 182, 76, 0.94)" stroke-width="7" stroke-linecap="round" ' +
+            '  stroke="rgba(129, 182, 76, 0.94)" stroke-width="5.2" stroke-linecap="round" ' +
             '  marker-end="url(#jc-tac-arrowhead)" />';
     }
 
