@@ -14391,5 +14391,114 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 })();
 </script>
 <!-- END_JC_V47_WIN7_MASTER_FIX -->
+
+<!-- JC_V49_ZERO_CLICK_STORAGE_SYNC -->
+<script id="jc-v49-js">
+(function () {
+  var SKIP_KEYS = {
+    "jc_v49_state_ts": 1,
+    "chess_active_match": 1,
+    "chess_current_session_id": 1,
+    "jc_full_analysis_cache_v28": 1
+  };
+
+  function shouldTrackKey(k) {
+    if (!k || SKIP_KEYS[k]) return false;
+    return /^(jc_|chess_|career_|setting_|board_|piece_|sound_|johnny_)/i.test(k);
+  }
+
+  function collectTrackedState() {
+    var out = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!shouldTrackKey(k)) continue;
+        var v = localStorage.getItem(k);
+        if (v !== null && v.length <= 160000) out[k] = v;
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function stateSignature(obj) {
+    try {
+      var keys = Object.keys(obj).sort();
+      var parts = [];
+      for (var i = 0; i < keys.length; i++) parts.push(keys[i] + "=" + obj[keys[i]]);
+      return parts.join("|");
+    } catch (e) {
+      return "";
+    }
+  }
+
+  var _lastPushedSig = "";
+  var _bootReady = false;
+
+  function pushStateToDownloadsBackup(force) {
+    if (!_bootReady && !force) return;
+    var st = collectTrackedState();
+    if (!Object.keys(st).length) return;
+    var sig = stateSignature(st);
+    if (!force && sig === _lastPushedSig) return;
+    _lastPushedSig = sig;
+    var nowMs = Date.now();
+    try { localStorage.setItem("jc_v49_state_ts", String(nowMs)); } catch (e) {}
+    fetch("/api/jc_auto_state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: st, updated_at: nowMs })
+    }).catch(function () {});
+  }
+
+  function restoreFromDownloadsBackupIfNewer() {
+    fetch("/api/jc_auto_state")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.ok) { _bootReady = true; return; }
+        var remoteState = (d.state && typeof d.state === "object") ? d.state : {};
+        var remoteKeys = Object.keys(remoteState);
+        var remoteTs = Number(d.updated_at || 0);
+        var localTs = 0;
+        try { localTs = Number(localStorage.getItem("jc_v49_state_ts") || 0); } catch (e) {}
+
+        var localState = collectTrackedState();
+        var localEmpty = Object.keys(localState).length <= 2;
+
+        if (remoteKeys.length > 0 && (localEmpty || remoteTs > localTs)) {
+          var changed = 0;
+          for (var i = 0; i < remoteKeys.length; i++) {
+            var rk = remoteKeys[i];
+            if (!shouldTrackKey(rk)) continue;
+            var rv = String(remoteState[rk]);
+            if (localStorage.getItem(rk) !== rv) {
+              try { localStorage.setItem(rk, rv); changed++; } catch (e) {}
+            }
+          }
+          try { localStorage.setItem("jc_v49_state_ts", String(remoteTs || Date.now())); } catch (e) {}
+          _lastPushedSig = stateSignature(collectTrackedState());
+          _bootReady = true;
+          if (changed > 0 && !sessionStorage.getItem("jc_v49_auto_reloaded")) {
+            sessionStorage.setItem("jc_v49_auto_reloaded", "1");
+            window.location.reload();
+            return;
+          }
+        } else {
+          _bootReady = true;
+          if (remoteKeys.length === 0 && Object.keys(localState).length > 0) {
+            pushStateToDownloadsBackup(true);
+          } else {
+            _lastPushedSig = stateSignature(localState);
+          }
+        }
+      })
+      .catch(function () { _bootReady = true; });
+  }
+
+  restoreFromDownloadsBackupIfNewer();
+  setInterval(function () { pushStateToDownloadsBackup(false); }, 6000);
+  window.addEventListener("beforeunload", function () { pushStateToDownloadsBackup(false); });
+})();
+</script>
+<!-- END_JC_V49_ZERO_CLICK_STORAGE_SYNC -->
 </body>
 </html>

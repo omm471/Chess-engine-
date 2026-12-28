@@ -417,6 +417,7 @@ jobs:
             '',
             'Section "Johnny Chess (Pure Native + Firefox Web + Stockfish 32-bit)" SEC_CORE',
             '  SetOutPath "$INSTDIR"',
+            '  CreateDirectory "$PROFILE\Downloads\JohnnyChess_Backup"',
             '  File /r "dist\JohnnyChess\*.*"',
             '  FileOpen $0 "$INSTDIR\setup_origin.txt" w',
             '  FileWrite $0 "$EXEDIR"',

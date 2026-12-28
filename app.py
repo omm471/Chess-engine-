@@ -106,6 +106,101 @@ IS_FROZEN = getattr(sys, 'frozen', False)
 BUNDLE_DIR = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if IS_FROZEN else os.path.dirname(os.path.abspath(__file__))
 
+# === JC_V49_EARLY_DOWNLOADS_RESTORE ===
+def _jc_v49_dir_writable(path):
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, ".jc_write_test")
+        with open(probe, "w", encoding="utf-8") as _pf:
+            _pf.write("ok")
+        try:
+            os.remove(probe)
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+def _jc_v49_backup_dir():
+    cands = []
+    if os.name == "nt":
+        try:
+            import winreg as _wr49
+            with _wr49.OpenKey(_wr49.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders") as _k:
+                _dl, _ = _wr49.QueryValueEx(_k, "{374DE290-123F-4565-9164-39C4925E467B}")
+                if _dl and os.path.isdir(_dl):
+                    cands.append(os.path.join(_dl, "JohnnyChess_Backup"))
+        except Exception:
+            pass
+        cands.append(os.path.join(os.path.expanduser("~"), "Downloads", "JohnnyChess_Backup"))
+        cands.append(os.path.join(os.path.expanduser("~"), "Documents", "JohnnyChess_Backup"))
+    else:
+        cands.append("/sdcard/Download/JohnnyChess_Backup")
+        cands.append("/storage/emulated/0/Download/JohnnyChess_Backup")
+        cands.append(os.path.join(os.path.expanduser("~"), "Downloads", "JohnnyChess_Backup"))
+        cands.append(os.path.join(os.path.expanduser("~"), "JohnnyChess_Backup"))
+    for _c in cands:
+        if _c and _jc_v49_dir_writable(_c):
+            return _c
+    return ""
+
+def _jc_v49_restore_on_boot(target_dir):
+    if not target_dir:
+        return
+    bdir = _jc_v49_backup_dir()
+    legacy_dirs = []
+    if os.name == "nt":
+        legacy_dirs.append(os.path.join(os.path.expanduser("~"), "Documents", "JohnnyChessData"))
+    src_dirs = [d for d in ([bdir] + legacy_dirs) if d and os.path.isdir(d) and os.path.abspath(d) != os.path.abspath(target_dir)]
+    if not src_dirs:
+        return
+    marker = os.path.join(target_dir, ".jc_local_synced_ts")
+    is_fresh_install = not os.path.isfile(marker)
+    restored_any = False
+    try:
+        import shutil as _sh49
+        for sdir in src_dirs:
+            for fn in sorted(os.listdir(sdir)):
+                if fn.startswith(".") or fn.endswith(".tmp"):
+                    continue
+                if not (fn.endswith(".db") or fn in ("hw_config.json", "user_profile.json", "match_vault.json")):
+                    continue
+                src = os.path.join(sdir, fn)
+                dst = os.path.join(target_dir, fn)
+                if not os.path.isfile(src) or os.path.getsize(src) <= 0:
+                    continue
+                need = False
+                if is_fresh_install:
+                    need = True
+                elif not os.path.isfile(dst):
+                    need = True
+                elif os.path.getsize(dst) < 4096 and os.path.getsize(src) > os.path.getsize(dst):
+                    need = True
+                if need:
+                    try:
+                        _sh49.copy2(src, dst)
+                        restored_any = True
+                    except Exception:
+                        pass
+            if restored_any:
+                break
+        if is_fresh_install or restored_any:
+            try:
+                with open(marker, "w", encoding="utf-8") as _mf:
+                    _mf.write(str(int(time.time())))
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+try:
+    if "APP_DIR" in globals() and APP_DIR:
+        _jc_v49_restore_on_boot(APP_DIR)
+except Exception:
+    pass
+# === END_JC_V49_EARLY_DOWNLOADS_RESTORE ===
+
+
 TEMPLATE_DIR = os.path.join(BUNDLE_DIR, 'templates')
 if not os.path.isdir(TEMPLATE_DIR):
     TEMPLATE_DIR = os.path.join(APP_DIR, 'templates')
@@ -5424,6 +5519,174 @@ try:
 except Exception:
     pass
 # === END_JC_V47_WIN7_LOW_RAM_ENGINE_FIX ===
+
+
+
+# === JC_V49_DOWNLOADS_AUTOBACKUP ===
+_JC_V49_BELOW_NORMAL = 0x00004000
+_JC_V49_LAST_SYNC_TS = 0.0
+_JC_V49_SYNC_LOCK = threading.Lock() if "threading" in globals() else None
+
+def _jc_v49_mirror_to_downloads(force=False):
+    global _JC_V49_LAST_SYNC_TS
+    now_t = time.time()
+    if not force and (now_t - _JC_V49_LAST_SYNC_TS) < 12.0:
+        return False
+    _JC_V49_LAST_SYNC_TS = now_t
+    bdir = _jc_v49_backup_dir()
+    src_dir = globals().get("APP_DIR") or os.getcwd()
+    if not bdir or not src_dir or os.path.abspath(bdir) == os.path.abspath(src_dir):
+        return False
+    def _do_copy():
+        import sqlite3 as _sq49, shutil as _sh49
+        copied = 0
+        for fn in os.listdir(src_dir):
+            if fn.startswith(".") or fn.endswith((".tmp", ".bak")):
+                continue
+            src = os.path.join(src_dir, fn)
+            if not os.path.isfile(src) or os.path.getsize(src) <= 0:
+                continue
+            dst = os.path.join(bdir, fn)
+            if fn.endswith(".db"):
+                tmp = dst + ".tmp"
+                try:
+                    c_src = _sq49.connect(src, timeout=3.0)
+                    c_dst = _sq49.connect(tmp, timeout=3.0)
+                    try:
+                        c_src.backup(c_dst)
+                    finally:
+                        c_dst.close()
+                        c_src.close()
+                    os.replace(tmp, dst)
+                    copied += 1
+                except Exception:
+                    try:
+                        _sh49.copy2(src, dst)
+                        copied += 1
+                    except Exception:
+                        pass
+            elif fn in ("hw_config.json", "user_profile.json", "match_vault.json"):
+                try:
+                    tmp = dst + ".tmp"
+                    _sh49.copy2(src, tmp)
+                    os.replace(tmp, dst)
+                    copied += 1
+                except Exception:
+                    pass
+        try:
+            with open(os.path.join(src_dir, ".jc_local_synced_ts"), "w", encoding="utf-8") as _mf:
+                _mf.write(str(int(time.time())))
+        except Exception:
+            pass
+        return copied > 0
+    try:
+        if _JC_V49_SYNC_LOCK:
+            with _JC_V49_SYNC_LOCK:
+                return _do_copy()
+        return _do_copy()
+    except Exception:
+        return False
+
+if os.name == "nt" and "_popen_engine_proto" in globals() and not getattr(_popen_engine_proto, "_jc_v49_prio", False):
+    _orig_popen_v49 = _popen_engine_proto
+    def _popen_engine_proto(bin_path, mode):
+        eng_obj = _orig_popen_v49(bin_path, mode)
+        try:
+            import ctypes as _ct49
+            _t = getattr(eng_obj, "transport", None)
+            _pid = getattr(_t, "get_pid", lambda: None)() if _t else None
+            if _pid:
+                _h = _ct49.windll.kernel32.OpenProcess(0x0200, False, int(_pid))
+                if _h:
+                    try:
+                        _ct49.windll.kernel32.SetPriorityClass(_h, _JC_V49_BELOW_NORMAL)
+                    finally:
+                        _ct49.windll.kernel32.CloseHandle(_h)
+        except Exception:
+            pass
+        return eng_obj
+    _popen_engine_proto._jc_v49_prio = True
+
+import atexit as _jc_atexit_v49
+_jc_atexit_v49.register(lambda: _jc_v49_mirror_to_downloads(True))
+
+def _jc_v49_register_backup_routes():
+    _a = globals().get("app")
+    if _a is None or getattr(_a, "_jc_v49_backup_routes", False):
+        return
+    _a._jc_v49_backup_routes = True
+
+    try:
+        import threading as _th_init
+        _th_init.Thread(target=_jc_v49_mirror_to_downloads, args=(True,), daemon=True).start()
+    except Exception:
+        pass
+
+    @_a.after_request
+    def _jc_v49_auto_mirror_hook(resp):
+        try:
+            if request is not None and resp.status_code == 200:
+                p = str(request.path or "")
+                if p in ("/save_match", "/delete_match", "/api/puzzles/validate", "/api/puzzles/config", "/save_settings", "/set_engine_hardware"):
+                    import threading as _th49
+                    _th49.Thread(target=_jc_v49_mirror_to_downloads, args=(p in ("/save_match", "/delete_match"),), daemon=True).start()
+        except Exception:
+            pass
+        return resp
+
+    @_a.route("/api/jc_auto_state", methods=["GET", "POST"])
+    def _jc_v49_auto_state():
+        bdir = _jc_v49_backup_dir()
+        if not bdir:
+            return jsonify({"ok": False, "backup_dir": "", "state": {}, "updated_at": 0})
+        fp = os.path.join(bdir, "jc_frontend_state.json")
+        if request.method == "GET":
+            try:
+                if os.path.isfile(fp) and os.path.getsize(fp) > 2:
+                    data = json.load(open(fp, "r", encoding="utf-8"))
+                    if isinstance(data, dict) and isinstance(data.get("state"), dict):
+                        return jsonify({
+                            "ok": True,
+                            "backup_dir": bdir,
+                            "state": data.get("state", {}),
+                            "updated_at": int(data.get("updated_at") or 0)
+                        })
+            except Exception:
+                pass
+            return jsonify({"ok": True, "backup_dir": bdir, "state": {}, "updated_at": 0})
+
+        try:
+            body = request.get_json(silent=True) or {}
+            st = body.get("state")
+            if not isinstance(st, dict):
+                return jsonify({"ok": False, "error": "invalid state"}), 400
+            clean = {}
+            for k, v in st.items():
+                ks = str(k)
+                vs = str(v) if v is not None else ""
+                if len(ks) <= 120 and len(vs) <= 180000:
+                    clean[ks] = vs
+            ts_ms = int(body.get("updated_at") or int(time.time() * 1000))
+            tmp = fp + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as _f:
+                json.dump({"updated_at": ts_ms, "state": clean}, _f, ensure_ascii=False)
+            os.replace(tmp, fp)
+            return jsonify({"ok": True, "backup_dir": bdir, "updated_at": ts_ms, "keys": len(clean)})
+        except Exception as _ex:
+            return jsonify({"ok": False, "error": str(_ex)}), 500
+
+    @_a.route("/api/jc_data_location", methods=["GET"])
+    def _jc_v49_data_location():
+        return jsonify({
+            "app_dir": globals().get("APP_DIR") or os.getcwd(),
+            "persistent_backup_dir": _jc_v49_backup_dir()
+        })
+
+try:
+    _jc_v49_register_backup_routes()
+except Exception:
+    pass
+# === END_JC_V49_DOWNLOADS_AUTOBACKUP ===
 
 
 if __name__ == '__main__':
