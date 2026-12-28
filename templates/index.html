@@ -11336,10 +11336,10 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 
           if (!landed) {
             landed = true;
-            var orb = document.createElement("div"), R = S * 0.26;
+            var orb = document.createElement("div"), R = S * 0.215;
             orb.className = "jc-fx-orb"; orb.textContent = "!!";
             orb.style.width = orb.style.height = 2 * R + "px"; orb.style.fontSize = R * 1.2 + "px";
-            orb.style.left = Math.min(W - R, tx + S * 0.45) + "px"; orb.style.top = Math.max(R, ty - S * 0.45) + "px";
+            orb.style.left = Math.min(W - R, tx + S * 0.44) + "px"; orb.style.top = Math.max(R, ty - S * 0.44) + "px";
             var title = document.createElement("div"); title.id = "jc-fx-title";
             title.innerHTML = "<p>" + "BRILLIANT".split("").map(function (ch, idx) { return '<i style="animation-delay:' + (40 + idx * 22) + 'ms">' + ch + "</i>"; }).join("") + "<b>!!</b><u></u></p>";
             title.style.fontSize = W * 0.14 + "px"; title.style.top = H * (ty < H / 2 ? 0.79 : 0.19) + "px";
@@ -12221,256 +12221,633 @@ function fmtTimer(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? 
 </script>
 <!-- END_JC_V33_CHESSCOM_PICKER_PGN_TAB_AUTOSYNC_AUDIO -->
 
-<!-- JC_V38_PROTECTED_BRANCH_BAR -->
-<style id="jc-v38-branch-css">
-  #jc-v38-branch-bar {
-    display: none; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
-    width: 100%; box-sizing: border-box; margin: 5px 0;
-    padding: 7px 9px; border-radius: 9px;
-    background: linear-gradient(90deg, #2b2316, #1d262b);
-    border: 1px solid #d4a64a;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+
+
+<!-- JC_V39_CLEAN_GUARD_AND_3D_BADGE -->
+<style id="jc-v39-3d-badge-css">
+  .jc-3d-bril-orb {
+    background: radial-gradient(circle at 36% 30%, #8ffff9 0%, #48fff6 18%, #1baca6 62%, #17a19b 100%) !important;
+    border: none !important;
+    outline: none !important;
+    border-radius: 50% !important;
+    box-shadow: 0 0 5px rgba(72, 255, 246, 0.85), 0 0 12px rgba(27, 172, 166, 0.52) !important;
+    filter: none !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
   }
-  #jc-v38-branch-bar.active { display: flex !important; }
-  .jc-v38-br-lbl {
-    font-size: 11.5px; font-weight: 800; color: #ffe4a1;
-    display: inline-flex; align-items: center; gap: 5px;
+  .jc-3d-bril-orb svg {
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    filter: none !important;
+    box-shadow: none !important;
   }
-  .jc-v38-br-acts { display: flex; gap: 6px; align-items: center; }
-  .jc-v38-br-btn {
-    border-radius: 7px; padding: 6px 10px; font-size: 11.5px; font-weight: 800; cursor: pointer;
-    border: 1px solid #555; background: #2d2b27; color: #fff;
-  }
-  .jc-v38-br-btn.back { background: #2c4a1d; border-color: #81b64c; color: #d7faaf; }
-  .jc-v38-br-btn.play { background: #1e374f; border-color: #5c9ded; color: #c7e2ff; }
 </style>
-<script id="jc-v38-branch-js">
+<script id="jc-v39-guard-and-badge-js">
 (function () {
-  window.__jcMainLineSnapshot = null;
-  window.__jcInBranchVariation = false;
-
-  function makeMoveListSig(hist) {
-    if (!Array.isArray(hist) || hist.length < 2) return "";
-    return hist.length + "|" + hist.slice(1).map(function (r) {
-      return (r && ((r.moveObj && r.moveObj.san) || (r.move && (r.move.from + r.move.to)))) || "";
-    }).join(" ");
-  }
-
-  function cloneHistorySafe(hist) {
-    try { return JSON.parse(JSON.stringify(hist)); } catch (e) { return null; }
-  }
-
-  function ensureBranchBarMounted() {
-    var bar = document.getElementById("jc-v38-branch-bar");
-    if (bar) return bar;
-    bar = document.createElement("div");
-    bar.id = "jc-v38-branch-bar";
-    bar.innerHTML =
-      '<span class="jc-v38-br-lbl" id="jc-v38-br-lbl">&#128256; Analysis Variation</span>' +
-      '<div class="jc-v38-br-acts">' +
-        '<button type="button" class="jc-v38-br-btn back" onclick="window.jcReturnToFullMainLine()">&#8617; Back to Main Game</button>' +
-        '<button type="button" class="jc-v38-br-btn play" onclick="window.jcPlayBotFromVariation()">&#9654; Play Here</button>' +
-      '</div>';
-    var anchor = document.querySelector(".nav-row") || document.getElementById("status") || document.getElementById("front-match-bar");
-    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(bar, anchor);
-    else document.body.appendChild(bar);
-    return bar;
-  }
-
-  function captureMainLineSnapshot(reason) {
-    if (window.__jcInBranchVariation) return;
-    if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || gameHistory.length < 3) return;
-    var inReviewable = (window.gameMode === "archive") || window.__jcPgnWorkspaceActive ||
-                       (typeof window.isMatchOver === "function" && window.isMatchOver());
-    if (!inReviewable && reason !== "loadVault" && reason !== "pgn" && reason !== "summary") return;
-
-    var cloned = cloneHistorySafe(gameHistory);
-    if (!cloned) return;
-    window.__jcMainLineSnapshot = {
-      gameHistory: cloned,
-      historyIndex: (typeof historyIndex === "number") ? historyIndex : (cloned.length - 1),
-      gameMode: (typeof gameMode !== "undefined") ? gameMode : "archive",
-      summary: window.lastKundliSummary || null,
-      dbId: window.currentActiveMatchDbId || null,
-      loadedRes: window.currentLoadedVaultResult || "",
-      sig: makeMoveListSig(cloned),
-      len: cloned.length
-    };
-  }
-
-  function showBranchBar(active) {
-    var bar = ensureBranchBarMounted();
-    if (!bar) return;
-    bar.classList.toggle("active", Boolean(active));
-    var lbl = document.getElementById("jc-v38-br-lbl");
-    if (lbl && active && window.__jcMainLineSnapshot) {
-      var fullMoves = Math.ceil((window.__jcMainLineSnapshot.len - 1) / 2);
-      lbl.textContent = "\ud83d\udd00 Variation (Main game safe: " + fullMoves + " moves)";
-    }
-  }
-
-  window.jcReturnToFullMainLine = function () {
-    var snap = window.__jcMainLineSnapshot;
-    if (!snap || !Array.isArray(snap.gameHistory) || !snap.gameHistory.length) {
-      window.__jcInBranchVariation = false;
-      showBranchBar(false);
-      return;
-    }
-    var restored = cloneHistorySafe(snap.gameHistory);
-    if (!restored) return;
-
-    window.__jcInBranchVariation = false;
-    if (typeof window.isAnalysisBranchMode !== "undefined") window.isAnalysisBranchMode = false;
-    window.gameHistory = restored;
-    var targetIdx = Math.max(0, Math.min(restored.length - 1, snap.branchOriginIdx !== undefined ? snap.branchOriginIdx : snap.historyIndex));
-    if (typeof window.historyIndex !== "undefined") window.historyIndex = targetIdx;
-    if (typeof window.gameMode !== "undefined") window.gameMode = snap.gameMode;
-    window.currentActiveMatchDbId = snap.dbId;
-    window.currentLoadedVaultResult = snap.loadedRes;
-    if (snap.summary) window.lastKundliSummary = snap.summary;
-
+  window.__jcIsInVariationNow = function () {
     try {
-      var rec = restored[targetIdx];
-      if (rec && rec.fen && typeof game !== "undefined" && game && game.load) game.load(rec.fen);
+      if (window.isAnalysisBranchMode) return true;
+      var cb = document.getElementById("chessis-branch-bar");
+      if (cb) {
+        var cs = getComputedStyle(cb);
+        if (cs.display !== "none" && cs.visibility !== "hidden" && cb.getBoundingClientRect().height > 5) return true;
+      }
+      var st = document.getElementById("status");
+      if (st && /What-If|Free Play Mode/i.test(st.textContent || "")) return true;
     } catch (e) {}
-
-    if (typeof window.renderBoard === "function") window.renderBoard();
-    if (typeof window.updateEvalBar === "function") window.updateEvalBar(targetIdx);
-    if (typeof window.updateMaterial === "function" && typeof game !== "undefined" && game && game.fen) window.updateMaterial(game.fen());
-    if (typeof window.updateStatus === "function") window.updateStatus();
-    if (typeof window.drawAllEvalGraphs === "function") window.drawAllEvalGraphs();
-    if (snap.summary && typeof window.applyKundliClassifierSummary === "function") {
-      try { window.applyKundliClassifierSummary(snap.summary); } catch (e) {}
-    }
-    showBranchBar(false);
-    if (typeof showAndroidToast === "function") showAndroidToast("\u21a9 Returned to full main game!");
+    return false;
   };
 
-  window.jcPlayBotFromVariation = function () {
-    window.__jcInBranchVariation = false;
-    window.__jcMainLineSnapshot = null;
-    window.currentActiveMatchDbId = null;
-    window.currentLoadedVaultResult = "";
-    if (typeof window.isAnalysisBranchMode !== "undefined") window.isAnalysisBranchMode = false;
-    if (typeof window.gameMode !== "undefined") window.gameMode = "pvb_unrated";
-    if (typeof window.matchEnded !== "undefined") window.matchEnded = false;
-    window.activeGameEndStatus = null;
-    showBranchBar(false);
-    if (typeof window.updateStatus === "function") window.updateStatus();
-    if (typeof showAndroidToast === "function") showAndroidToast("\u25b6 Playing vs Bot from here (saved game kept safe)!");
-    try {
-      var pCol = (typeof playerColor !== "undefined" && playerColor) ? playerColor : "w";
-      if (typeof game !== "undefined" && game && !game.game_over() && game.turn() !== pCol && typeof window.makeAiMove === "function") {
-        setTimeout(window.makeAiMove, 350);
-      }
-    } catch (e) {}
-  };
-
-  function detectBranchDivergence() {
-    try {
-      if (document.body && document.body.classList.contains("jc-explain-focus")) return;
-      if (window._jcScanInProgress) return;
-      if (typeof gameHistory === "undefined" || !Array.isArray(gameHistory) || gameHistory.length < 2) return;
-
-      var snap = window.__jcMainLineSnapshot;
-      if (!snap || !Array.isArray(snap.gameHistory)) {
-        captureMainLineSnapshot("poll");
-        return;
-      }
-
-      var curSig = makeMoveListSig(gameHistory);
-      if (curSig === snap.sig) {
-        if (!window.__jcInBranchVariation && typeof historyIndex === "number") {
-          snap.branchOriginIdx = historyIndex;
-        }
-        return;
-      }
-
-      var prefixMatches = true;
-      var checkUpTo = Math.min(gameHistory.length - 1, snap.gameHistory.length - 1);
-      if (checkUpTo >= 2) {
-        for (var i = 1; i < checkUpTo; i++) {
-          var a = (gameHistory[i] && gameHistory[i].moveObj && gameHistory[i].moveObj.san) || "";
-          var b = (snap.gameHistory[i] && snap.gameHistory[i].moveObj && snap.gameHistory[i].moveObj.san) || "";
-          if (a !== b) { prefixMatches = false; break; }
-        }
-      } else {
-        prefixMatches = false;
-      }
-
-      if (prefixMatches && (gameHistory.length <= snap.gameHistory.length || curSig !== snap.sig)) {
-        if (!window.__jcInBranchVariation) {
-          window.__jcInBranchVariation = true;
-          showBranchBar(true);
-        }
-      }
-    } catch (e) {}
-  }
-
-  function installBranchProtectionHooks() {
-    if (typeof window.saveCurrentMatchToVault === "function" && !window.saveCurrentMatchToVault._jcV38BranchLock) {
+  function installSilentVaultGuards() {
+    if (typeof window.saveCurrentMatchToVault === "function" && !window.saveCurrentMatchToVault._jcV39Lock) {
       var origSV = window.saveCurrentMatchToVault;
       window.saveCurrentMatchToVault = function (resultTitle, onComplete) {
-        if (window.__jcInBranchVariation) {
+        if (window.__jcIsInVariationNow() && !window.__jcExplicitManualSync) {
           if (typeof onComplete === "function") onComplete(null);
           return;
         }
         return origSV.apply(this, arguments);
       };
-      window.saveCurrentMatchToVault._jcV38BranchLock = true;
+      window.saveCurrentMatchToVault._jcV39Lock = true;
     }
 
-    if (typeof window.loadVaultMatch === "function" && !window.loadVaultMatch._jcV38Snap) {
-      var origLV = window.loadVaultMatch;
-      window.loadVaultMatch = function () {
-        window.__jcInBranchVariation = false;
-        window.__jcMainLineSnapshot = null;
-        showBranchBar(false);
-        var r = origLV.apply(this, arguments);
-        setTimeout(function () { captureMainLineSnapshot("loadVault"); }, 220);
-        setTimeout(function () { captureMainLineSnapshot("loadVault"); }, 650);
-        return r;
-      };
-      window.loadVaultMatch._jcV38Snap = true;
-    }
-
-    if (typeof window.applyKundliClassifierSummary === "function" && !window.applyKundliClassifierSummary._jcV38Snap) {
-      var origAK = window.applyKundliClassifierSummary;
-      window.applyKundliClassifierSummary = function () {
-        var r = origAK.apply(this, arguments);
-        if (!window.__jcInBranchVariation && !window._jcScanInProgress) {
-          setTimeout(function () { captureMainLineSnapshot("summary"); }, 120);
+    var cb = document.getElementById("chessis-branch-bar");
+    if (cb && !cb.getAttribute("data-jc-v39-safe")) {
+      cb.setAttribute("data-jc-v39-safe", "1");
+      cb.addEventListener("click", function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+        if (btn && /Play\s*Bot\s*from\s*Here/i.test(btn.textContent || "")) {
+          window.currentActiveMatchDbId = null;
+          window.currentLoadedVaultResult = "";
         }
+      }, true);
+    }
+
+    ["saveActiveSession", "persistActiveSession", "autoSaveCurrentState"].forEach(function (fnName) {
+      if (typeof window[fnName] === "function" && !window[fnName]._jcV39VarGuard) {
+        var origFn = window[fnName];
+        window[fnName] = function () {
+          if (window.__jcIsInVariationNow() || window.gameMode === "archive" || window.__jcPgnWorkspaceActive) {
+            return;
+          }
+          return origFn.apply(this, arguments);
+        };
+        window[fnName]._jcV39VarGuard = true;
+      }
+    });
+  }
+
+  var BRIL_3D_SVG =
+    '<svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<g>' +
+        '<rect x="11.6" y="8.2" width="4.2" height="12.8" rx="1.6" fill="rgba(0,60,58,0.42)" transform="translate(0,0.9)"/>' +
+        '<circle cx="13.7" cy="25.4" r="2.2" fill="rgba(0,60,58,0.42)" transform="translate(0,0.9)"/>' +
+        '<rect x="20.2" y="8.2" width="4.2" height="12.8" rx="1.6" fill="rgba(0,60,58,0.42)" transform="translate(0,0.9)"/>' +
+        '<circle cx="22.3" cy="25.4" r="2.2" fill="rgba(0,60,58,0.42)" transform="translate(0,0.9)"/>' +
+        '<rect x="11.6" y="8.2" width="4.2" height="12.8" rx="1.6" fill="#ffffff"/>' +
+        '<circle cx="13.7" cy="25.4" r="2.2" fill="#ffffff"/>' +
+        '<rect x="20.2" y="8.2" width="4.2" height="12.8" rx="1.6" fill="#ffffff"/>' +
+        '<circle cx="22.3" cy="25.4" r="2.2" fill="#ffffff"/>' +
+      '</g>' +
+    '</svg>';
+
+  function isBrilliantBadgeEl(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var cls = String(el.className || "");
+    var dcls = String(el.getAttribute("data-class") || el.getAttribute("data-classification") || el.getAttribute("title") || "");
+    if (/brilliant|genius/i.test(cls + " " + dcls)) return true;
+    var txt = (el.textContent || "").trim();
+    if (txt === "!!") return true;
+    var svg = el.querySelector && el.querySelector("svg");
+    if (svg) {
+      var sh = svg.innerHTML || "";
+      if ((/1baca6|26c2a3|1baaa6|22b8b2|18a8a2/i.test(sh) || /bril/i.test(sh)) && (txt === "!!" || /!!/.test(sh) || (sh.match(/<rect|<path/g) || []).length >= 2)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function upgradeBoardBrilliantBadges() {
+    var board = document.getElementById("board");
+    if (!board) return;
+    var cands = board.querySelectorAll("[class*='badge'], [class*='icon'], [class*='mark'], .move-badge, .classification-badge, .jc-move-badge");
+    for (var i = 0; i < cands.length; i++) {
+      var el = cands[i];
+      if (el.getAttribute("data-jc-3d-orb") === "1") continue;
+      if (!isBrilliantBadgeEl(el)) continue;
+      el.setAttribute("data-jc-3d-orb", "1");
+      el.classList.add("jc-3d-bril-orb"); el.style.filter = "none"; el.style.border = "none";
+      el.innerHTML = BRIL_3D_SVG;
+    }
+  }
+
+  function hookBoardBadgeObserver() {
+    upgradeBoardBrilliantBadges();
+    var board = document.getElementById("board");
+    if (board && !board._jcV39Obs) {
+      board._jcV39Obs = new MutationObserver(function () {
+        upgradeBoardBrilliantBadges();
+      });
+      board._jcV39Obs.observe(board, { childList: true, subtree: true });
+    }
+    if (typeof window.renderBoard === "function" && !window.renderBoard._jcV39Badge) {
+      var origRB = window.renderBoard;
+      window.renderBoard = function () {
+        var r = origRB.apply(this, arguments);
+        try { upgradeBoardBrilliantBadges(); } catch (e) {}
         return r;
       };
-      window.applyKundliClassifierSummary._jcV38Snap = true;
-    }
-
-    if (typeof window.startNewGame === "function" && !window.startNewGame._jcV38Clear) {
-      var origNG = window.startNewGame;
-      window.startNewGame = function () {
-        window.__jcInBranchVariation = false;
-        window.__jcMainLineSnapshot = null;
-        showBranchBar(false);
-        return origNG.apply(this, arguments);
-      };
-      window.startNewGame._jcV38Clear = true;
+      window.renderBoard._jcV39Badge = true;
     }
   }
 
-  function bootV38() {
-    installBranchProtectionHooks();
+  function bootV39() {
+    installSilentVaultGuards();
+    hookBoardBadgeObserver();
     setInterval(function () {
-      installBranchProtectionHooks();
-      detectBranchDivergence();
-    }, 350);
+      installSilentVaultGuards();
+      upgradeBoardBrilliantBadges();
+    }, 550);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV38);
-  else bootV38();
-  window.addEventListener("load", bootV38);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV39);
+  else bootV39();
+  window.addEventListener("load", bootV39);
 })();
 </script>
-<!-- END_JC_V38_PROTECTED_BRANCH_BAR -->
+<!-- END_JC_V39_CLEAN_GUARD_AND_3D_BADGE -->
+
+<!-- JC_V41_SQUARE_AVATAR_AND_CLEAN_DRAWING -->
+<style id="jc-v41-css">
+  /* 1. Chess.com-Style Rounded Square Player Avatars & Turn Ring */
+  .jc-cc-sq-avatar,
+  .jc-cc-sq-avatar img,
+  .player-avatar,
+  .player-avatar img,
+  .avatar-ring,
+  .avatar-circle,
+  .profile-avatar,
+  .profile-avatar img,
+  #top-player-avatar,
+  #bottom-player-avatar,
+  #top-avatar,
+  #bottom-avatar,
+  #white-avatar,
+  #black-avatar {
+    border-radius: 7px !important;
+  }
+
+  /* 2. Sleek Right-Click Calculation Layer (Arrows + Square Highlights) */
+  #jc-v41-draw-svg {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 46;
+    overflow: visible;
+  }
+</style>
+<script id="jc-v41-js">
+(function () {
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  /* =====================================================================
+     1. CONVERT PLAYER PROFILE AVATAR CIRCLE + TURN RING TO ROUNDED SQUARE
+        (Matches Chess.com square avatars while keeping green active ring!)
+     ===================================================================== */
+  function squareUpPlayerAvatars() {
+    try {
+      var nameIds = ["top-player-name", "bottom-player-name", "white-player-name", "black-player-name"];
+      var bars = [];
+      for (var i = 0; i < nameIds.length; i++) {
+        var nm = document.getElementById(nameIds[i]);
+        if (nm) {
+          var row = nm.closest ? (nm.closest(".player-bar, .player-row, .player-header, .player-card, .player-info") || (nm.parentNode && nm.parentNode.parentNode)) : (nm.parentNode && nm.parentNode.parentNode);
+          if (row && bars.indexOf(row) === -1) bars.push(row);
+        }
+      }
+      var extraBars = document.querySelectorAll(".player-bar, .player-row, .player-header, .player-card");
+      for (var k = 0; k < extraBars.length; k++) {
+        if (bars.indexOf(extraBars[k]) === -1) bars.push(extraBars[k]);
+      }
+
+      for (var b = 0; b < bars.length; b++) {
+        var bar = bars[b];
+        if (!bar || bar.id === "board" || (bar.closest && bar.closest("#board"))) continue;
+        var nodes = bar.querySelectorAll("div, span, img, button");
+        for (var j = 0; j < nodes.length; j++) {
+          var el = nodes[j];
+          if (el.classList.contains("jc-cc-sq-avatar")) continue;
+          var rc = el.getBoundingClientRect();
+          if (rc.width < 22 || rc.width > 64 || rc.height < 22 || rc.height > 64) continue;
+          if (Math.abs(rc.width - rc.height) > 8) continue;
+          var cs = getComputedStyle(el);
+          var br = parseFloat(cs.borderTopLeftRadius || "0");
+          if (br >= 12 || /50%|999/.test(String(cs.borderRadius || ""))) {
+            el.classList.add("jc-cc-sq-avatar");
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  /* =====================================================================
+     2. SLEEK CHESS.COM RIGHT-CLICK ARROWS & SQUARE HIGHLIGHTS
+        - Right-click drag: sleek slim arrow (rounded L-bend for Knight)
+        - Single right-click: crisp translucent square highlight (toggles)
+        - Left-click ANYWHERE: instantly clears BOTH arrows AND highlighted squares!
+        - Capture-phase intercept on right button prevents old stuck highlights!
+     ===================================================================== */
+  var userArrows = [];
+  var userSquares = [];
+  var dragActive = false;
+  var dragStartSq = null;
+  var dragCurSq = null;
+  var dragColor = "rgba(255, 170, 0, 0.84)";
+  var lastBoardFenSig = "";
+
+  function getBoardEl() {
+    return document.getElementById("board");
+  }
+
+  function ensureDrawSvg() {
+    var existing = document.getElementById("jc-v41-draw-svg");
+    if (existing && existing.isConnected) return existing;
+    var ao = document.getElementById("arrow-overlay");
+    var board = getBoardEl();
+    var host = (ao && ao.parentNode) ? ao.parentNode : board;
+    if (!host) return null;
+    if (getComputedStyle(host).position === "static") {
+      host.style.position = "relative";
+    }
+    var svg = document.createElementNS(SVG_NS, "svg");
+    svg.id = "jc-v41-draw-svg";
+    svg.setAttribute("viewBox", "0 0 320 320");
+    svg.setAttribute("preserveAspectRatio", "none");
+    host.appendChild(svg);
+    return svg;
+  }
+
+  function getBoardOrient() {
+    if (typeof currentBoardOrientation !== "undefined" && currentBoardOrientation === "b") return "b";
+    return "w";
+  }
+
+  function squareFromPoint(clientX, clientY) {
+    var board = getBoardEl();
+    if (!board) return null;
+    var topEl = document.elementFromPoint(clientX, clientY);
+    if (topEl && topEl.closest) {
+      var sqEl = topEl.closest("[data-square]");
+      if (sqEl && board.contains(sqEl)) {
+        var ds = sqEl.getAttribute("data-square");
+        if (ds && /^[a-h][1-8]$/.test(ds)) return ds;
+      }
+    }
+    var rc = board.getBoundingClientRect();
+    if (!rc.width || !rc.height) return null;
+    if (clientX < rc.left || clientX > rc.right || clientY < rc.top || clientY > rc.bottom) return null;
+    var col = Math.max(0, Math.min(7, Math.floor(((clientX - rc.left) / rc.width) * 8)));
+    var row = Math.max(0, Math.min(7, Math.floor(((clientY - rc.top) / rc.height) * 8)));
+    var orient = getBoardOrient();
+    var f = (orient === "w") ? col : (7 - col);
+    var r = (orient === "w") ? (7 - row) : row;
+    return String.fromCharCode(97 + f) + String(r + 1);
+  }
+
+  function squareCoord320(sqName) {
+    if (!sqName || sqName.length < 2) return null;
+    var board = getBoardEl();
+    if (board) {
+      var cell = board.querySelector('[data-square="' + sqName + '"]');
+      if (cell) {
+        var br = board.getBoundingClientRect();
+        var cr = cell.getBoundingClientRect();
+        if (br.width > 10 && br.height > 10 && cr.width > 2) {
+          var colReal = Math.round(((cr.left - br.left) / br.width) * 8);
+          var rowReal = Math.round(((cr.top - br.top) / br.height) * 8);
+          if (colReal >= 0 && colReal <= 7 && rowReal >= 0 && rowReal <= 7) {
+            return { col: colReal, row: rowReal, x: colReal * 40 + 20, y: rowReal * 40 + 20 };
+          }
+        }
+      }
+    }
+    var f = sqName.charCodeAt(0) - 97;
+    var r = parseInt(sqName.charAt(1), 10) - 1;
+    if (f < 0 || f > 7 || r < 0 || r > 7) return null;
+    var orient = getBoardOrient();
+    var col = (orient === "w") ? f : (7 - f);
+    var row = (orient === "w") ? (7 - r) : r;
+    return { col: col, row: row, x: col * 40 + 20, y: row * 40 + 20 };
+  }
+
+  function pickArrowColor(ev) {
+    if (ev.shiftKey) return "rgba(21, 168, 70, 0.84)";
+    if (ev.ctrlKey) return "rgba(235, 77, 75, 0.86)";
+    if (ev.altKey) return "rgba(56, 152, 255, 0.84)";
+    return "rgba(255, 170, 0, 0.84)";
+  }
+
+  function pickSquareColor(ev) {
+    if (ev.shiftKey) return "rgba(82, 176, 62, 0.68)";
+    if (ev.ctrlKey) return "rgba(255, 170, 0, 0.68)";
+    if (ev.altKey) return "rgba(56, 152, 255, 0.68)";
+    return "rgba(235, 97, 80, 0.72)";
+  }
+
+  function appendSleekCalcArrow(svg, fromSq, toSq, col, isPreview) {
+    var p1 = squareCoord320(fromSq);
+    var p2 = squareCoord320(toSq);
+    if (!p1 || !p2 || (p1.col === p2.col && p1.row === p2.row)) return;
+
+    var g = document.createElementNS(SVG_NS, "g");
+    g.setAttribute("opacity", isPreview ? "0.62" : "0.90");
+
+    var dc = p2.col - p1.col;
+    var dr = p2.row - p1.row;
+    var isKnight = (Math.abs(dc) === 2 && Math.abs(dr) === 1) || (Math.abs(dc) === 1 && Math.abs(dr) === 2);
+
+    var shaftW = 5.4;
+    var headLen = 11.4;
+    var headHalfW = 8.0;
+
+    function addHead(tipX, tipY, ux, uy) {
+      var bx = tipX - ux * headLen;
+      var by = tipY - uy * headLen;
+      var px = -uy * headHalfW;
+      var py = ux * headHalfW;
+      var poly = document.createElementNS(SVG_NS, "polygon");
+      poly.setAttribute("points",
+        tipX.toFixed(1) + "," + tipY.toFixed(1) + " " +
+        (bx + px).toFixed(1) + "," + (by + py).toFixed(1) + " " +
+        (bx - px).toFixed(1) + "," + (by - py).toFixed(1)
+      );
+      poly.setAttribute("fill", col);
+      g.appendChild(poly);
+      return { bx: bx, by: by };
+    }
+
+    if (isKnight) {
+      var bendX, bendY;
+      if (Math.abs(dc) === 2) { bendX = p2.x; bendY = p1.y; }
+      else { bendX = p1.x; bendY = p2.y; }
+
+      var s1x = bendX - p1.x, s1y = bendY - p1.y;
+      var l1 = Math.sqrt(s1x * s1x + s1y * s1y) || 1;
+      var u1x = s1x / l1, u1y = s1y / l1;
+
+      var s2x = p2.x - bendX, s2y = p2.y - bendY;
+      var l2 = Math.sqrt(s2x * s2x + s2y * s2y) || 1;
+      var u2x = s2x / l2, u2y = s2y / l2;
+
+      var startX = p1.x + u1x * 8.5;
+      var startY = p1.y + u1y * 8.5;
+      var tipX = p2.x - u2x * 3.5;
+      var tipY = p2.y - u2y * 3.5;
+      var base = addHead(tipX, tipY, u2x, u2y);
+
+      // Smooth rounded corner (no harsh blocky 90-deg corner!)
+      var rad = 9.5;
+      var c1x = bendX - u1x * rad, c1y = bendY - u1y * rad;
+      var c2x = bendX + u2x * rad, c2y = bendY + u2y * rad;
+
+      var path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d",
+        "M " + startX.toFixed(1) + " " + startY.toFixed(1) +
+        " L " + c1x.toFixed(1) + " " + c1y.toFixed(1) +
+        " Q " + bendX.toFixed(1) + " " + bendY.toFixed(1) + " " + c2x.toFixed(1) + " " + c2y.toFixed(1) +
+        " L " + (base.bx + u2x * 1.4).toFixed(1) + " " + (base.by + u2y * 1.4).toFixed(1)
+      );
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", col);
+      path.setAttribute("stroke-width", String(shaftW));
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      g.insertBefore(path, g.firstChild);
+    } else {
+      var dx = p2.x - p1.x, dy = p2.y - p1.y;
+      var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      var ux = dx / dist, uy = dy / dist;
+      var sx = p1.x + ux * 8.5, sy = p1.y + uy * 8.5;
+      var tx = p2.x - ux * 3.8, ty = p2.y - uy * 3.8;
+      var b2 = addHead(tx, ty, ux, uy);
+
+      var ln = document.createElementNS(SVG_NS, "line");
+      ln.setAttribute("x1", sx.toFixed(1));
+      ln.setAttribute("y1", sy.toFixed(1));
+      ln.setAttribute("x2", (b2.bx + ux * 1.4).toFixed(1));
+      ln.setAttribute("y2", (b2.by + uy * 1.4).toFixed(1));
+      ln.setAttribute("stroke", col);
+      ln.setAttribute("stroke-width", String(shaftW));
+      ln.setAttribute("stroke-linecap", "round");
+      g.insertBefore(ln, g.firstChild);
+    }
+    svg.appendChild(g);
+  }
+
+  function renderDrawings() {
+    var svg = ensureDrawSvg();
+    if (!svg) return;
+    svg.innerHTML = "";
+
+    // 1. Highlighted squares underneath arrows
+    for (var i = 0; i < userSquares.length; i++) {
+      var sq = userSquares[i];
+      var c = squareCoord320(sq.sq);
+      if (!c) continue;
+      var rect = document.createElementNS(SVG_NS, "rect");
+      rect.setAttribute("x", String(c.col * 40));
+      rect.setAttribute("y", String(c.row * 40));
+      rect.setAttribute("width", "40");
+      rect.setAttribute("height", "40");
+      rect.setAttribute("fill", sq.color);
+      svg.appendChild(rect);
+    }
+
+    // 2. Drawn arrows
+    for (var j = 0; j < userArrows.length; j++) {
+      var ar = userArrows[j];
+      appendSleekCalcArrow(svg, ar.from, ar.to, ar.color, false);
+    }
+
+    // 3. Live drag preview arrow
+    if (dragActive && dragStartSq && dragCurSq && dragStartSq !== dragCurSq) {
+      appendSleekCalcArrow(svg, dragStartSq, dragCurSq, dragColor, true);
+    }
+  }
+
+  function clearLegacyRightClickMarks() {
+    try {
+      var board = getBoardEl();
+      if (board) {
+        var sqs = board.querySelectorAll("[data-square], .square-55d63");
+        for (var i = 0; i < sqs.length; i++) {
+          var cl = sqs[i].classList;
+          var toRemove = [];
+          for (var j = 0; j < cl.length; j++) {
+            var cname = cl[j];
+            if (/right|rc-hl|user-hl|user-mark|mark-red|mark-green|mark-orange|mark-blue|hl-red|hl-orange|hl-green|hl-blue|annot|custom-hl/i.test(cname)) {
+              toRemove.push(cname);
+            }
+          }
+          for (var r = 0; r < toRemove.length; r++) cl.remove(toRemove[r]);
+          if (sqs[i].getAttribute("data-jc-rc-hl") === "1") {
+            sqs[i].style.backgroundColor = "";
+            sqs[i].style.boxShadow = "";
+            sqs[i].removeAttribute("data-jc-rc-hl");
+          }
+        }
+      }
+      var globalLists = ["userArrows", "userHighlights", "drawnArrows", "markedSquares", "rightClickSquares", "rightClickHighlights", "customArrows", "customHighlights"];
+      for (var g = 0; g < globalLists.length; g++) {
+        var val = window[globalLists[g]];
+        if (Array.isArray(val)) val.length = 0;
+        else if (val && typeof val.clear === "function") val.clear();
+      }
+      var inExplain = document.body && document.body.classList.contains("jc-explain-focus");
+      if (!inExplain) {
+        var ao = document.getElementById("arrow-overlay");
+        if (ao) ao.innerHTML = "";
+      }
+    } catch (e) {}
+  }
+
+  function clearAllUserDrawings() {
+    var hadAny = userArrows.length > 0 || userSquares.length > 0 || dragActive;
+    userArrows = [];
+    userSquares = [];
+    dragActive = false;
+    dragStartSq = null;
+    dragCurSq = null;
+    var svg = document.getElementById("jc-v41-draw-svg");
+    if (svg) svg.innerHTML = "";
+    clearLegacyRightClickMarks();
+    return hadAny;
+  }
+  window.jcClearAllUserDrawings = clearAllUserDrawings;
+
+  function bindDrawingHandlers() {
+    var board = getBoardEl();
+    if (!board || board.getAttribute("data-jc-v41-draw") === "1") return;
+    board.setAttribute("data-jc-v41-draw", "1");
+
+    // Suppress native context menu on board
+    board.addEventListener("contextmenu", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }, true);
+
+    // Capture right-click mousedown (button === 2) cleanly so old stuck-highlight handler NEVER runs!
+    board.addEventListener("mousedown", function (ev) {
+      if (ev.button === 2) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+        var sq = squareFromPoint(ev.clientX, ev.clientY);
+        if (!sq) return;
+        dragActive = true;
+        dragStartSq = sq;
+        dragCurSq = sq;
+        dragColor = pickArrowColor(ev);
+        renderDrawings();
+      } else if (ev.button === 0) {
+        // Left-click anywhere on board -> clear ALL arrows AND ALL right-click highlighted squares!
+        clearAllUserDrawings();
+      }
+    }, true);
+
+    document.addEventListener("mousemove", function (ev) {
+      if (!dragActive) return;
+      var sq = squareFromPoint(ev.clientX, ev.clientY);
+      if (sq && sq !== dragCurSq) {
+        dragCurSq = sq;
+        renderDrawings();
+      }
+    }, true);
+
+    document.addEventListener("mouseup", function (ev) {
+      if (!dragActive || ev.button !== 2) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+
+      var endSq = squareFromPoint(ev.clientX, ev.clientY) || dragCurSq || dragStartSq;
+      var startSq = dragStartSq;
+      dragActive = false;
+      dragStartSq = null;
+      dragCurSq = null;
+
+      if (startSq && endSq) {
+        if (startSq === endSq) {
+          // Toggle single-square highlight
+          var foundSq = -1;
+          for (var i = 0; i < userSquares.length; i++) {
+            if (userSquares[i].sq === startSq) { foundSq = i; break; }
+          }
+          if (foundSq >= 0) userSquares.splice(foundSq, 1);
+          else userSquares.push({ sq: startSq, color: pickSquareColor(ev) });
+        } else {
+          // Toggle sleek arrow
+          var foundAr = -1;
+          for (var j = 0; j < userArrows.length; j++) {
+            if (userArrows[j].from === startSq && userArrows[j].to === endSq) { foundAr = j; break; }
+          }
+          if (foundAr >= 0) userArrows.splice(foundAr, 1);
+          else userArrows.push({ from: startSq, to: endSq, color: pickArrowColor(ev) });
+        }
+      }
+      renderDrawings();
+    }, true);
+
+    // Also clear drawings if user left-clicks empty page background outside the board
+    document.addEventListener("mousedown", function (ev) {
+      if (ev.button !== 0) return;
+      if (userArrows.length === 0 && userSquares.length === 0) return;
+      var b = getBoardEl();
+      if (b && !b.contains(ev.target)) {
+        clearAllUserDrawings();
+      }
+    }, false);
+
+    // Hook renderBoard so stepping moves or changing board clears stale drawings
+    if (typeof window.renderBoard === "function" && !window.renderBoard._jcV41DrawHook) {
+      var origRB = window.renderBoard;
+      window.renderBoard = function () {
+        var res = origRB.apply(this, arguments);
+        try {
+          var curSig = (typeof game !== "undefined" && game && game.fen) ? game.fen() : "";
+          if (curSig && curSig !== lastBoardFenSig) {
+            lastBoardFenSig = curSig;
+            clearAllUserDrawings();
+          }
+        } catch (e) {}
+        return res;
+      };
+      window.renderBoard._jcV41DrawHook = true;
+    }
+  }
+
+  function bootV41() {
+    squareUpPlayerAvatars();
+    bindDrawingHandlers();
+    setInterval(function () {
+      squareUpPlayerAvatars();
+      bindDrawingHandlers();
+    }, 650);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootV41);
+  else bootV41();
+  window.addEventListener("load", bootV41);
+})();
+</script>
+<!-- END_JC_V41_SQUARE_AVATAR_AND_CLEAN_DRAWING -->
 </body>
 </html>

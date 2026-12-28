@@ -12,6 +12,7 @@ on:
     branches: [ main ]
     paths:
       - '*.py'
+      - 'coach_nlg/**'
       - 'templates/**'
       - 'static/**'
       - 'sound/**'
@@ -182,13 +183,14 @@ jobs:
           Set-Content -Path "verify_sf.py" -Value $checkLines -Encoding ASCII
           & $PY verify_sf.py
 
-      - name: Verify All Python 3.7 Modules, PyQt5 WebEngine & Phase 1-4 Self-Tests
+      - name: Verify All Python 3.7 Modules, Coach NLG, Jinja2 & PyQt5 WebEngine
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           $PY = "C:\Py37x86\python.exe"
           $mods = @(
-            "app.py", "desktop_app.py", "chess_classifier.py",
+            "app.py", "desktop_app.py", "chess_classifier.py", "chess_coach_nlg.py",
+            "my_game_puzzles.py", "stockfish_official_manager.py",
             "adaptive_chess_algorithm.py", "puzzle_progress_and_elo.py",
             "chunked_puzzle_engine.py", "puzzle_routes.py", "puzzle_chunk_manager.py",
             "opening_academy.py", "engine_reasoning_connector.py",
@@ -202,10 +204,20 @@ jobs:
               & $PY -m py_compile $m
             }
           }
+          if (Test-Path "coach_nlg") {
+            Get-ChildItem -Path "coach_nlg" -Filter "*.py" | ForEach-Object {
+              Write-Host "Compiling coach_nlg\$($_.Name)..."
+              & $PY -m py_compile $_.FullName
+            }
+          }
           if (Test-Path "Chessis_Master_Bundle\chessis_engine.py") {
             & $PY -m py_compile "Chessis_Master_Bundle\chessis_engine.py"
           }
+          & $PY -c "import jinja2; jinja2.Environment().parse(open('templates/index.html', encoding='utf-8').read()); print('Jinja2 index.html OK')"
           & $PY -c "from PyQt5.QtWebEngineWidgets import QWebEngineView; print('PyQt5 WebEngine OK')"
+          if (Test-Path "chess_coach_nlg.py") {
+            & $PY -c "import chess_coach_nlg; print('Coach NLG Python 3.7 import OK')"
+          }
           & $PY chess_classifier.py
           if (Test-Path "test_phase2_engine.py") { try { & $PY test_phase2_engine.py } catch { Write-Host "[INFO] Legacy Phase 2 1200-default check skipped" } }
           if (Test-Path "test_phase4_e2e.py") { & $PY test_phase4_e2e.py }
@@ -237,7 +249,7 @@ jobs:
           Set-Content -Path "make_icon.py" -Value $lines -Encoding ASCII
           & $PY make_icon.py
 
-      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish)
+      - name: Build Unified 32-bit JohnnyChess.exe (Pure Native Window + Bundled Stockfish + Coach NLG)
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -254,6 +266,14 @@ jobs:
             "--add-data", "static;static",
             "--add-data", "sound;sound",
             "--hidden-import", "chess_classifier",
+            "--hidden-import", "chess_coach_nlg",
+            "--hidden-import", "coach_nlg",
+            "--hidden-import", "coach_nlg.board_evaluator",
+            "--hidden-import", "coach_nlg.archetypes",
+            "--hidden-import", "coach_nlg.phrase_bank_en",
+            "--hidden-import", "coach_nlg.phrase_bank_hinglish",
+            "--hidden-import", "coach_nlg.strategy_kb",
+            "--hidden-import", "coach_nlg.rich_formatter",
             "--hidden-import", "my_game_puzzles",
             "--hidden-import", "stockfish_official_manager",
             "--hidden-import", "win_tar_autofinder",
@@ -274,6 +294,13 @@ jobs:
             "--hidden-import", "sqlite3",
             "--hidden-import", "tarfile",
             "--hidden-import", "gzip",
+            "--hidden-import", "lzma",
+            "--hidden-import", "bz2",
+            "--hidden-import", "zipfile",
+            "--hidden-import", "html",
+            "--hidden-import", "json",
+            "--hidden-import", "urllib.request",
+            "--hidden-import", "urllib.parse",
             "--hidden-import", "bisect",
             "--hidden-import", "hashlib",
             "--hidden-import", "struct",
@@ -293,26 +320,24 @@ jobs:
             "--hidden-import", "PyQt5.QtWebEngineCore",
             "--hidden-import", "PyQt5.QtWebEngineWidgets"
           )
+          if (Test-Path "coach_nlg") {
+            $argsList += @("--add-data", "coach_nlg;coach_nlg")
+          }
           if (Test-Path "Chessis_Master_Bundle") {
             $argsList += @("--add-data", "Chessis_Master_Bundle;Chessis_Master_Bundle")
-          }
-          if (Test-Path "sound") {
-            Copy-Item -Path "sound" -Destination "dist\JohnnyChess\sound" -Recurse -Force
           }
           if (Test-Path "opening_books") {
             $argsList += @("--add-data", "opening_books;opening_books")
           }
-          if (Test-Path "eco_openings_full.json") {
-            $argsList += @("--add-data", "eco_openings_full.json;.")
+          foreach ($optDir in @("puzzles", "puzzle_chunks", "puzzles_chunks")) {
+            if (Test-Path $optDir) {
+              $argsList += @("--add-data", "$optDir;$optDir")
+            }
           }
-          if (Test-Path "chessthemes.zip") {
-            $argsList += @("--add-data", "chessthemes.zip;.")
-          }
-          if (Test-Path "massive_book.bin") {
-            $argsList += @("--add-data", "massive_book.bin;.")
-          }
-          if (Test-Path "opening_book.bin") {
-            $argsList += @("--add-data", "opening_book.bin;.")
+          foreach ($optFile in @("eco_openings_full.json", "chessthemes.zip", "massive_book.bin", "opening_book.bin", "puzzles_manifest.json", "puzzles_index.json")) {
+            if (Test-Path $optFile) {
+              $argsList += @("--add-data", "$optFile;.")
+            }
           }
           $argsList += "app.py"
           & $PY @argsList
@@ -323,13 +348,12 @@ jobs:
           if (-not (Test-Path "dist\JohnnyChess\engines\stockfish.exe")) {
             throw "CRITICAL: dist\JohnnyChess\engines\stockfish.exe missing after copy!"
           }
-          if (Test-Path "Chessis_Master_Bundle") {
-            Copy-Item -Path "Chessis_Master_Bundle" -Destination "dist\JohnnyChess\Chessis_Master_Bundle" -Recurse -Force
+          foreach ($copyDir in @("sound", "coach_nlg", "Chessis_Master_Bundle", "opening_books", "puzzles", "puzzle_chunks", "puzzles_chunks")) {
+            if (Test-Path $copyDir) {
+              Copy-Item -Path $copyDir -Destination "dist\JohnnyChess\$copyDir" -Recurse -Force
+            }
           }
-          if (Test-Path "opening_books") {
-            Copy-Item -Path "opening_books" -Destination "dist\JohnnyChess\opening_books" -Recurse -Force
-          }
-          foreach ($f in @("eco_openings_full.json", "chessthemes.zip", "massive_book.bin", "opening_book.bin", "johnny_chess.ico")) {
+          foreach ($f in @("eco_openings_full.json", "chessthemes.zip", "massive_book.bin", "opening_book.bin", "puzzles_manifest.json", "puzzles_index.json", "johnny_chess.ico")) {
             if (Test-Path $f) {
               Copy-Item -Path $f -Destination "dist\JohnnyChess\" -Force
             }
